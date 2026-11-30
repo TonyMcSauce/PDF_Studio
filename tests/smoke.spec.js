@@ -1933,3 +1933,111 @@ test('loading another PDF closes the notice and ignores a late answer', async ({
   release();
   allowServerOnly();
 });
+
+/* ── Workspace: editing a line in place (server is mocked) ── */
+const WS_LINES = [
+  { id: 'p0l0', bbox: [50, 44, 360, 66], origin: [50, 62], text: 'Original headline here', font: 'Helvetica', size: 18, color: '#112233', bold: false, italic: false, editable: true, reason: null },
+  { id: 'p0l1', bbox: [50, 100, 300, 118], origin: [50, 114], text: 'Sideways words', font: 'Helvetica', size: 12, color: '#000000', bold: false, italic: false, editable: false, reason: 'vertical-text' },
+  { id: 'p0l2', bbox: [50, 150, 120, 168], origin: [50, 164], text: 'Short', font: 'Helvetica', size: 12, color: '#000000', bold: false, italic: false, editable: true, reason: null },
+  { id: 'p0l3', bbox: [140, 150, 200, 168], origin: [140, 164], text: 'BLOCK', font: 'Helvetica', size: 12, color: '#000000', bold: false, italic: false, editable: true, reason: null },
+];
+async function wsEditOn(page, name = 'edit') {
+  await wsMockLines(page, n => Array.from({ length: n }, (_, i) => wsLinePage(i, i === 0 ? WS_LINES : [])));
+  await wsWith(page, await makePdf(name, 1));
+  await page.click('[data-ws-tool="edit"]'); await page.click('#wsNoticeGo');
+  await expect(page.locator('[data-ws-tool="edit"]')).toHaveAttribute('aria-pressed', 'true');
+  allowServerOnly();
+}
+const wsLine = (page, id) => page.locator(`#wsHot .ws-line[data-line-id="${id}"]`);
+const wsEditBox = page => page.locator('#wsLayer .ws-textedit .ws-txt');
+const wsReplace = async (page, text) => { await page.keyboard.press('Control+A'); await (text ? page.keyboard.type(text) : page.keyboard.press('Delete')); };
+
+test('hovering shows editable lines and greys out ones that cannot be edited', async ({ page }) => {
+  await wsEditOn(page);
+  await expect(page.locator('#wsHot .ws-line:not(.off)')).toHaveCount(3);
+  await expect(page.locator('#wsHot .ws-line.off')).toHaveCount(1);
+  await expect(wsLine(page, 'p0l1')).toHaveAttribute('title', /sideways|vertical/i);
+});
+
+test('clicking a line makes it editable with the page font size and colour', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click();
+  await expect(wsEditBox(page)).toBeFocused();
+  await expect(wsEditBox(page)).toHaveText('Original headline here');
+  const r = await page.evaluate(() => {
+    const t = document.querySelector('#wsLayer .ws-textedit .ws-txt'), cs = getComputedStyle(t);
+    return { px: parseFloat(cs.fontSize), pt: parseFloat(getComputedStyle(document.getElementById('wsStage')).getPropertyValue('--ws-pt')), color: cs.color, family: cs.fontFamily };
+  });
+  expect(r.px).toBeCloseTo(18 * r.pt, 0);
+  expect(r.color).toBe('rgb(17, 34, 51)');
+  expect(r.family).toMatch(/Arial|Liberation Sans|Helvetica/);
+  await expect(wsLine(page, 'p0l0')).toHaveCount(0);                    // the line is being edited, so its hotspot steps aside
+});
+
+test('typing a replacement is one change with one undo step, and Undo brings the line back', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click();
+  await wsReplace(page, 'Brand new headline');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wsChanges .ws-grp-h')).toHaveText('1 Text edits');
+  await expect(page.locator('#wsChanges .ws-row')).toContainText('Brand new headline');
+  expect(await page.evaluate(() => WS.undo.length)).toBe(1);
+  expect(await page.evaluate(() => wsEditJobs().edits)).toEqual([{ id: 'p0l0', page: 0, newText: 'Brand new headline', size: 18, color: '#112233', bold: false, italic: false }]);
+  await page.click('#wsUndo');
+  await expect(page.locator('#wsLayer .ws-textedit')).toHaveCount(0);
+  await expect(wsLine(page, 'p0l0')).toHaveCount(1);
+});
+
+test('emptying a line is allowed and means remove it', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l2').click();
+  await wsReplace(page, '');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wsChanges .ws-row')).toContainText('Remove line');
+  expect((await page.evaluate(() => wsEditJobs().edits))[0].newText).toBe('');
+});
+
+test('Escape on an unchanged line leaves no change behind', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click();
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => ({ items: WS.items.length, undo: WS.undo.length }))).toEqual({ items: 0, undo: 0 });
+  await expect(wsLine(page, 'p0l0')).toHaveCount(1);
+});
+
+test('editing the same line twice updates one change, not two', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click();
+  await wsReplace(page, 'First version');
+  await page.keyboard.press('Escape');
+  await wsEditBox(page).click();
+  await wsReplace(page, 'Second version');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wsChanges .ws-row')).toHaveCount(1);
+  await expect(page.locator('#wsChanges .ws-row')).toContainText('Second version');
+  expect((await page.evaluate(() => wsEditJobs().edits)).length).toBe(1);
+  await wsEditBox(page).click();
+  await wsReplace(page, 'Original headline here');                      // back to the original: nothing left to change
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wsChanges .ws-row')).toHaveCount(0);
+});
+
+test('a replacement that cannot fit shows the may-not-fit note', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l2').click();                                     // BLOCK sits to its right
+  await expect(page.locator('#wsFitNote')).toBeHidden();
+  await wsReplace(page, 'A much much longer sentence than the space allows');
+  await expect(page.locator('#wsFitNote')).toBeVisible();
+  await expect(page.locator('#wsFitNote')).toContainText('May not fit');
+  await wsReplace(page, 'Tiny');
+  await expect(page.locator('#wsFitNote')).toBeHidden();
+});
+
+test('bold and italic can be switched on an edited line', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click();
+  await wsReplace(page, 'Styled');
+  await page.click('[data-ws-edit-style="bold"]');
+  expect((await page.evaluate(() => wsEditJobs().edits))[0]).toMatchObject({ newText: 'Styled', bold: true, italic: false });
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#wsLayer .ws-textedit .ws-txt')).fontWeight)).toBe('700');
+});

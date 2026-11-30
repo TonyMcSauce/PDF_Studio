@@ -107,6 +107,7 @@ async function wsGoto(index) {
   const cssH = cssW * vp.height / vp.width;
   cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
   $('wsLayer').style.width = cssW + 'px'; $('wsLayer').style.height = cssH + 'px';
+  $('wsHot').style.width = cssW + 'px'; $('wsHot').style.height = cssH + 'px';
   stage.style.setProperty('--ws-pt', (cssW / vp.width) + 'px');   // CSS pixels per PDF point on this page
   cv.dataset.page = String(i);
   document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, k) => t.setAttribute('aria-current', String(k === i)));
@@ -236,8 +237,17 @@ function wsTextPanel(it) {
       `<button class="ws-chip" type="button" data-ws-style="italic" aria-pressed="${spec.italic}">Italic</button></span></div></div>` +
     (it ? '<button class="ws-link" type="button" data-ws-usedefault>Use this style for new boxes</button>' : '');
 }
+function wsEditPanel(it) {
+  const font = String(it.fontName || '').replace(/^[A-Z]{6}\+/, '') || 'unknown';
+  const on = k => `aria-pressed="${!!it[k]}"`;
+  return `<h3>Edit text <span class="ws-badge ws-srv">Server</span></h3><p>Page font: ${escHtml(font)}, ${it.size} pt.</p>
+    <div class="ws-style-row"><button class="ws-btn" type="button" data-ws-edit-style="bold" ${on('bold')}><b>B</b></button><button class="ws-btn" type="button" data-ws-edit-style="italic" ${on('italic')}><i>I</i></button></div>
+    <p id="wsFitNote" class="ws-warn" hidden>May not fit. The server will tell you at Download.</p>
+    <p class="ws-note">The server keeps the page's font when it can, otherwise a close match, and tells you what it used at Download.</p>`;
+}
 function wsRenderInspector() {
   const sel = WS.selId !== null ? wsFind(WS.selId) : null, textSel = sel && sel.kind === 'text' ? sel : null;
+  if (sel && sel.kind === 'textedit') { $('wsInspector').innerHTML = wsEditPanel(sel); wsUpdateFitNote(sel, sel.text); return; }
   if (WS.tool === 'text' || (WS.tool === 'select' && textSel)) { $('wsInspector').innerHTML = wsTextPanel(textSel); return; }
   const [title, help] = WS_HELP[WS.tool] || WS_HELP.select;
   let extra = '';
@@ -253,6 +263,7 @@ function wsRenderPanels() {
   if (!WS.hold) wsRenderInspector();
   wsRenderChanges();
   $('wsStage').dataset.tool = WS.tool;
+  wsRenderHot();
   $('wsUndo').disabled = !WS.undo.length; $('wsRedo').disabled = !WS.redo.length;
   $('wsCount').textContent = String(WS.items.length); $('wsDownload').disabled = !WS.items.length;
   document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, i) => {
@@ -341,7 +352,7 @@ async function wsTextRefAt(pageIdx, yFrac) {
 }
 
 /* ── Placed items on the page ── */
-const WS_WHAT = { text: 'this text box', image: 'this image', sign: 'this signature', redact: 'this redaction' };
+const WS_WHAT = { textedit: 'this text edit', text: 'this text box', image: 'this image', sign: 'this signature', redact: 'this redaction' };
 
 function wsObjEl(id) { return document.querySelector(`#wsLayer .ws-obj[data-id="${id}"]`); }
 
@@ -355,10 +366,12 @@ function wsRenderLayer() {
     const el = have.get(it.id);
     if (el) wsPatchObj(el, it); else layer.appendChild(wsMakeObj(it));
   });
+  wsRenderHot();
 }
 function wsPlaceObj(el, it) {
   el.style.left = it.x * 100 + '%'; el.style.top = it.y * 100 + '%';
-  el.style.width = it.w ? it.w * 100 + '%' : ''; el.style.height = it.h ? it.h * 100 + '%' : '';
+  if (it.kind === 'textedit') { el.style.width = ''; el.style.minWidth = it.w * 100 + '%'; el.style.height = it.h * 100 + '%'; }     // grows as the new words get longer
+  else { el.style.width = it.w ? it.w * 100 + '%' : ''; el.style.height = it.h ? it.h * 100 + '%' : ''; }
   el.classList.toggle('sel', it.id === WS.selId);
 }
 function wsApplyText(el, it) {
@@ -370,6 +383,11 @@ function wsApplyText(el, it) {
 }
 function wsPatchObj(el, it) {
   wsPlaceObj(el, it);
+  if (it.kind === 'textedit') {
+    const t = el.querySelector('.ws-txt');
+    if (document.activeElement !== t && t.textContent !== it.text) t.textContent = it.text;
+    wsApplyEdit(el, it);
+  }
   if (it.kind === 'text') {
     const t = el.querySelector('.ws-txt');
     if (document.activeElement !== t && t.textContent !== (it.text || '')) t.textContent = it.text || '';
@@ -380,14 +398,16 @@ function wsMakeObj(it) {
   const el = document.createElement('div');
   el.className = `ws-obj ws-${it.kind}`; el.dataset.id = String(it.id);
   if (it.kind === 'text') { el.appendChild(wsMakeTextSpan(it)); }
+  else if (it.kind === 'textedit') { el.appendChild(wsMakeEditSpan(it)); }
   else if (it.kind === 'image' || it.kind === 'sign') {
     if (it.src) { const im = document.createElement('img'); im.alt = ''; im.src = it.src; el.appendChild(im); }
     else el.innerHTML = '<i class="fa-solid fa-image" aria-hidden="true"></i>';
   }
   wsPlaceObj(el, it);
   if (it.kind === 'text') wsApplyText(el, it);
+  if (it.kind === 'textedit') wsApplyEdit(el, it);
   el.addEventListener('pointerdown', () => wsPick(it.id));
-  if (it.kind !== 'mark') wsAddGrip(el, it);
+  if (it.kind !== 'mark' && it.kind !== 'textedit') wsAddGrip(el, it);       // an edited line stays where the line was
   if (it.kind === 'image' || it.kind === 'sign') wsAddResizer(el, it);
   return el;
 }
@@ -490,6 +510,102 @@ function wsAddResizer(el, it) {
   el.appendChild(h);
 }
 
+/* ── Edit text: lines of the page, edited in place ── */
+const WS_OFF_WHY = { 'rotated-page': 'Text on a rotated page cannot be edited', 'vertical-text': 'Sideways (vertical) text cannot be edited', 'right-to-left': 'Right to left text cannot be edited' };
+const wsPlain = s => String(s || '').replace(/\s+/g, ' ').trim();
+
+function wsBgColor(it) {                                   // the most common colour under the line, so the cover blends in
+  try {
+    const cv = $('wsPageCanvas'), ctx = cv.getContext('2d');
+    const x0 = Math.max(0, Math.floor(it.x * cv.width)), y0 = Math.max(0, Math.floor(it.y * cv.height));
+    const w = Math.max(1, Math.min(cv.width - x0, Math.ceil(it.w * cv.width))), h = Math.max(1, Math.min(cv.height - y0, Math.ceil(it.h * cv.height)));
+    const d = ctx.getImageData(x0, y0, w, h).data, step = Math.max(1, Math.floor(d.length / 4 / 400)) * 4, counts = new Map();
+    let best = 0xffffff, top = 0;
+    for (let i = 0; i < d.length; i += step) {
+      const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2], n = (counts.get(k) || 0) + 1;
+      counts.set(k, n); if (n > top) { top = n; best = k; }
+    }
+    return '#' + best.toString(16).padStart(6, '0');
+  } catch (_) { return '#ffffff'; }
+}
+function wsApplyEdit(el, it) {
+  const family = wsFamilyFor(it.fontName), t = el.querySelector('.ws-txt');
+  t.style.fontFamily = WS_FONTS[family]; t.style.fontSize = `calc(${it.size} * var(--ws-pt))`;
+  t.style.color = it.color; t.style.fontWeight = it.bold ? '700' : '400'; t.style.fontStyle = it.italic ? 'italic' : 'normal';
+  el.style.lineHeight = `calc(${it.h * it.ph} * var(--ws-pt))`; el.style.background = it.bg || '#fff';
+  el.querySelector('.ws-txt').setAttribute('aria-label', 'Edit this line. Original: ' + it.orig);
+}
+function wsMakeEditSpan(it) {
+  const t = document.createElement('span');
+  t.className = 'ws-txt'; t.contentEditable = 'true'; t.spellcheck = false; t.textContent = it.text || '';
+  t.setAttribute('role', 'textbox');
+  t.addEventListener('focus', () => { wsPick(it.id); wsUpdateFitNote(it, t.textContent); });
+  t.addEventListener('input', () => wsUpdateFitNote(it, t.textContent));
+  t.addEventListener('keydown', e => {
+    if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); t.blur(); }
+  });
+  t.addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s+/g, ' ')); });
+  t.addEventListener('blur', e => {
+    const toPanel = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('#wsInspector');
+    if (toPanel) { WS.hold = true; wsCommitEdit(it, t); WS.hold = false; } else wsCommitEdit(it, t);
+  });
+  return t;
+}
+// Leaving the line commits it. Back to the original words means no change at all.
+function wsCommitEdit(it, t) {
+  if (!wsFind(it.id)) return;
+  const text = wsPlain(t.textContent), top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === it.id;
+  if (text === wsPlain(it.orig)) { if (fresh) wsDiscard(it.id); else if (it.text !== it.orig) wsRemove(it.id); else wsDiscard(it.id); return; }
+  if (text === it.text) return;
+  const patch = { text, label: text ? 'Text edit: “' + wsClip(text, 34) + '”' : 'Remove line: “' + wsClip(wsPlain(it.orig), 30) + '”' };
+  if (fresh) { Object.assign(it, patch); wsChanged(); }        // the first edit of a new line joins the step that created it
+  else wsUpdate(it.id, patch);
+}
+function wsMayNotFit(it, text) {
+  const pg = WS.lineCache[it.page]; if (!pg) return false;
+  const line = pg.lines.find(l => l.id === it.lineId); if (!line) return false;
+  const [x0, y0, x1, y1] = line.bbox;
+  let limit = pg.width - 18;
+  pg.lines.forEach(o => { if (o.id !== line.id && o.bbox[0] >= x1 - 0.5 && o.bbox[1] < y1 && o.bbox[3] > y0) limit = Math.min(limit, o.bbox[0] - 2); });
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${it.italic ? 'italic ' : ''}${it.bold ? 'bold ' : ''}${it.size}px ${WS_FONTS[wsFamilyFor(it.fontName)]}`;
+  return ctx.measureText(text).width > limit - it.origin[0];
+}
+function wsUpdateFitNote(it, text) {
+  const note = $('wsFitNote'); if (note) note.hidden = !wsMayNotFit(it, wsPlain(text));
+}
+function wsEditLine(lineId) {
+  const pg = WS.lineCache[WS.cur], line = pg && pg.lines.find(l => l.id === lineId);
+  if (!line || !line.editable) return;
+  let it = WS.items.find(i => i.kind === 'textedit' && i.lineId === lineId), id;
+  if (it) id = it.id;
+  else {
+    const [bx0, by0, bx1, by1] = line.bbox, frac = { x: bx0 / pg.width, y: by0 / pg.height, w: (bx1 - bx0) / pg.width, h: (by1 - by0) / pg.height };
+    id = wsAdd({ kind: 'textedit', page: WS.cur, lineId, ...frac, orig: line.text, text: line.text, origin: line.origin, size: line.size, color: line.color,
+      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${line.size} pt`, bg: wsBgColor(frac) });
+  }
+  WS.selId = id; wsChanged();
+  const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();
+}
+function wsRenderHot() {
+  const hot = $('wsHot'); if (!hot) return;
+  const pg = WS.tool === 'edit' ? WS.lineCache[WS.cur] : null;
+  const edited = new Set(WS.items.filter(i => i.kind === 'textedit' && i.page === WS.cur).map(i => i.lineId));
+  const lines = pg ? pg.lines.filter(l => !edited.has(l.id)) : [];
+  const sig = pg ? WS.cur + ':' + lines.map(l => l.id).join(',') : '';
+  if (hot.dataset.sig === sig) return;                              // nothing changed: leave the boxes alone so a click is never lost
+  hot.dataset.sig = sig; hot.innerHTML = '';
+  lines.forEach(l => {
+    const d = document.createElement('div'), [x0, y0, x1, y1] = l.bbox;
+    d.className = 'ws-line' + (l.editable ? '' : ' off'); d.dataset.lineId = l.id;
+    d.style.left = x0 / pg.width * 100 + '%'; d.style.top = y0 / pg.height * 100 + '%';
+    d.style.width = (x1 - x0) / pg.width * 100 + '%'; d.style.height = (y1 - y0) / pg.height * 100 + '%';
+    if (l.editable) d.title = 'Click to edit this line'; else d.title = WS_OFF_WHY[l.reason] || 'This line cannot be edited';
+    hot.appendChild(d);
+  });
+}
+$('wsHot').addEventListener('click', e => { const d = e.target.closest('.ws-line'); if (d && !d.classList.contains('off')) wsEditLine(d.dataset.lineId); });
+
 /* ── Text style controls ── */
 function wsStyleTarget() {
   const sel = WS.selId !== null ? wsFind(WS.selId) : null;
@@ -519,6 +635,10 @@ $('wsInspector').addEventListener('click', e => {
   const it = wsStyleTarget(), spec = it ? it.spec : WS.defaults, ref = it ? it.ref : WS.lastRef;
   let b;
   if ((b = e.target.closest('[data-ws-color]'))) { wsSetSpec({ color: b.dataset.wsColor }); wsRefocusText(); }
+  else if ((b = e.target.closest('[data-ws-edit-style]'))) {
+    const it = WS.selId !== null ? wsFind(WS.selId) : null;
+    if (it && it.kind === 'textedit') { wsUpdate(it.id, { [b.dataset.wsEditStyle]: !it[b.dataset.wsEditStyle] }); const el = wsObjEl(it.id); if (el) el.querySelector('.ws-txt').focus(); }
+  }
   else if ((b = e.target.closest('[data-ws-style]'))) { wsSetSpec({ [b.dataset.wsStyle]: !spec[b.dataset.wsStyle] }); wsRefocusText(); }
   else if ((b = e.target.closest('[data-ws-step]'))) {
     const cur = spec.size === 'match' ? ref.size : +spec.size;

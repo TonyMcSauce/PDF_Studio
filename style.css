@@ -1100,3 +1100,16 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-badge.ws-srv { color: #0f766e; background: rgba(13, 148, 136, .14) }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ws-srv-tag, :root:not([data-theme="light"]) .ws-badge.ws-srv { color: #5eead4 !important } }
 :root[data-theme="dark"] .ws-srv-tag, :root[data-theme="dark"] .ws-badge.ws-srv { color: #5eead4 !important }
+
+/* Edit text: clickable lines, the edited line, and the fit note */
+.ws-hot { z-index: 0 }
+.ws-stage:not([data-tool="edit"]) .ws-hot { display: none }
+.ws-line { position: absolute; pointer-events: auto; cursor: text; border-radius: 2px; outline: 1px dashed transparent }
+.ws-line:hover { background: rgba(13, 148, 136, .16); outline-color: #0d9488 }
+.ws-line.off { cursor: not-allowed; background: rgba(120, 120, 120, .12) }
+.ws-textedit { white-space: pre; overflow: visible }
+.ws-textedit .ws-txt { display: inline-block; min-width: 100%; white-space: pre; outline: none }
+.ws-textedit.sel { outline: 2px solid #0d9488; outline-offset: 1px }
+.ws-warn { color: #b45309; font-size: 12px; margin: 8px 0 }
+.ws-style-row { display: flex; gap: 6px; margin: 8px 0 }
+.ws-style-row .ws-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent) }
