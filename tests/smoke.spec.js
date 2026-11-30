@@ -962,3 +962,83 @@ test('the home page keeps all of its tools', async ({ page }) => {
   await expect(page.locator('.tool-card')).toHaveCount(26);
   await expect(page.locator('#openWorkspace')).toBeVisible();
 });
+
+/* ── Workspace changes, undo and redo ── */
+const wsAddRedact = (page, pg = 0, extra = {}) =>
+  page.evaluate(([pg, extra]) => wsAdd({ kind: 'redact', page: pg, x: 0.1, y: 0.1, w: 0.2, h: 0.05, label: 'Redaction', ...extra }), [pg, extra]);
+
+test('workspace can add, undo and redo a change', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 3));
+  await wsAddRedact(page);
+  expect(await page.evaluate(() => wsItemsOf(0).length)).toBe(1);
+  await expect(page.locator('#wsChanges')).toContainText('Redaction');
+  await page.evaluate(() => wsUndo());
+  expect(await page.evaluate(() => wsItemsOf(0).length)).toBe(0);
+  await expect(page.locator('#wsChanges')).toContainText('Nothing yet');
+  await page.evaluate(() => wsRedo());
+  expect(await page.evaluate(() => wsItemsOf(0).length)).toBe(1);
+});
+
+test('the undo and redo buttons follow the stack', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1));
+  await expect(page.locator('#wsUndo')).toBeDisabled();
+  await wsAddRedact(page);
+  await expect(page.locator('#wsUndo')).toBeEnabled();
+  await page.click('#wsUndo');
+  await expect(page.locator('#wsRedo')).toBeEnabled();
+  await page.click('#wsRedo');
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);
+});
+
+test('a new change clears redo', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1));
+  await wsAddRedact(page); await page.evaluate(() => wsUndo()); await wsAddRedact(page);
+  expect(await page.evaluate(() => WS.redo.length)).toBe(0);
+});
+
+test('removing the selected item clears the selection', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1));
+  const id = await wsAddRedact(page);
+  await page.evaluate(i => wsSelect(i), id);
+  expect(await page.evaluate(() => WS.selId)).toBe(id);
+  await page.evaluate(i => wsRemove(i), id);
+  expect(await page.evaluate(() => WS.selId)).toBeNull();
+  await page.evaluate(() => wsUndo());                       // the item is back, but not selected again
+  expect(await page.evaluate(() => WS.selId)).toBeNull();
+});
+
+test('changes are listed in the order they are applied, and can be removed from the list', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 2));
+  await page.evaluate(() => wsAdd({ kind: 'text', page: 1, x: 0.2, y: 0.2, w: 0, h: 0, text: 'hello', label: 'Text box: hello' }));
+  await wsAddRedact(page);
+  const text = await page.locator('#wsChanges').textContent();
+  expect(text.indexOf('Redactions')).toBeGreaterThan(-1);
+  expect(text.indexOf('Redactions')).toBeLessThan(text.indexOf('Added items'));
+  await page.locator('#wsChanges [data-ws-rm]').first().click();       // the redaction comes first in the list
+  expect(await page.evaluate(() => WS.items.map(i => i.kind))).toEqual(['text']);
+});
+
+test('thumbnails show how many changes each page has', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 3));
+  await wsAddRedact(page, 0); await wsAddRedact(page, 2); await wsAddRedact(page, 2);
+  await expect(page.locator('.ws-thumb').nth(0).locator('.ws-flag.on')).toHaveText('1');
+  await expect(page.locator('.ws-thumb').nth(1).locator('.ws-flag.on')).toHaveCount(0);
+  await expect(page.locator('.ws-thumb').nth(2).locator('.ws-flag.on')).toHaveText('2');
+});
+
+test('the download button counts the changes and is off with none', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1));
+  await expect(page.locator('#wsDownload')).toBeDisabled();
+  await wsAddRedact(page); await wsAddRedact(page);
+  await expect(page.locator('#wsDownload')).toBeEnabled();
+  await expect(page.locator('#wsCount')).toHaveText('2');
+});
+
+test('opening another PDF resets the workspace', async ({ page }) => {
+  await wsWith(page, await makePdf('first', 2));
+  await wsAddRedact(page);
+  await page.click('#wsUndo');
+  await page.setInputFiles('#wsFileInput', await makePdf('second', 1));
+  await expect(page.locator('#wsFileName')).toContainText('second.pdf');
+  expect(await page.evaluate(() => [WS.items.length, WS.undo.length, WS.redo.length, WS.selId])).toEqual([0, 0, 0, null]);
+});

@@ -1038,3 +1038,11 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .ws-tool { flex: 0 0 64px }
   .ws-stage { padding: 12px }
 }
+.ws-grp { margin-top: 10px }
+.ws-grp-h { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin-bottom: 4px }
+.ws-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 7px 4px; border-top: 1px solid var(--rule); cursor: pointer }
+.ws-row.sel { background: var(--accent-soft) }
+.ws-row-t { overflow-wrap: anywhere }
+.ws-row-t small { display: block; color: var(--dim) }
+.ws-rm { border: 0; background: transparent; color: var(--dim); font-size: 17px; line-height: 1; padding: 2px 7px; cursor: pointer }
+.ws-rm:hover { color: var(--danger) }

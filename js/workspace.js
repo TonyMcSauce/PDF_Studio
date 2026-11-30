@@ -50,7 +50,7 @@ async function wsLoad(file) {
     hide($('wsDrop')); show($('wsStage'));
     wsBuildThumbs();
     await wsGoto(0);
-    wsRenderPanels();
+    wsChanged();
   } catch (e) {
     if (e && e.name === 'PasswordException') toast('This PDF is locked. Use Unlock PDF first.', 'error');
     else { console.warn(e); toast(`Could not open this PDF: ${e.message || e}`, 'error'); }
@@ -106,12 +106,72 @@ async function wsDrawThumb(i) {
   cv.dataset.drawn = '1';
 }
 
+/* ── Items and changes ──
+   Every change is one command with do() and undo(), so undo and redo are the same two calls everywhere. */
+function wsStage(kind) { return kind === 'redact' ? 2 : 3; }     // the order changes are applied in; 1 is kept for text edits
+function wsItemsOf(page) { return WS.items.filter(i => i.page === page); }
+function wsFind(id) { return WS.items.find(i => i.id === id) || null; }
+
+function wsRun(cmd) { cmd.do(); WS.undo.push(cmd); WS.redo = []; wsChanged(); }
+
+function wsAdd(item) {
+  const it = { ...item, id: ++WS.seq };
+  let at = -1;
+  wsRun({
+    do()   { if (at < 0) at = WS.items.length; WS.items.splice(at, 0, it); },
+    undo() { WS.items = WS.items.filter(x => x.id !== it.id); },
+  });
+  return it.id;
+}
+function wsRemove(id) {
+  const it = wsFind(id); if (!it) return;
+  const at = WS.items.indexOf(it);
+  wsRun({
+    do()   { WS.items = WS.items.filter(x => x.id !== id); },
+    undo() { WS.items.splice(at, 0, it); },
+  });
+}
+function wsUpdate(id, patch) {
+  const it = wsFind(id); if (!it) return;
+  const before = {}; Object.keys(patch).forEach(k => { before[k] = it[k]; });
+  wsRun({ do() { Object.assign(it, patch); }, undo() { Object.assign(it, before); } });
+}
+function wsUndo() { const c = WS.undo.pop(); if (!c) return; c.undo(); WS.redo.push(c); wsChanged(); }
+function wsRedo() { const c = WS.redo.pop(); if (!c) return; c.do(); WS.undo.push(c); wsChanged(); }
+function wsSelect(id) { WS.selId = id; wsChanged(); }
+
+// Called after anything changes: keeps the selection honest and redraws every panel
+function wsChanged() {
+  if (WS.selId !== null && !wsFind(WS.selId)) WS.selId = null;
+  wsRenderPanels();
+}
+
 /* ── Panels ── */
-function wsRenderPanels() {
-  document.querySelectorAll('#wsTools .ws-tool').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wsTool === WS.tool)));
+function wsRenderChanges() {
+  const el = $('wsChanges');
+  if (!WS.items.length) { el.innerHTML = '<p class="ws-empty">Nothing yet. Every edit you make on any page appears here.</p>'; return; }
+  const names = { 2: 'Redactions', 3: 'Added items' };
+  el.innerHTML = [2, 3].map(stage => {
+    const rows = WS.items.filter(i => wsStage(i.kind) === stage); if (!rows.length) return '';
+    return `<div class="ws-grp"><div class="ws-grp-h">${stage} ${names[stage]}</div>` + rows.map(i =>
+      `<div class="ws-row${i.id === WS.selId ? ' sel' : ''}" data-id="${i.id}"><div class="ws-row-t">${escHtml(i.label || i.kind)}` +
+      `<small>Page ${i.page + 1}${i.meta ? ' · ' + escHtml(i.meta) : ''}</small></div>` +
+      `<button class="ws-rm" type="button" data-ws-rm="${i.id}" aria-label="Remove this change">×</button></div>`).join('') + '</div>';
+  }).join('');
+}
+function wsRenderInspector() {
   const [title, help] = WS_HELP[WS.tool] || WS_HELP.select;
   $('wsInspector').innerHTML = `<h3>${title} <span class="ws-badge">On this device</span></h3><p>${help}</p>`;
-  $('wsChanges').innerHTML = '<p class="ws-empty">Nothing yet. Every edit you make on any page appears here.</p>';
+}
+function wsRenderPanels() {
+  document.querySelectorAll('#wsTools .ws-tool').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wsTool === WS.tool)));
+  wsRenderInspector(); wsRenderChanges();
+  $('wsUndo').disabled = !WS.undo.length; $('wsRedo').disabled = !WS.redo.length;
+  $('wsCount').textContent = String(WS.items.length); $('wsDownload').disabled = !WS.items.length;
+  document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, i) => {
+    const n = wsItemsOf(i).length, f = t.querySelector('.ws-flag');
+    f.textContent = n ? String(n) : ''; f.classList.toggle('on', n > 0);
+  });
 }
 
 /* ── Wiring ── */
@@ -123,3 +183,12 @@ wsDropEl.addEventListener('dragleave', () => wsDropEl.classList.remove('drag-ove
 wsDropEl.addEventListener('drop', e => { e.preventDefault(); wsDropEl.classList.remove('drag-over'); wsLoad(e.dataTransfer.files[0]); });
 $('wsThumbs').addEventListener('click', e => { const t = e.target.closest('.ws-thumb'); if (t) wsGoto(+t.dataset.page); });
 $('wsTools').addEventListener('click', e => { const b = e.target.closest('.ws-tool'); if (!b) return; WS.tool = b.dataset.wsTool; wsRenderPanels(); });
+$('wsUndo').addEventListener('click', wsUndo);
+$('wsRedo').addEventListener('click', wsRedo);
+$('wsChanges').addEventListener('click', e => {
+  const rm = e.target.closest('[data-ws-rm]');
+  if (rm) { wsRemove(+rm.dataset.wsRm); return; }
+  const row = e.target.closest('.ws-row'); if (!row) return;
+  const it = wsFind(+row.dataset.id); if (!it) return;
+  wsSelect(it.id); if (it.page !== WS.cur) wsGoto(it.page);
+});
