@@ -37,6 +37,13 @@ const PHOTO_TOOLS = {
     controls: [], format: 'same',
     verb: 'Cleaning', done: 'Cleaned', action: 'Remove Details &amp; Download', zip: 'cleaned-images',
   },
+  rotateimg: {
+    title: 'Rotate Image', icon: 'fa-rotate-right',
+    desc: 'Turn photos the right way up, or any way you like. HEIC and AVIF photos open too.',
+    accept: PHOTO_ANY, drop: 'Drop photos here', pick: 'Add Photos',
+    controls: ['rotate', 'formatSame', 'quality'], format: 'same', quality: 92,
+    verb: 'Rotating', done: 'Rotated', action: 'Rotate &amp; Download', zip: 'rotated-images',
+  },
 };
 
 const PH = {};               // per-tool state: { items, chain }
@@ -49,6 +56,14 @@ function phControls(m, cfg) {
   const webpNote = IK.canEncodeWebp() ? '' : ' (not in this browser)';
   const parts = [];
   const fmt = [];
+  if (cfg.controls.includes('rotate')) {
+    parts.push(`<div class="form-group"><label for="${id('Rotate')}">Turn</label>
+      <select id="${id('Rotate')}" class="input">
+        <option value="90" selected>Right (90° clockwise)</option>
+        <option value="270">Left (90° counter-clockwise)</option>
+        <option value="180">Upside down (180°)</option>
+      </select></div>`);
+  }
   if (cfg.controls.includes('formatSame')) fmt.push(`<option value="same" selected>Keep original format</option>`);
   if (cfg.controls.includes('format') || cfg.controls.includes('formatSame')) {
     fmt.push(`<option value="jpeg"${cfg.format === 'jpeg' ? ' selected' : ''}>JPG</option>`,
@@ -137,6 +152,7 @@ function phOpts(m) {
     resize:  { mode: resizeMode, value: v('ResizeVal') ? Math.max(1, +v('ResizeVal').value || 0) : 0 },
     target:  v('Target') ? +v('Target').value : 0,
     strip:   v('Strip') ? v('Strip').checked : true,
+    rotate:  v('Rotate') ? +v('Rotate').value : 90,
   };
 }
 
@@ -157,6 +173,7 @@ function phOptionsChanged(m, initial) {
   const hint = [];
   if (m === 'heic') hint.push('Other photo types work too and also come out as JPG. Location and camera details are left behind.');
   if (m === 'cleanimg') hint.push('HEIC and AVIF photos have to be re-saved, so they come out as high quality JPGs. Photos keep their correct rotation.');
+  if (m === 'rotateimg') hint.push('Location and camera details are removed. Photos always come out the right way up.');
   if (png && (v('Quality') || v('Target'))) hint.push('PNG is lossless, so quality and file size targets do not apply.');
   if (o.format === 'same' && o.target) hint.push('HEIC photos are saved as JPG. Target sizes apply to JPG and WebP.');
   if (v('Strip') && !o.strip && o.format !== 'jpeg') hint.push('Details can only be kept when saving as JPG.');
@@ -216,7 +233,23 @@ function phClear(m) {
 }
 
 /* ── Processing ── */
+// Rotate (and later Crop): decode upright, change the pixels, save in the same format
+async function phTransform(m, item, o) {
+  const fmt = o.format === 'same' ? (IK.MIME[item.kind] ? item.kind : 'jpeg') : o.format;
+  const mime = IK.MIME[fmt];
+  const d = await IK.decode(item.file, item.kind);
+  let cv;
+  try {
+    const size = IK.fitSize(d.width, d.height, null);
+    cv = IK.toCanvas(d, size.width, size.height, fmt === 'jpeg' ? '#ffffff' : null);
+  } finally { IK.release(d); }
+  cv = IK.rotateCanvas(cv, o.rotate);
+  const blob = await IK.encode(cv, mime, fmt === 'png' ? undefined : o.quality);
+  return { blob, name: `${IK.baseName(item.name)}-rotated.${IK.EXT[fmt]}`, width: cv.width, height: cv.height, format: fmt };
+}
+
 async function phProcess(m, item, o) {
+  if (m === 'rotateimg') return phTransform(m, item, o);
   const bytes = new Uint8Array(await item.file.arrayBuffer());
   const base = IK.baseName(item.name);
   const ext = (item.name.match(/\.([^.]+)$/) || [])[1];

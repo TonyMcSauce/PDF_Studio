@@ -60,7 +60,8 @@ async function look(page, bytes) {
     const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d');
     x.drawImage(bmp, 0, 0);
     const at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data.slice(0, 3));
-    return { w: bmp.width, h: bmp.height, left: at(5, bmp.height >> 1), right: at(bmp.width - 6, bmp.height >> 1) };
+    return { w: bmp.width, h: bmp.height, left: at(5, bmp.height >> 1), right: at(bmp.width - 6, bmp.height >> 1),
+             top: at(bmp.width >> 1, 5), bottom: at(bmp.width >> 1, bmp.height - 6) };
   }, Buffer.from(bytes).toString('base64'));
 }
 const isRed  = ([r, g, b]) => r > 160 && g < 90 && b < 90;
@@ -85,7 +86,7 @@ const openTool = async (page, tool) => {
 };
 
 test('home shows every tool', async ({ page }) => {
-  await expect(page.locator('.tool-card')).toHaveCount(22);
+  await expect(page.locator('.tool-card')).toHaveCount(23);
 });
 
 test('merge combines PDFs and keeps text selectable', async ({ page }) => {
@@ -423,4 +424,45 @@ test('unlock survives an unreachable server', async ({ page }) => {
   expect(errors).toEqual(['Failed to load resource: net::ERR_FAILED']);   // the browser's own note about the aborted request
   errors.length = 0;
   allowServerOnly();
+});
+
+/* ── Rotate Image ── */
+async function rotateGps(page, turn) {
+  await openTool(page, 'rotateimg');
+  await page.setInputFiles('#rotateimgInput', fixture('gps.jpg'));
+  await expect(page.locator('.photo-card')).toHaveClass(/is-ready/);
+  await page.selectOption('#rotateimgRotate', turn);
+  return fs.readFileSync(await download(page, '#rotateimgBtn'));
+}
+
+test('rotate right makes it tall with red on top', async ({ page }) => {
+  const img = await look(page, await rotateGps(page, '90'));
+  expect([img.w, img.h]).toEqual([160, 240]);
+  expect(isRed(img.top) && isBlue(img.bottom)).toBe(true);
+});
+
+test('rotate left puts blue on top', async ({ page }) => {
+  const img = await look(page, await rotateGps(page, '270'));
+  expect([img.w, img.h]).toEqual([160, 240]);
+  expect(isBlue(img.top) && isRed(img.bottom)).toBe(true);
+});
+
+test('upside down keeps the size and swaps sides', async ({ page }) => {
+  const img = await look(page, await rotateGps(page, '180'));
+  expect([img.w, img.h]).toEqual([240, 160]);
+  expect(isBlue(img.left) && isRed(img.right)).toBe(true);
+});
+
+test('rotate removes camera details', async ({ page }) => {
+  const out = await rotateGps(page, '90');
+  for (const secret of ['iPhone', 'Apple', 'secret note', 'xmpmeta']) expect(out.includes(secret)).toBe(false);
+});
+
+test('rotate turns a HEIC photo and saves a JPG', async ({ page }) => {
+  await openTool(page, 'rotateimg');
+  await page.setInputFiles('#rotateimgInput', fixture('photo.heic'));
+  await expect(page.locator('.photo-card')).toHaveClass(/is-ready/, { timeout: 20000 });
+  const file = await download(page, '#rotateimgBtn');
+  expect(file).toMatch(/-rotated\.jpg$/);
+  expect(fs.readFileSync(file).subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
 });

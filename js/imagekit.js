@@ -125,6 +125,20 @@ const IK = (() => {
     return cv;
   }
 
+  // Turns a canvas clockwise by 90, 180 or 270 degrees and returns a new canvas
+  function rotateCanvas(canvas, degrees) {
+    const turn = ((degrees % 360) + 360) % 360;
+    const sideways = turn === 90 || turn === 270;
+    const out = document.createElement('canvas');
+    out.width  = sideways ? canvas.height : canvas.width;
+    out.height = sideways ? canvas.width  : canvas.height;
+    const ctx = out.getContext('2d');
+    ctx.translate(out.width / 2, out.height / 2);
+    ctx.rotate(turn * Math.PI / 180);
+    ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    return out;
+  }
+
   /* ── Encoding ── */
   function encode(canvas, mime, quality) {
     return new Promise((res, rej) => canvas.toBlob(b => {
@@ -478,7 +492,7 @@ const IK = (() => {
   }
 
   return {
-    sniff, decode, release, fitSize, toCanvas, encode, encodeToTarget, canEncodeWebp,
+    sniff, decode, release, fitSize, toCanvas, rotateCanvas, encode, encodeToTarget, canEncodeWebp,
     readMeta, exifTiff, strip, withExif, zip, baseName, uniqueNames, download,
     LABEL, MIME, EXT, MAX_PX,
   };
