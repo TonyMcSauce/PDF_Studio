@@ -2206,3 +2206,32 @@ test('help text for Redact no longer says pages become pictures', async ({ page 
   await expect(page.locator('#wsInspector')).not.toContainText('become pictures');
   await expect(page.locator('#wsInspector')).toContainText('removed for real');
 });
+
+
+/* ── Workspace: Edit text against the real server (optional) ──
+   Start the server first:  PORT=38417 node server.js   (in pdf-studio-server)
+   Then run:                SERVER_E2E=http://127.0.0.1:38417 npx playwright test -g "real server" */
+test('edit text round trip against the real server', async ({ page }) => {
+  test.skip(!process.env.SERVER_E2E, 'set SERVER_E2E to the address of a local server to run this');
+  test.setTimeout(60000);
+  await page.route(`${SERVER}/**`, async route => {
+    const local = route.request().url().replace(SERVER, process.env.SERVER_E2E);
+    const response = await route.fetch({ url: local });
+    await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
+  });
+  await wsWith(page, await makePdf('real', 1));                                       // "real page 1 selectable" in Helvetica 18 at 50, 780
+  await page.click('[data-ws-tool="edit"]'); await page.click('#wsNoticeGo');
+  await expect(page.locator('[data-ws-tool="edit"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#wsHot .ws-line:not(.off)').first()).toBeVisible();
+  await page.locator('#wsHot .ws-line:not(.off)').first().click();
+  await wsReplace(page, 'Changed by the real server');
+  await page.keyboard.press('Escape');
+  await page.click('#wsDownload'); await page.click('#wsDialogGo');
+  await expect(page.locator('#wsReport')).toBeVisible();
+  const out = await download(page, '#wsReportGo');
+  const text = (await pageTexts(out))[0];
+  expect(text).toContain('Changed by the real server');
+  expect(text).not.toContain('selectable');
+  expect(text).not.toContain('real page 1');
+  allowServerOnly();
+});

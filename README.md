@@ -41,11 +41,17 @@ Files up to 100 MB are supported.
 
 ## Edit PDF workspace
 
-Open it from the top of the home page. One PDF, several tools, one list of changes and one download. It works on your device and sends nothing anywhere.
+Open it from the top of the home page. One PDF, several tools, one list of changes and one download.
+
+- **On this device:** Add text (it copies the nearby font, size and colour), Image, Sign and Mark up never send anything anywhere.
+- **On our server (labelled Server):** Edit text and Redact. Edit text asks once per document before the file is uploaded, then finds every line, and you click a line to change it in place. At Download, one request carries the text edits and the redactions; the server removes the old content for real, so redacted pages stay selectable, and returns a report of the font it used for each edited line. Fonts exported as subsets (most Word and Google files) cannot be extended, so the server uses a close open font such as Carlito for Calibri or Liberation Sans for Arial, and says so. Text that does not fit is shrunk to at most 80%, or left unchanged and reported. Rotated, vertical and right to left lines are not editable.
+- **If the server cannot be reached,** Download stops with Retry. "Download without the server steps" lists what would be left out: text edits are dropped, and redactions are done on the device by turning those pages into pictures.
+- Added text, images, signatures and highlights are always drawn on this device, on top of the file the server returns.
 
 ## Privacy
 
 - **Tools 01 to 12, 17 to 21 and 23 to 26** never send your file anywhere. Once the page has loaded, they also work offline thanks to a service worker (the HEIC decoder joins the offline cache the first time it is used).
+- **Edit text and Redact in the Edit PDF workspace** send the file to the same server, only at the moment you agree to the notice (Edit text) or press Download (Redact). Everything else in the workspace stays on this device.
 - **Tools 13 to 16 and 22** send the file to the companion server ([pdf-studio-server](https://github.com/TonyMcSauce/pdf-studio-server)) over HTTPS. It is processed in memory and deleted once the result is returned. For Protect and Unlock, the password is sent along with the file. Word, Excel and PowerPoint draw a preview of your PDF in the browser, and the file only travels to the server when you press Convert.
 - No analytics, no ads and no cookies. Only your theme choice is saved, in local storage.
 - Every library and font is bundled in `vendor/`, so the page makes no requests to third parties. A Content Security Policy enforces that, and only allows connections to the page itself and the companion server.
@@ -64,7 +70,7 @@ Compress never makes a file bigger: if the result would not be smaller, nothing 
 - **Convert Image** removes those details by default. Untick the option to carry them over (JPG output only).
 - **Resize & Compress** can aim for a file size such as "under 1 MB". It finds the best quality that fits and only shrinks the picture if quality alone is not enough. Re-saving a photo in its own format and size never makes it bigger.
 
-A page is flattened to an image in only two cases:
+A page is flattened to an image in only two cases (Redact only when you choose to download without the server steps):
 
 - **Redact.** On Download the text and pictures under each box are removed for real on the server, and the page stays selectable. If the server cannot be reached you can download without the server steps, and the pages with redactions become pictures instead.
 - **Compress.** This tool re-renders pages at the quality you pick.
@@ -85,6 +91,7 @@ js/signature.js       Sign
 js/croppdf.js         Crop PDF
 js/txttopdf.js        TXT to PDF
 js/workspace.js       Edit PDF workspace
+js/workspace-server.js  Edit PDF workspace: calls to the server (lines, apply)
 js/server.js          Protect, Unlock and Office conversions (server-backed)
 js/imagekit.js        Photo decoding, encoding, metadata and ZIP helpers
 js/heic-worker.js     HEIC decoder (runs libheif in a Web Worker)
@@ -141,7 +148,7 @@ In the Edit PDF workspace:
 
 ## Tests
 
-A Playwright suite in `tests/` checks the main tools end to end (merge, page numbers, watermark, redact, compress, add image, shortcuts, every photo tool with real HEIC and JPG fixtures, PDF to Images, the Edit PDF workspace (text matching, move and resize, undo, export positions on rotated and mixed size pages, redaction), Split page lists, Crop PDF including rotated pages, TXT to PDF, and Unlock against a mocked server), that added text is real text, and that nothing contacts a third party. It runs on every push and pull request through GitHub Actions.
+A Playwright suite in `tests/` checks the main tools end to end (merge, page numbers, watermark, redact, compress, add image, shortcuts, every photo tool with real HEIC and JPG fixtures, PDF to Images, the Edit PDF workspace (text matching, move and resize, undo, export positions on rotated and mixed size pages, redaction), Split page lists, Crop PDF including rotated pages, TXT to PDF, Unlock and the workspace's Edit text, report and failure flows against a mocked server), that added text is real text, and that nothing contacts a third party. It runs on every push and pull request through GitHub Actions.
 
 ```bash
 cd tests && npm install && npx playwright install chromium && npx playwright test
