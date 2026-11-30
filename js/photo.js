@@ -44,6 +44,13 @@ const PHOTO_TOOLS = {
     controls: ['rotate', 'formatSame', 'quality'], format: 'same', quality: 92,
     verb: 'Rotating', done: 'Rotated', action: 'Rotate &amp; Download', zip: 'rotated-images',
   },
+  cropimg: {
+    title: 'Crop Image', icon: 'fa-crop-simple',
+    desc: 'Cut photos to a shape such as square or 16:9. Every photo you add gets the same crop.',
+    accept: PHOTO_ANY, drop: 'Drop photos here', pick: 'Add Photos',
+    controls: ['crop', 'formatSame', 'quality'], format: 'same', quality: 92,
+    verb: 'Cropping', done: 'Cropped', action: 'Crop &amp; Download', zip: 'cropped-images',
+  },
 };
 
 const PH = {};               // per-tool state: { items, chain }
@@ -63,6 +70,23 @@ function phControls(m, cfg) {
         <option value="270">Left (90° counter-clockwise)</option>
         <option value="180">Upside down (180°)</option>
       </select></div>`);
+  }
+  if (cfg.controls.includes('crop')) {
+    parts.push(`<div class="form-row">
+      <div class="form-group"><label for="${id('Ratio')}">Shape</label>
+        <select id="${id('Ratio')}" class="input">
+          <option value="1:1" selected>Square (1:1)</option>
+          <option value="4:3">4:3</option><option value="3:2">3:2</option><option value="16:9">16:9</option>
+          <option value="4:5">4:5</option><option value="3:4">3:4 (tall)</option>
+          <option value="2:3">2:3 (tall)</option><option value="9:16">9:16 (tall)</option>
+        </select></div>
+      <div class="form-group"><label for="${id('Align')}">Keep</label>
+        <select id="${id('Align')}" class="input">
+          <option value="center" selected>Center</option>
+          <option value="start">Left or top</option>
+          <option value="end">Right or bottom</option>
+        </select></div>
+    </div>`);
   }
   if (cfg.controls.includes('formatSame')) fmt.push(`<option value="same" selected>Keep original format</option>`);
   if (cfg.controls.includes('format') || cfg.controls.includes('formatSame')) {
@@ -153,6 +177,8 @@ function phOpts(m) {
     target:  v('Target') ? +v('Target').value : 0,
     strip:   v('Strip') ? v('Strip').checked : true,
     rotate:  v('Rotate') ? +v('Rotate').value : 90,
+    ratio:   v('Ratio') ? v('Ratio').value.split(':').map(Number) : [1, 1],
+    align:   v('Align') ? v('Align').value : 'center',
   };
 }
 
@@ -174,6 +200,7 @@ function phOptionsChanged(m, initial) {
   if (m === 'heic') hint.push('Other photo types work too and also come out as JPG. Location and camera details are left behind.');
   if (m === 'cleanimg') hint.push('HEIC and AVIF photos have to be re-saved, so they come out as high quality JPGs. Photos keep their correct rotation.');
   if (m === 'rotateimg') hint.push('Location and camera details are removed. Photos always come out the right way up.');
+  if (m === 'cropimg') hint.push('Every photo is cut to the same shape. Choose which part to keep with Keep. Location and camera details are removed.');
   if (png && (v('Quality') || v('Target'))) hint.push('PNG is lossless, so quality and file size targets do not apply.');
   if (o.format === 'same' && o.target) hint.push('HEIC photos are saved as JPG. Target sizes apply to JPG and WebP.');
   if (v('Strip') && !o.strip && o.format !== 'jpeg') hint.push('Details can only be kept when saving as JPG.');
@@ -233,7 +260,7 @@ function phClear(m) {
 }
 
 /* ── Processing ── */
-// Rotate (and later Crop): decode upright, change the pixels, save in the same format
+// Rotate and Crop: decode upright, change the pixels, save in the same format
 async function phTransform(m, item, o) {
   const fmt = o.format === 'same' ? (IK.MIME[item.kind] ? item.kind : 'jpeg') : o.format;
   const mime = IK.MIME[fmt];
@@ -243,13 +270,13 @@ async function phTransform(m, item, o) {
     const size = IK.fitSize(d.width, d.height, null);
     cv = IK.toCanvas(d, size.width, size.height, fmt === 'jpeg' ? '#ffffff' : null);
   } finally { IK.release(d); }
-  cv = IK.rotateCanvas(cv, o.rotate);
+  cv = m === 'rotateimg' ? IK.rotateCanvas(cv, o.rotate) : IK.cropCanvas(cv, IK.cropRect(cv.width, cv.height, o.ratio, o.align));
   const blob = await IK.encode(cv, mime, fmt === 'png' ? undefined : o.quality);
-  return { blob, name: `${IK.baseName(item.name)}-rotated.${IK.EXT[fmt]}`, width: cv.width, height: cv.height, format: fmt };
+  return { blob, name: `${IK.baseName(item.name)}-${m === 'rotateimg' ? 'rotated' : 'cropped'}.${IK.EXT[fmt]}`, width: cv.width, height: cv.height, format: fmt };
 }
 
 async function phProcess(m, item, o) {
-  if (m === 'rotateimg') return phTransform(m, item, o);
+  if (m === 'rotateimg' || m === 'cropimg') return phTransform(m, item, o);
   const bytes = new Uint8Array(await item.file.arrayBuffer());
   const base = IK.baseName(item.name);
   const ext = (item.name.match(/\.([^.]+)$/) || [])[1];

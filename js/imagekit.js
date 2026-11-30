@@ -139,6 +139,23 @@ const IK = (() => {
     return out;
   }
 
+  // Largest whole-pixel rectangle with the given [width, height] ratio that fits inside w x h.
+  // align picks where it sits along the spare axis: 'start' (left or top), 'center' or 'end' (right or bottom).
+  function cropRect(w, h, ratio, align) {
+    const [rw, rh] = ratio;
+    let width = w, height = Math.round(w * rh / rw);
+    if (height > h) { height = h; width = Math.round(h * rw / rh); }
+    width = Math.min(w, Math.max(1, width)); height = Math.min(h, Math.max(1, height));
+    const place = (full, size) => align === 'start' ? 0 : align === 'end' ? full - size : Math.floor((full - size) / 2);
+    return { x: place(w, width), y: place(h, height), width, height };
+  }
+  function cropCanvas(canvas, r) {
+    const out = document.createElement('canvas');
+    out.width = r.width; out.height = r.height;
+    out.getContext('2d').drawImage(canvas, r.x, r.y, r.width, r.height, 0, 0, r.width, r.height);
+    return out;
+  }
+
   /* ── Encoding ── */
   function encode(canvas, mime, quality) {
     return new Promise((res, rej) => canvas.toBlob(b => {
@@ -492,7 +509,7 @@ const IK = (() => {
   }
 
   return {
-    sniff, decode, release, fitSize, toCanvas, rotateCanvas, encode, encodeToTarget, canEncodeWebp,
+    sniff, decode, release, fitSize, toCanvas, rotateCanvas, cropRect, cropCanvas, encode, encodeToTarget, canEncodeWebp,
     readMeta, exifTiff, strip, withExif, zip, baseName, uniqueNames, download,
     LABEL, MIME, EXT, MAX_PX,
   };

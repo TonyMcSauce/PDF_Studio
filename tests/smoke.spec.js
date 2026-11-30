@@ -86,7 +86,7 @@ const openTool = async (page, tool) => {
 };
 
 test('home shows every tool', async ({ page }) => {
-  await expect(page.locator('.tool-card')).toHaveCount(23);
+  await expect(page.locator('.tool-card')).toHaveCount(24);
 });
 
 test('merge combines PDFs and keeps text selectable', async ({ page }) => {
@@ -467,4 +467,45 @@ test('rotate turns a HEIC photo and saves a JPG', async ({ page }) => {
   const file = await download(page, '#rotateimgBtn');
   expect(file).toMatch(/-rotated\.jpg$/);
   expect(fs.readFileSync(file).subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+});
+
+/* ── Crop Image ── */
+test('cropRect table', async ({ page }) => {
+  const rows = [
+    [[240, 160, [1, 1], 'center'], { x: 40, y: 0, width: 160, height: 160 }],
+    [[240, 160, [16, 9], 'center'], { x: 0, y: 12, width: 240, height: 135 }],
+    [[240, 160, [9, 16], 'end'], { x: 150, y: 0, width: 90, height: 160 }],
+    [[100, 100, [1, 1], 'start'], { x: 0, y: 0, width: 100, height: 100 }],
+  ];
+  for (const [args, want] of rows) {
+    expect(await page.evaluate(a => IK.cropRect(...a), args), JSON.stringify(args)).toEqual(want);
+  }
+});
+
+async function cropGps(page, ratio, align) {
+  await page.selectOption('#cropimgRatio', ratio);
+  await page.selectOption('#cropimgAlign', align);
+  return fs.readFileSync(await download(page, '#cropimgBtn'));
+}
+
+test('crop to a square keeps the side you ask for', async ({ page }) => {
+  await openTool(page, 'cropimg');
+  await page.setInputFiles('#cropimgInput', fixture('gps.jpg'));
+  await expect(page.locator('.photo-card')).toHaveClass(/is-ready/);
+  const left = await look(page, await cropGps(page, '1:1', 'start'));
+  expect([left.w, left.h]).toEqual([160, 160]);
+  expect(isRed(left.left)).toBe(true);
+  const right = await look(page, await cropGps(page, '1:1', 'end'));
+  expect([right.w, right.h]).toEqual([160, 160]);
+  expect(isBlue(right.right)).toBe(true);
+});
+
+test('crop several photos arrives as a ZIP', async ({ page }) => {
+  const second = path.join(tmp, 'second.jpg');
+  fs.copyFileSync(fixture('gps.jpg'), second);
+  await openTool(page, 'cropimg');
+  await page.setInputFiles('#cropimgInput', [fixture('gps.jpg'), second]);
+  await expect(page.locator('.photo-card.is-ready')).toHaveCount(2);
+  const files = readZip(await download(page, '#cropimgBtn'));
+  expect(files.map(f => f.name).sort()).toEqual(['gps-cropped.jpg', 'second-cropped.jpg']);
 });
