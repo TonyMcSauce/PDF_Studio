@@ -33,6 +33,7 @@
 | 23 | Rotate Image (right, left or upside down) | Your device |
 | 24 | Crop Image (square, 4:3, 3:2, 16:9 and more, in batches) | Your device |
 | 25 | Crop PDF (drag a box or trim margins; text stays selectable) | Your device |
+| 26 | TXT to PDF (real, selectable text) | Your device |
 
 Images to PDF also accepts HEIC and WebP photos. Several results download together as a ZIP.
 
@@ -40,7 +41,7 @@ Files up to 100 MB are supported.
 
 ## Privacy
 
-- **Tools 01 to 12, 17 to 21 and 23 to 25** never send your file anywhere. Once the page has loaded, they also work offline thanks to a service worker (the HEIC decoder joins the offline cache the first time it is used).
+- **Tools 01 to 12, 17 to 21 and 23 to 26** never send your file anywhere. Once the page has loaded, they also work offline thanks to a service worker (the HEIC decoder joins the offline cache the first time it is used).
 - **Tools 13 to 16 and 22** send the file to the companion server ([pdf-studio-server](https://github.com/TonyMcSauce/pdf-studio-server)) over HTTPS. It is processed in memory and deleted once the result is returned. For Protect and Unlock, the password is sent along with the file.
 - No analytics, no ads and no cookies. Only your theme choice is saved, in local storage.
 - Every library and font is bundled in `vendor/`, so the page makes no requests to third parties. A Content Security Policy enforces that, and only allows connections to the page itself and the companion server.
@@ -78,6 +79,7 @@ js/pagenumbers.js     Page numbers
 js/redact.js          Redact
 js/signature.js       Sign
 js/croppdf.js         Crop PDF
+js/txttopdf.js        TXT to PDF
 js/server.js          Protect and Office conversions (server-backed)
 js/imagekit.js        Photo decoding, encoding, metadata and ZIP helpers
 js/heic-worker.js     HEIC decoder (runs libheif in a Web Worker)

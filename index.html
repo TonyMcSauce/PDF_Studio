@@ -152,6 +152,12 @@
         <span class="tool-card-text"><span class="card-title">Crop PDF</span><span class="card-desc">Trim margins or keep just one area</span></span>
         <span class="card-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right-long"></i></span>
       </button>
+      <button class="tool-card" data-tool="txttopdf" style="--i:26">
+        <span class="card-no">26</span>
+        <span class="tool-card-icon" aria-hidden="true"><i class="fa-solid fa-file-lines"></i></span>
+        <span class="tool-card-text"><span class="card-title">TXT to PDF</span><span class="card-desc">Turn plain text into a PDF</span></span>
+        <span class="card-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right-long"></i></span>
+      </button>
       </div>
     </section>
     <section class="tool-group g-markup" aria-labelledby="grp-02">
@@ -309,7 +315,7 @@
   <section class="privacy-strip" aria-label="Where your files go">
     <div class="privacy-col">
       <span class="privacy-icon" aria-hidden="true"><i class="fa-solid fa-laptop"></i></span>
-      <div><h3>Stays on your device</h3><p>Tools 01 to 12 and every photo tool (17 to 21 and 23 to 24) and Crop PDF (25) run entirely in your browser. Your files are never sent anywhere, and they still work offline once the page has loaded.</p></div>
+      <div><h3>Stays on your device</h3><p>Tools 01 to 12, 17 to 21 and 23 to 26 run entirely in your browser. Your files are never sent anywhere, and they still work offline once the page has loaded.</p></div>
     </div>
     <div class="privacy-col">
       <span class="privacy-icon is-server" aria-hidden="true"><i class="fa-solid fa-server"></i></span>
@@ -338,6 +344,7 @@
       <button class="tool-btn" data-panel="imagestopdf"><i class="fa-solid fa-images"></i><span>Images</span></button>
       <button class="tool-btn" data-panel="pages"><i class="fa-solid fa-table-cells-large"></i><span>Pages</span></button>
       <button class="tool-btn" data-panel="croppdf"><i class="fa-solid fa-crop-simple"></i><span>Crop PDF</span></button>
+      <button class="tool-btn" data-panel="txttopdf"><i class="fa-solid fa-file-lines"></i><span>TXT</span></button>
       <button class="tool-btn" data-panel="annotate"><i class="fa-solid fa-pen-nib"></i><span>Annotate</span></button>
       <button class="tool-btn" data-panel="text"><i class="fa-solid fa-font"></i><span>Text</span></button>
       <button class="tool-btn" data-panel="image"><i class="fa-solid fa-image"></i><span>Image</span></button>
@@ -565,6 +572,29 @@
         <button id="cropPdfBtn" class="btn-action" disabled><i class="fa-solid fa-crop-simple"></i> Crop &amp; Download</button>
         <p class="hint">Text outside the box is hidden, not deleted. To remove it for good, use Redact.</p>
       </div>
+    </div>
+
+    <!-- ── TXT TO PDF ── -->
+    <div id="panel-txttopdf" class="panel">
+      <h2 class="panel-title"><i class="fa-solid fa-file-lines"></i> TXT to PDF</h2>
+      <p class="panel-desc">Type or paste text, or open a .txt file, and turn it into a PDF with real, selectable text.</p>
+
+      <div class="form-group"><label for="txtInput">Your text</label>
+        <textarea id="txtInput" class="input" rows="10" placeholder="Type or paste your text here…"></textarea></div>
+      <input type="file" id="txtFileInput" accept=".txt,text/plain" hidden/>
+      <button class="btn-secondary" type="button" onclick="document.getElementById('txtFileInput').click()"><i class="fa-solid fa-file-arrow-up"></i> Open a .txt file</button>
+
+      <div class="form-row">
+        <div class="form-group"><label for="txtSize">Page size</label>
+          <select id="txtSize" class="input"><option value="a4" selected>A4</option><option value="letter">US Letter</option></select></div>
+        <div class="form-group"><label for="txtFontSize">Text size (pt)</label>
+          <input type="number" id="txtFontSize" class="input" min="8" max="24" step="1" value="12"/></div>
+      </div>
+      <div class="form-group"><label for="txtMargin">Margins</label>
+        <select id="txtMargin" class="input"><option value="36">Narrow</option><option value="54" selected>Normal</option><option value="72">Wide</option></select></div>
+
+      <button id="txtBtn" class="btn-action" disabled><i class="fa-solid fa-download"></i> Create PDF &amp; Download</button>
+      <p class="hint photo-local"><i class="fa-solid fa-laptop" aria-hidden="true"></i> Your text is turned into a PDF on this device and never uploaded.</p>
     </div>
 
     <!-- ── ANNOTATE ── -->
@@ -1176,6 +1206,7 @@
 <script src="js/signature.js" defer></script>
 <script src="js/image.js" defer></script>
 <script src="js/croppdf.js" defer></script>
+<script src="js/txttopdf.js" defer></script>
 <script src="js/server.js" defer></script>
 <script src="js/photo.js" defer></script>
 <script src="js/pdftoimages.js" defer></script>

@@ -86,7 +86,7 @@ const openTool = async (page, tool) => {
 };
 
 test('home shows every tool', async ({ page }) => {
-  await expect(page.locator('.tool-card')).toHaveCount(25);
+  await expect(page.locator('.tool-card')).toHaveCount(26);
 });
 
 test('merge combines PDFs and keeps text selectable', async ({ page }) => {
@@ -587,4 +587,59 @@ test('crop refuses to remove the whole page', async ({ page }) => {
   await expect(page.locator('#cropPdfControls')).toBeVisible();
   await setMargins(page, { Left: 60, Right: 40 });
   await expect(page.locator('#cropPdfBtn')).toBeDisabled();
+});
+
+/* ── TXT to PDF ── */
+test('wrapText table', async ({ page }) => {
+  const rows = [
+    [['hello world', 50], ['hello', 'world']],
+    [['abcdefghij', 50], ['abcde', 'fghij']],
+    [['', 50], ['']],
+    [['a\n\nb', 50], ['a', '', 'b']],
+    [['a\tb', 500], ['a    b']],
+  ];
+  for (const [[text, width], want] of rows) {
+    expect(await page.evaluate(([t, w]) => wrapText(t, s => s.length * 10, w), [text, width]), JSON.stringify(text)).toEqual(want);
+  }
+});
+
+const makeText = async (page, text) => { await openTool(page, 'txttopdf'); await page.fill('#txtInput', text); };
+
+test('TXT to PDF makes real text across pages', async ({ page }) => {
+  await makeText(page, Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join('\n'));
+  const texts = await pageTexts(await download(page, '#txtBtn'));
+  expect(texts.length).toBeGreaterThan(1);
+  expect(texts[0]).toContain('line 1');
+  expect(texts[texts.length - 1]).toContain('line 200');
+});
+
+test('TXT to PDF keeps a very long word inside the page', async ({ page }) => {
+  const word = 'abcdefghij'.repeat(40);
+  await makeText(page, `start ${word} end`);
+  const joined = (await pageTexts(await download(page, '#txtBtn'))).join('').replace(/\s+/g, '');
+  expect(joined).toContain(word);
+});
+
+test('TXT to PDF replaces characters it cannot draw and says so', async ({ page }) => {
+  await makeText(page, '日本語 test');
+  const out = await download(page, '#txtBtn');
+  await expect(page.locator('#toast')).toContainText('3 characters');
+  expect((await pageTexts(out))[0]).toContain('test');
+});
+
+test('TXT to PDF needs some text', async ({ page }) => {
+  await openTool(page, 'txttopdf');
+  await expect(page.locator('#txtBtn')).toBeDisabled();
+  await page.fill('#txtInput', '   ');
+  await expect(page.locator('#txtBtn')).toBeDisabled();
+  await page.fill('#txtInput', 'hello');
+  await expect(page.locator('#txtBtn')).toBeEnabled();
+});
+
+test('TXT to PDF loads a text file', async ({ page }) => {
+  const f = path.join(tmp, 'notes.txt'); fs.writeFileSync(f, 'from a file');
+  await openTool(page, 'txttopdf');
+  await page.setInputFiles('#txtFileInput', f);
+  await expect(page.locator('#txtInput')).toHaveValue('from a file');
+  expect(await download(page, '#txtBtn')).toContain('notes.pdf');
 });

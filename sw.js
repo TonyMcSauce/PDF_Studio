@@ -10,7 +10,7 @@ const SHELL = [
   './', './index.html', './style.css', './favicon.svg', './manifest.webmanifest',
   './icon-192.png', './icon-512.png',
   './js/theme-init.js', './js/core.js', './js/assemble.js', './js/annotate.js', './js/text.js', './js/watermark.js',
-  './js/pagenumbers.js', './js/redact.js', './js/signature.js', './js/image.js', './js/croppdf.js', './js/server.js', './js/init.js',
+  './js/pagenumbers.js', './js/redact.js', './js/signature.js', './js/image.js', './js/croppdf.js', './js/txttopdf.js', './js/server.js', './js/init.js',
   './js/imagekit.js', './js/photo.js', './js/pdftoimages.js',
   './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js', './vendor/pdf-lib/pdf-lib.min.js',
   './vendor/sortable/Sortable.min.js',
