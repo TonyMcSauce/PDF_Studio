@@ -17,6 +17,18 @@ const WS = {
   name: '',
   renderSeq: 0,
   thumbObserver: null,
+  textCache: {},      // page index -> text lines found by PDF.js
+  defaults: { font: 'match', size: 'match', color: 'match', bold: false, italic: false },   // style for new text boxes
+  lastRef: { font: 'Arial', size: 11, color: '#1b1b1b', name: '', note: '' },
+  hold: false,        // true while a control is being typed in, so the panel is not redrawn under the cursor
+};
+
+// Text box geometry, the same on screen and in export (points)
+const WS_PAD_X = 3, WS_PAD_Y = 2, WS_LINE = 1.25;
+const WS_FONTS = {
+  'Arial': "'Arial','Liberation Sans',Helvetica,sans-serif",
+  'Times New Roman': "'Times New Roman','Liberation Serif',Times,serif",
+  'Courier New': "'Courier New','Liberation Mono',monospace",
 };
 
 const WS_HELP = {
@@ -45,7 +57,7 @@ async function wsLoad(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
     WS.pages = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
-    WS.cur = 0; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name;
+    WS.cur = 0; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name; WS.textCache = {};
     $('wsFileName').textContent = `${file.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
     hide($('wsDrop')); show($('wsStage'));
     wsBuildThumbs();
@@ -119,10 +131,16 @@ function wsAdd(item) {
   const it = { ...item, id: ++WS.seq };
   let at = -1;
   wsRun({
+    addId: it.id,
     do()   { if (at < 0) at = WS.items.length; WS.items.splice(at, 0, it); },
     undo() { WS.items = WS.items.filter(x => x.id !== it.id); },
   });
   return it.id;
+}
+// Removes an item that was only just added and never filled in, leaving no undo step behind
+function wsDiscard(id) {
+  const top = WS.undo[WS.undo.length - 1];
+  if (top && top.addId === id) { WS.undo.pop(); top.undo(); wsChanged(); } else wsRemove(id);
 }
 function wsRemove(id) {
   const it = wsFind(id); if (!it) return;
@@ -165,13 +183,38 @@ function wsRenderChanges() {
       `<button class="ws-rm" type="button" data-ws-rm="${i.id}" aria-label="Remove this change">×</button></div>`).join('') + '</div>';
   }).join('');
 }
+function wsTextPanel(it) {
+  const spec = it ? it.spec : WS.defaults, ref = it ? it.ref : WS.lastRef;
+  const fonts = [['match', `Same as page (${WS_SHORT[ref.font] || ref.font})`]].concat(Object.keys(WS_FONTS).map(f => [f, f]))
+    .map(o => `<option value="${o[0]}"${spec.font === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('');
+  const auto = spec.size === 'match', size = auto ? ref.size : spec.size;
+  const swatches = ['#1b1b1b', '#1d3d8f', '#c0262d', '#1e6a47', '#6b6b6b'];
+  const colours = `<button class="ws-chip" type="button" data-ws-color="match" aria-pressed="${spec.color === 'match'}">Page</button>` +
+    swatches.map(c => `<button class="ws-swatch" type="button" style="background:${c}" data-ws-color="${c}" aria-label="Colour ${c}" aria-pressed="${spec.color === c}"></button>`).join('');
+  return `<h3>${it ? 'Text style <span class="ws-badge">This box</span>' : 'Add text <span class="ws-badge">On this device</span>'}</h3>` +
+    `<p>${it ? 'Change anything and this box updates.' : 'Click the page to place a box. It copies the text nearest to where you click, so it fits in.'}</p>` +
+    (ref.note ? `<p class="ws-note">${escHtml(ref.note)}</p>` : '') +
+    '<div class="ws-ctl">' +
+    `<div class="ws-crow"><span class="ws-lab">Font</span><select data-ws-k="font" aria-label="Font">${fonts}</select></div>` +
+    `<div class="ws-crow"><span class="ws-lab">Size</span><span class="ws-sizecell"><span class="ws-step"><button type="button" data-ws-step="-1" aria-label="Smaller">−</button>` +
+      `<input data-ws-k="size" type="number" min="6" max="96" value="${size}" class="${auto ? 'auto' : ''}" aria-label="Size in points"><button type="button" data-ws-step="1" aria-label="Larger">+</button></span>` +
+      `<span data-ws-size-note>${auto ? '<span class="ws-hint">same as page</span>' : `<button class="ws-link" type="button" data-ws-reset>Same as page (${ref.size} pt)</button>`}</span></span></div>` +
+    `<div class="ws-crow"><span class="ws-lab">Colour</span><span class="ws-swatches">${colours}</span></div>` +
+    `<div class="ws-crow"><span class="ws-lab">Style</span><span class="ws-swatches"><button class="ws-chip" type="button" data-ws-style="bold" aria-pressed="${spec.bold}">Bold</button>` +
+      `<button class="ws-chip" type="button" data-ws-style="italic" aria-pressed="${spec.italic}">Italic</button></span></div></div>` +
+    (it ? '<button class="ws-link" type="button" data-ws-usedefault>Use this style for new boxes</button>' : '');
+}
 function wsRenderInspector() {
+  const sel = WS.selId !== null ? wsFind(WS.selId) : null, textSel = sel && sel.kind === 'text' ? sel : null;
+  if (WS.tool === 'text' || (WS.tool === 'select' && textSel)) { $('wsInspector').innerHTML = wsTextPanel(textSel); return; }
   const [title, help] = WS_HELP[WS.tool] || WS_HELP.select;
   $('wsInspector').innerHTML = `<h3>${title} <span class="ws-badge">On this device</span></h3><p>${help}</p>`;
 }
 function wsRenderPanels() {
   document.querySelectorAll('#wsTools .ws-tool').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wsTool === WS.tool)));
-  wsRenderInspector(); wsRenderChanges();
+  if (!WS.hold) wsRenderInspector();
+  wsRenderChanges();
+  $('wsStage').dataset.tool = WS.tool;
   $('wsUndo').disabled = !WS.undo.length; $('wsRedo').disabled = !WS.redo.length;
   $('wsCount').textContent = String(WS.items.length); $('wsDownload').disabled = !WS.items.length;
   document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, i) => {
@@ -180,42 +223,169 @@ function wsRenderPanels() {
   });
 }
 
+/* ── Text style and matching the page ──
+   What PDF.js reports (checked on Helvetica, Helvetica-Bold, Times and Courier test pages): after a page is drawn,
+   page.commonObjs.get(fontName).name is the real name ('Helvetica', 'Helvetica-Bold', 'Times-Roman', 'Courier'), and
+   styles[fontName].fontFamily is a generic family ('sans-serif', 'serif', 'monospace'). */
+function wsFamilyFor(name, generic) {
+  const n = String(name || '').toLowerCase();
+  if (/courier|mono|consolas|typewriter/.test(n)) return 'Courier New';
+  if (/times|georgia|garamond|cambria|palatino|book|caslon|minion/.test(n) && !/sans/.test(n)) return 'Times New Roman';
+  if (/arial|helvetica|calibri|verdana|tahoma|segoe|sans|gothic|myriad|futura|roboto|open/.test(n)) return 'Arial';
+  const g = String(generic || '').toLowerCase();                 // a name we do not know: trust the generic family
+  return g === 'serif' ? 'Times New Roman' : g === 'monospace' ? 'Courier New' : 'Arial';
+}
+function wsFontNote(name, family) {
+  const clean = String(name || '').replace(/^[A-Z]{6}\+/, '').split(/[-,]/)[0];
+  if (!clean) return '';
+  const native = { 'Arial': /^(arial|helvetica)/i, 'Times New Roman': /^times/i, 'Courier New': /^courier/i }[family];
+  return native && native.test(clean) ? '' : `Page font: ${clean}. Using ${family}, the closest built-in.`;
+}
+function wsResolveStyle(spec, ref) {
+  return {
+    font:  spec.font  === 'match' ? ref.font  : spec.font,
+    size:  spec.size  === 'match' ? ref.size  : +spec.size,
+    color: spec.color === 'match' ? ref.color : spec.color,
+    bold: !!spec.bold, italic: !!spec.italic,
+  };
+}
+function wsMeta(ref, spec) {
+  const r = wsResolveStyle(spec, ref);
+  return `${r.font} ${r.size} pt${r.bold ? ', bold' : ''}${r.italic ? ', italic' : ''}`;
+}
+const WS_SHORT = { 'Arial': 'Arial', 'Times New Roman': 'Times', 'Courier New': 'Courier' };
+const wsClip = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
+
+// Text lines of a page as PDF.js sees them, with boxes as fractions of the page (in the page as shown)
+async function wsPageText(pageIdx) {
+  if (WS.textCache[pageIdx]) return WS.textCache[pageIdx];
+  const desc = WS.pages[pageIdx], pg = await desc.pdfJsDoc.getPage(desc.pageNum);
+  const vp = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent(), lines = [];
+  for (const it of tc.items) {
+    if (!it.str || !it.str.trim()) continue;
+    const t = pdfjsLib.Util.transform(vp.transform, it.transform), size = Math.hypot(t[0], t[1]);
+    if (size < 4) continue;
+    const dir = [t[0] / size, t[1] / size], up = [t[2] / size, t[3] / size], o = [t[4], t[5]];
+    const pts = [[-0.22, 0], [-0.22, it.width], [0.8, 0], [0.8, it.width]].map(([h, l]) =>
+      [o[0] + dir[0] * l + up[0] * size * h, o[1] + dir[1] * l + up[1] * size * h]);
+    const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    lines.push({ str: it.str, size: Math.round(size * 10) / 10, by: o[1] / vp.height, fontName: it.fontName,
+                 generic: (tc.styles[it.fontName] || {}).fontFamily || '',
+                 box: { x: x0 / vp.width, y: y0 / vp.height, w: (x1 - x0) / vp.width, h: (y1 - y0) / vp.height } });
+  }
+  return (WS.textCache[pageIdx] = { pg, lines });
+}
+// The darkest pixel in a box on the page as shown: the ink colour of the text there
+function wsInkColor(pageIdx, box) {
+  if (pageIdx !== WS.cur) return '';
+  const cv = $('wsPageCanvas'), x = Math.max(0, Math.floor(box.x * cv.width)), y = Math.max(0, Math.floor(box.y * cv.height));
+  const w = Math.min(cv.width - x, Math.ceil(box.w * cv.width)), h = Math.min(cv.height - y, Math.ceil(box.h * cv.height));
+  if (w < 1 || h < 1) return '';
+  const d = cv.getContext('2d').getImageData(x, y, w, h).data;
+  let best = 766, rgb = null;
+  for (let i = 0; i < d.length; i += 4) { const sum = d[i] + d[i + 1] + d[i + 2]; if (sum < best) { best = sum; rgb = [d[i], d[i + 1], d[i + 2]]; } }
+  return rgb && best < 600 ? '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('') : '';
+}
+// The font, size and colour of the text nearest to a point on the page, or sensible defaults
+async function wsTextRefAt(pageIdx, yFrac) {
+  const fallback = { font: 'Arial', size: 11, color: '#1b1b1b', name: '', note: '' };
+  try {
+    const info = await wsPageText(pageIdx);
+    let best = null, bd = 1e9;
+    info.lines.forEach(l => { const d = Math.abs(l.by - yFrac); if (d < bd) { bd = d; best = l; } });
+    if (!best) return fallback;
+    let name = '';
+    try { name = info.pg.commonObjs.get(best.fontName).name || ''; } catch (_) { /* fonts are loaded once a page is drawn */ }
+    const font = wsFamilyFor(name, best.generic);
+    return { font, size: best.size, color: wsInkColor(pageIdx, best.box) || fallback.color, name, note: wsFontNote(name, font) };
+  } catch (e) { console.warn(e); return fallback; }
+}
+
 /* ── Placed items on the page ── */
 const WS_WHAT = { text: 'this text box', image: 'this image', sign: 'this signature', redact: 'this redaction' };
 
 function wsObjEl(id) { return document.querySelector(`#wsLayer .ws-obj[data-id="${id}"]`); }
 
-// Draws the current page's items from the model. Keeps keyboard focus on a handle across the redraw.
+// Brings the layer in line with the model: adds missing items, removes gone ones, patches the rest.
+// Existing elements are kept, so focus and drags survive any redraw.
 function wsRenderLayer() {
   const layer = $('wsLayer'); if (!layer) return;
-  const ae = document.activeElement;
-  const focusId = ae && ae.classList && ae.classList.contains('ws-grip') ? ae.dataset.for : null;
-  layer.innerHTML = '';
-  wsItemsOf(WS.cur).forEach(it => layer.appendChild(wsMakeObj(it)));
-  if (focusId) layer.querySelector(`.ws-grip[data-for="${focusId}"]`)?.focus();
+  const want = wsItemsOf(WS.cur), have = new Map([...layer.children].map(el => [+el.dataset.id, el]));
+  have.forEach((el, id) => { if (!want.some(i => i.id === id)) { el.remove(); have.delete(id); } });
+  want.forEach(it => {
+    const el = have.get(it.id);
+    if (el) wsPatchObj(el, it); else layer.appendChild(wsMakeObj(it));
+  });
+}
+function wsPlaceObj(el, it) {
+  el.style.left = it.x * 100 + '%'; el.style.top = it.y * 100 + '%';
+  el.style.width = it.w ? it.w * 100 + '%' : ''; el.style.height = it.h ? it.h * 100 + '%' : '';
+  el.classList.toggle('sel', it.id === WS.selId);
+}
+function wsApplyText(el, it) {
+  const r = wsResolveStyle(it.spec, it.ref), t = el.querySelector('.ws-txt');
+  t.style.fontFamily = WS_FONTS[r.font] || WS_FONTS.Arial; t.style.fontSize = `calc(${r.size} * var(--ws-pt))`;
+  t.style.color = r.color; t.style.fontWeight = r.bold ? '700' : '400'; t.style.fontStyle = r.italic ? 'italic' : 'normal';
+  t.style.lineHeight = String(WS_LINE);
+  el.style.padding = `calc(${WS_PAD_Y} * var(--ws-pt)) calc(${WS_PAD_X} * var(--ws-pt))`;
+}
+function wsPatchObj(el, it) {
+  wsPlaceObj(el, it);
+  if (it.kind === 'text') {
+    const t = el.querySelector('.ws-txt');
+    if (document.activeElement !== t && t.textContent !== (it.text || '')) t.textContent = it.text || '';
+    wsApplyText(el, it);
+  }
 }
 function wsMakeObj(it) {
   const el = document.createElement('div');
-  el.className = `ws-obj ws-${it.kind}` + (it.id === WS.selId ? ' sel' : '');
-  el.dataset.id = String(it.id);
-  el.style.left = it.x * 100 + '%'; el.style.top = it.y * 100 + '%';
-  if (it.w) el.style.width = it.w * 100 + '%';
-  if (it.h) el.style.height = it.h * 100 + '%';
-  if (it.kind === 'text') { const t = document.createElement('span'); t.className = 'ws-txt'; t.textContent = it.text || ''; el.appendChild(t); }
+  el.className = `ws-obj ws-${it.kind}`; el.dataset.id = String(it.id);
+  if (it.kind === 'text') { el.appendChild(wsMakeTextSpan(it)); }
   else if (it.kind === 'image' || it.kind === 'sign') {
     if (it.src) { const im = document.createElement('img'); im.alt = ''; im.src = it.src; el.appendChild(im); }
     else el.innerHTML = '<i class="fa-solid fa-image" aria-hidden="true"></i>';
   }
+  wsPlaceObj(el, it);
+  if (it.kind === 'text') wsApplyText(el, it);
   el.addEventListener('pointerdown', () => wsPick(it.id));
   if (it.kind !== 'mark') wsAddGrip(el, it);
   if (it.kind === 'image' || it.kind === 'sign') wsAddResizer(el, it);
   return el;
+}
+// The editable part of a text box. Typing is a draft; leaving the box commits one change.
+function wsMakeTextSpan(it) {
+  const t = document.createElement('span');
+  t.className = 'ws-txt'; t.contentEditable = 'true'; t.spellcheck = false; t.textContent = it.text || '';
+  t.setAttribute('role', 'textbox'); t.setAttribute('aria-label', 'Text box. Type here.');
+  t.addEventListener('focus', () => { wsPick(it.id); });
+  t.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); t.blur(); }
+    else if (e.key === 'Enter') { e.preventDefault(); document.execCommand('insertText', false, '\n'); }
+  });
+  t.addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
+  t.addEventListener('blur', e => {
+    const to = e.relatedTarget;
+    if (to && to.closest && to.closest('#wsInspector')) {              // moving to the style controls: keep the box, even if empty
+      if (t.textContent.trim()) { WS.hold = true; wsCommitText(it, t); WS.hold = false; }   // save what was typed without redrawing the panel mid-click
+      return;
+    }
+    wsCommitText(it, t);
+  });
+  return t;
+}
+function wsCommitText(it, t) {
+  if (!wsFind(it.id)) return;
+  const text = t.textContent.replace(/\n+$/, '');
+  if (!text.trim()) { wsDiscard(it.id); return; }                      // nothing typed: no box, no undo step
+  if (text !== it.text) wsUpdate(it.id, { text, label: 'Text box: “' + wsClip(text.replace(/\n/g, ' '), 34) + '”' });
 }
 // Selecting while dragging must not rebuild the layer, so this only touches classes and the list
 function wsPick(id) {
   WS.selId = id;
   document.querySelectorAll('#wsLayer .ws-obj').forEach(o => o.classList.toggle('sel', +o.dataset.id === id));
   wsRenderChanges();
+  if (!WS.hold) wsRenderInspector();
 }
 function wsLayerRect() { return $('wsLayer').getBoundingClientRect(); }
 
@@ -281,6 +451,72 @@ function wsAddResizer(el, it) {
   h.addEventListener('pointerup', done); h.addEventListener('pointercancel', done);
   el.appendChild(h);
 }
+
+/* ── Text style controls ── */
+function wsStyleTarget() {
+  const sel = WS.selId !== null ? wsFind(WS.selId) : null;
+  return sel && sel.kind === 'text' ? sel : null;
+}
+// quiet: do not redraw the panel (a size is being typed). Style changes to one box merge into one undo step.
+function wsSetSpec(patch, quiet) {
+  const it = wsStyleTarget();
+  if (!it) { Object.assign(WS.defaults, patch); if (!quiet) wsRenderInspector(); return; }
+  const spec = { ...it.spec, ...patch };
+  WS.hold = !!quiet;
+  wsUpdate(it.id, { spec, meta: wsMeta(it.ref, spec) }, 'style:' + it.id);
+  WS.hold = false;
+}
+function wsRefocusText() {
+  const it = wsStyleTarget(), el = it && wsObjEl(it.id);
+  if (el) el.querySelector('.ws-txt').focus();
+}
+function wsRefreshSizeNote() {
+  const it = wsStyleTarget(), spec = it ? it.spec : WS.defaults, ref = it ? it.ref : WS.lastRef;
+  const note = $('wsInspector').querySelector('[data-ws-size-note]'), inp = $('wsInspector').querySelector('input[data-ws-k="size"]');
+  if (!note || !inp) return;
+  inp.classList.toggle('auto', spec.size === 'match');
+  note.innerHTML = spec.size === 'match' ? '<span class="ws-hint">same as page</span>' : `<button class="ws-link" type="button" data-ws-reset>Same as page (${ref.size} pt)</button>`;
+}
+$('wsInspector').addEventListener('click', e => {
+  const it = wsStyleTarget(), spec = it ? it.spec : WS.defaults, ref = it ? it.ref : WS.lastRef;
+  let b;
+  if ((b = e.target.closest('[data-ws-color]'))) { wsSetSpec({ color: b.dataset.wsColor }); wsRefocusText(); }
+  else if ((b = e.target.closest('[data-ws-style]'))) { wsSetSpec({ [b.dataset.wsStyle]: !spec[b.dataset.wsStyle] }); wsRefocusText(); }
+  else if ((b = e.target.closest('[data-ws-step]'))) {
+    const cur = spec.size === 'match' ? ref.size : +spec.size;
+    wsSetSpec({ size: Math.min(96, Math.max(6, cur + (+b.dataset.wsStep))) }); wsRefocusText();
+  }
+  else if (e.target.closest('[data-ws-reset]')) { wsSetSpec({ size: 'match' }); wsRefocusText(); }
+  else if (e.target.closest('[data-ws-usedefault]')) { WS.defaults = { ...spec }; toast('New text boxes will use this style.'); }
+});
+$('wsInspector').addEventListener('change', e => {
+  const k = e.target.dataset && e.target.dataset.wsK;
+  if (k === 'font') { wsSetSpec({ font: e.target.value }); wsRefocusText(); }
+  else if (k === 'size') { const v = Math.min(96, Math.max(6, +e.target.value || 11)); e.target.value = v; wsSetSpec({ size: v }, true); wsRefreshSizeNote(); }
+});
+$('wsInspector').addEventListener('input', e => {
+  if (!(e.target.dataset && e.target.dataset.wsK === 'size')) return;
+  const v = +e.target.value;
+  if (v >= 6 && v <= 96) { wsSetSpec({ size: v }, true); wsRefreshSizeNote(); }
+});
+
+// Clicking the page with the Add text tool places a box that copies the text nearest to the click
+async function wsPlaceText(x, y) {
+  const ref = await wsTextRefAt(WS.cur, y);
+  WS.lastRef = ref;
+  const id = wsAdd({ kind: 'text', page: WS.cur, x, y, w: 0, h: 0, text: '', spec: { ...WS.defaults }, ref, label: 'Text box', meta: wsMeta(ref, WS.defaults) });
+  WS.selId = id; wsChanged();
+  const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();
+}
+document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e => {
+  if (e.button !== 0 || e.target.closest('.ws-obj')) return;
+  if (WS.tool === 'select') { wsPick(null); return; }
+  if (WS.tool !== 'text') return;
+  e.preventDefault();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // commits (or discards) the box being edited
+  const lr = wsLayerRect();
+  wsPlaceText(Math.min(0.96, Math.max(0, (e.clientX - lr.left) / lr.width)), Math.min(0.97, Math.max(0, (e.clientY - lr.top) / lr.height)));
+});
 
 /* ── Wiring ── */
 $('openWorkspace').addEventListener('click', wsOpen);

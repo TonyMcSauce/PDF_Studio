@@ -1062,3 +1062,25 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-obj:hover > .ws-rz, .ws-obj:focus-within > .ws-rz, .ws-obj.moving > .ws-rz, .ws-obj.sel > .ws-rz { opacity: 1 }
 .ws-obj.moving > .ws-grip { cursor: grabbing }
 @media (hover: none) { .ws-grip, .ws-rz { opacity: 1 } }
+.ws-ctl { display: grid; gap: 12px; margin: 12px 0 }
+.ws-crow { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px; align-items: center }
+.ws-lab { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim) }
+.ws-ctl select { width: 100%; min-width: 0; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink); border-radius: 6px; font: inherit; padding: 6px 8px }
+.ws-step { display: inline-flex; border: 1px solid var(--rule-strong); background: var(--bg); border-radius: 6px; overflow: hidden }
+.ws-step button { border: 0; background: transparent; width: 32px; font-size: 16px; color: var(--ink); cursor: pointer }
+.ws-step button:hover { background: var(--rule) }
+.ws-step input { width: 52px; text-align: center; border: 0; border-inline: 1px solid var(--rule-strong); background: transparent; color: inherit; font: inherit }
+.ws-step input.auto { color: var(--dim) }
+.ws-sizecell { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
+.ws-swatches { display: flex; gap: 7px; flex-wrap: wrap; align-items: center }
+.ws-swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--rule-strong); padding: 0; cursor: pointer }
+.ws-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent) }
+.ws-chip { border: 1px solid var(--rule-strong); background: transparent; border-radius: 5px; padding: 3px 9px; font: 500 12px var(--ui); color: var(--ink); cursor: pointer }
+.ws-chip[aria-pressed="true"] { background: var(--ink); color: var(--bg) }
+.ws-link { border: 0; background: none; color: var(--accent-deep); text-decoration: underline; padding: 0; font-size: 12px; cursor: pointer }
+.ws-hint { font-size: 12px; color: var(--dim) }
+.ws-note { background: var(--bg); border-left: 3px solid var(--teal); padding: 8px 10px; border-radius: 3px; color: var(--ink) !important }
+.ws-text { outline: 1.5px dashed var(--accent); white-space: pre }
+.ws-text .ws-txt { display: block; outline: none; min-width: calc(40 * var(--ws-pt, 1px)); cursor: text; white-space: pre; user-select: text }
+.ws-stage[data-tool="text"] .ws-page { cursor: text }
+.ws-stage[data-tool="redact"] .ws-page, .ws-stage[data-tool="sign"] .ws-page, .ws-stage[data-tool="image"] .ws-page { cursor: crosshair }

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { PDFDocument, rgb, degrees } = require('pdf-lib');
+const { PDFDocument, rgb, degrees, StandardFonts } = require('pdf-lib');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -1120,4 +1120,163 @@ test('Delete removes the selected item', async ({ page }) => {
   expect(await page.evaluate(() => WS.selId)).not.toBeNull();
   await page.keyboard.press('Delete');
   expect(await page.evaluate(() => WS.items.map(i => i.kind))).toEqual(['image']);
+});
+
+/* ── Workspace: Add text that matches the page ── */
+async function makeFontPdf(name, fontName, size, color = rgb(0, 0, 0)) {
+  const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts[fontName]), p = doc.addPage([595, 842]);
+  for (let i = 0; i < 6; i++) p.drawText(`${name} sample line ${i + 1} of the page`, { x: 60, y: 780 - i * 26, size, font, color });
+  const file = path.join(tmp, `${name}.pdf`); fs.writeFileSync(file, await doc.save()); return file;
+}
+async function wsPlaceText(page, fx = 0.3, fy = 0.4) {
+  await page.click('[data-ws-tool="text"]');
+  const b = await page.locator('.ws-page').boundingBox();
+  await page.locator('.ws-page').click({ position: { x: b.width * fx, y: b.height * fy } });      // scrolls the point into view first
+  await expect(page.locator('.ws-text .ws-txt').last()).toBeFocused();
+}
+const wsTextLook = page => page.evaluate(() => {
+  const t = document.querySelector('.ws-text .ws-txt'), c = getComputedStyle(t);
+  return { size: parseFloat(c.fontSize), family: c.fontFamily, weight: c.fontWeight, color: c.color, pt: parseFloat(getComputedStyle(document.getElementById('wsStage')).getPropertyValue('--ws-pt')) };
+});
+
+test('wsFamilyFor picks the closest built-in family', async ({ page }) => {
+  const rows = [
+    [['Times-Roman'], 'Times New Roman'], [['TimesNewRomanPSMT'], 'Times New Roman'], [['Georgia'], 'Times New Roman'],
+    [['Courier'], 'Courier New'], [['Consolas'], 'Courier New'],
+    [['Calibri'], 'Arial'], [['Helvetica'], 'Arial'], [[''], 'Arial'],
+    [['', 'serif'], 'Times New Roman'], [['', 'monospace'], 'Courier New'], [['MinionPro', 'serif'], 'Times New Roman'], [['Calibri', 'serif'], 'Arial'],
+  ];
+  for (const [args, want] of rows) expect(await page.evaluate(a => wsFamilyFor(...a), args), JSON.stringify(args)).toBe(want);
+});
+
+test('wsResolveStyle takes match values from the page and keeps explicit ones', async ({ page }) => {
+  const ref = { font: 'Times New Roman', size: 12, color: '#112233' };
+  expect(await page.evaluate(r => wsResolveStyle({ font: 'match', size: 'match', color: 'match', bold: false, italic: true }, r), ref))
+    .toEqual({ font: 'Times New Roman', size: 12, color: '#112233', bold: false, italic: true });
+  expect(await page.evaluate(r => wsResolveStyle({ font: 'Courier New', size: 20, color: '#ff0000', bold: true, italic: false }, r), ref))
+    .toEqual({ font: 'Courier New', size: 20, color: '#ff0000', bold: true, italic: false });
+});
+
+test('wsFontNote says when the page font had to be replaced', async ({ page }) => {
+  const note = (n, f) => page.evaluate(a => wsFontNote(...a), [n, f]);
+  expect(await note('Helvetica', 'Arial')).toBe('');
+  expect(await note('ArialMT', 'Arial')).toBe('');
+  expect(await note('Times-Roman', 'Times New Roman')).toBe('');
+  expect(await note('ABCDEF+Calibri-Bold', 'Arial')).toBe('Page font: Calibri. Using Arial, the closest built-in.');
+  expect(await note('Garamond', 'Times New Roman')).toContain('Garamond');
+});
+
+test('added text matches a Helvetica 11 pt page', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('helv', 'Helvetica', 11));
+  await wsPlaceText(page);
+  const ref = await page.evaluate(() => WS.items[0].ref);
+  expect(ref.font).toBe('Arial'); expect(Math.abs(ref.size - 11)).toBeLessThan(0.5);
+  const look = await wsTextLook(page);
+  expect(Math.abs(look.size - 11 * look.pt)).toBeLessThan(0.5);
+  expect(look.family).toContain('Arial');
+});
+
+test('added text matches a Times 12 pt page', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('times', 'TimesRoman', 12));
+  await wsPlaceText(page);
+  const ref = await page.evaluate(() => WS.items[0].ref);
+  expect(ref.font).toBe('Times New Roman'); expect(Math.abs(ref.size - 12)).toBeLessThan(0.5);
+  expect(((await wsTextLook(page)).family)).toContain('Times');
+});
+
+test('added text copies the colour of the page text', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('red', 'Helvetica', 14, rgb(0.8, 0, 0)));
+  await wsPlaceText(page);
+  const [r, g, b] = await page.evaluate(() => { const h = WS.items[0].ref.color; return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); });
+  expect(r).toBeGreaterThan(150); expect(g).toBeLessThan(80); expect(b).toBeLessThan(80);
+});
+
+test('added text on a page without text uses the default', async ({ page }) => {
+  await wsWith(page, await makePdf('blank', 1));
+  await page.evaluate(() => { /* makePdf draws text, so use an empty page instead */ });
+  const doc = await PDFDocument.create(); doc.addPage([595, 842]);
+  const empty = path.join(tmp, 'empty.pdf'); fs.writeFileSync(empty, await doc.save());
+  await page.setInputFiles('#wsFileInput', empty);
+  await expect(page.locator('#wsFileName')).toContainText('empty.pdf');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '0');
+  await wsPlaceText(page);
+  const ref = await page.evaluate(() => WS.items[0].ref);
+  expect([ref.font, ref.size]).toEqual(['Arial', 11]);
+});
+
+test('changing the style updates the box and the changes list', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('style', 'Helvetica', 11));
+  await wsPlaceText(page);
+  await page.selectOption('#wsInspector select[data-ws-k="font"]', 'Courier New');
+  await page.click('[data-ws-step="1"]'); await page.click('[data-ws-step="1"]');
+  await page.click('[data-ws-style="bold"]'); await page.click('[data-ws-color="#c0262d"]');
+  const spec = await page.evaluate(() => WS.items[0].spec);
+  expect(spec).toMatchObject({ font: 'Courier New', size: 13, bold: true, color: '#c0262d' });
+  const look = await wsTextLook(page);
+  expect(look.weight).toBe('700'); expect(look.color).toBe('rgb(192, 38, 45)'); expect(look.family).toContain('Courier');
+  expect(Math.abs(look.size - 13 * look.pt)).toBeLessThan(0.5);
+  await expect(page.locator('#wsChanges')).toContainText('Courier New 13 pt, bold');
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);                          // the empty box was kept while styling
+});
+
+test('use this style for new boxes', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('dflt', 'Helvetica', 11));
+  await wsPlaceText(page, 0.3, 0.4);
+  await page.selectOption('#wsInspector select[data-ws-k="font"]', 'Times New Roman');
+  await page.click('[data-ws-style="italic"]');
+  await page.click('[data-ws-usedefault]');
+  await page.keyboard.type('first'); await page.keyboard.press('Escape');
+  await wsPlaceText(page, 0.3, 0.6);
+  expect(await page.evaluate(() => WS.items[WS.items.length - 1].spec)).toMatchObject({ font: 'Times New Roman', italic: true });
+});
+
+test('empty text boxes disappear without leaving a trace', async ({ page }) => {
+  await wsWith(page, await makePdf('t', 1));
+  await wsPlaceText(page);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => [WS.items.length, WS.undo.length])).toEqual([0, 0]);
+});
+
+test('typing then leaving makes one undo step', async ({ page }) => {
+  await wsWith(page, await makePdf('t', 1));
+  await wsPlaceText(page);
+  await page.keyboard.type('Hello there'); await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => [WS.items.length, WS.items[0].text, WS.undo.length])).toEqual([1, 'Hello there', 2]);
+  await expect(page.locator('#wsChanges')).toContainText('Hello there');
+  await page.evaluate(() => wsUndo());
+  expect(await page.evaluate(() => [WS.items.length, WS.items[0].text])).toEqual([1, '']);
+  await page.evaluate(() => wsUndo());
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});
+
+test('Delete inside a text box edits the text and does not remove the box', async ({ page }) => {
+  await wsWith(page, await makePdf('t', 1));
+  await wsPlaceText(page);
+  await page.keyboard.type('abc'); await page.keyboard.press('Delete'); await page.keyboard.press('Backspace');
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => WS.items[0].text)).toBe('ab');
+});
+
+test('a text box can hold several lines', async ({ page }) => {
+  await wsWith(page, await makePdf('t', 1));
+  await wsPlaceText(page);
+  await page.keyboard.type('one'); await page.keyboard.press('Enter'); await page.keyboard.type('two'); await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => WS.items[0].text)).toBe('one\ntwo');
+});
+
+test('styling a box after typing keeps what was typed', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('keep', 'Helvetica', 11));
+  await wsPlaceText(page);
+  await page.keyboard.type('Hello');
+  await page.click('[data-ws-style="bold"]');                       // leaving the box for the panel must save the text
+  await expect(page.locator('.ws-text .ws-txt')).toHaveText('Hello');
+  await page.keyboard.type(' world'); await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => [WS.items.length, WS.items[0].text, WS.items[0].spec.bold])).toEqual([1, 'Hello world', true]);
+});
+
+test('the font menu names the page font briefly', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('short', 'TimesRoman', 12));
+  await wsPlaceText(page);
+  await expect(page.locator('#wsInspector select[data-ws-k="font"] option').first()).toHaveText('Same as page (Times)');
 });
