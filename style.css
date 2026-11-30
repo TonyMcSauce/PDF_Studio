@@ -1046,3 +1046,19 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-row-t small { display: block; color: var(--dim) }
 .ws-rm { border: 0; background: transparent; color: var(--dim); font-size: 17px; line-height: 1; padding: 2px 7px; cursor: pointer }
 .ws-rm:hover { color: var(--danger) }
+.ws-layer { pointer-events: none }
+.ws-obj { position: absolute; pointer-events: auto; touch-action: none }
+.ws-redact { background: #000 }
+.ws-image, .ws-sign { border: 1.5px dashed var(--accent); display: grid; place-items: center; background: rgba(120, 160, 210, .18); color: var(--dim) }
+.ws-image img, .ws-sign img { width: 100%; height: 100%; object-fit: fill; display: block; pointer-events: none }
+.ws-mark { background: rgba(255, 233, 77, .5); mix-blend-mode: multiply }
+.ws-txt { white-space: pre-wrap; display: block }
+.ws-obj.sel { outline: 2px solid var(--accent); outline-offset: 2px }
+.ws-obj.moving { box-shadow: 0 8px 20px -8px rgba(0, 0, 0, .45) }
+.ws-grip { position: absolute; left: -9px; top: -23px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--surface); color: var(--accent); display: grid; place-items: center; cursor: grab; padding: 0; opacity: 0; transition: opacity .12s; z-index: 4; touch-action: none }
+.ws-grip::before { content: ""; width: 10px; height: 10px; background: radial-gradient(circle, currentColor 1.1px, transparent 1.5px) 0 0 / 5px 5px }
+.ws-rz { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: var(--accent); border: 2px solid #fff; border-radius: 3px; cursor: nwse-resize; opacity: 0; transition: opacity .12s; z-index: 4; touch-action: none }
+.ws-obj:hover > .ws-grip, .ws-obj:focus-within > .ws-grip, .ws-grip:focus-visible, .ws-obj.moving > .ws-grip, .ws-obj.sel > .ws-grip,
+.ws-obj:hover > .ws-rz, .ws-obj:focus-within > .ws-rz, .ws-obj.moving > .ws-rz, .ws-obj.sel > .ws-rz { opacity: 1 }
+.ws-obj.moving > .ws-grip { cursor: grabbing }
+@media (hover: none) { .ws-grip, .ws-rz { opacity: 1 } }

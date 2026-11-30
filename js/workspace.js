@@ -81,6 +81,7 @@ async function wsGoto(index) {
   cv.dataset.page = String(i);
   document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, k) => t.setAttribute('aria-current', String(k === i)));
   document.querySelector(`#wsThumbs .ws-thumb[data-page="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+  wsRenderLayer();
 }
 
 function wsBuildThumbs() {
@@ -131,10 +132,15 @@ function wsRemove(id) {
     undo() { WS.items.splice(at, 0, it); },
   });
 }
-function wsUpdate(id, patch) {
+// mergeKey: updates with the same key within 700 ms share one undo step (used for arrow key nudges)
+function wsUpdate(id, patch, mergeKey) {
   const it = wsFind(id); if (!it) return;
+  const top = WS.undo[WS.undo.length - 1];
+  if (mergeKey && top && top.mergeKey === mergeKey && Date.now() - top.t < 700) {
+    Object.assign(top.patch, patch); Object.assign(it, patch); top.t = Date.now(); WS.redo = []; wsChanged(); return;
+  }
   const before = {}; Object.keys(patch).forEach(k => { before[k] = it[k]; });
-  wsRun({ do() { Object.assign(it, patch); }, undo() { Object.assign(it, before); } });
+  wsRun({ mergeKey, t: Date.now(), patch: { ...patch }, do() { Object.assign(it, this.patch); }, undo() { Object.assign(it, before); } });
 }
 function wsUndo() { const c = WS.undo.pop(); if (!c) return; c.undo(); WS.redo.push(c); wsChanged(); }
 function wsRedo() { const c = WS.redo.pop(); if (!c) return; c.do(); WS.undo.push(c); wsChanged(); }
@@ -143,7 +149,7 @@ function wsSelect(id) { WS.selId = id; wsChanged(); }
 // Called after anything changes: keeps the selection honest and redraws every panel
 function wsChanged() {
   if (WS.selId !== null && !wsFind(WS.selId)) WS.selId = null;
-  wsRenderPanels();
+  wsRenderPanels(); wsRenderLayer();
 }
 
 /* ── Panels ── */
@@ -174,6 +180,108 @@ function wsRenderPanels() {
   });
 }
 
+/* ── Placed items on the page ── */
+const WS_WHAT = { text: 'this text box', image: 'this image', sign: 'this signature', redact: 'this redaction' };
+
+function wsObjEl(id) { return document.querySelector(`#wsLayer .ws-obj[data-id="${id}"]`); }
+
+// Draws the current page's items from the model. Keeps keyboard focus on a handle across the redraw.
+function wsRenderLayer() {
+  const layer = $('wsLayer'); if (!layer) return;
+  const ae = document.activeElement;
+  const focusId = ae && ae.classList && ae.classList.contains('ws-grip') ? ae.dataset.for : null;
+  layer.innerHTML = '';
+  wsItemsOf(WS.cur).forEach(it => layer.appendChild(wsMakeObj(it)));
+  if (focusId) layer.querySelector(`.ws-grip[data-for="${focusId}"]`)?.focus();
+}
+function wsMakeObj(it) {
+  const el = document.createElement('div');
+  el.className = `ws-obj ws-${it.kind}` + (it.id === WS.selId ? ' sel' : '');
+  el.dataset.id = String(it.id);
+  el.style.left = it.x * 100 + '%'; el.style.top = it.y * 100 + '%';
+  if (it.w) el.style.width = it.w * 100 + '%';
+  if (it.h) el.style.height = it.h * 100 + '%';
+  if (it.kind === 'text') { const t = document.createElement('span'); t.className = 'ws-txt'; t.textContent = it.text || ''; el.appendChild(t); }
+  else if (it.kind === 'image' || it.kind === 'sign') {
+    if (it.src) { const im = document.createElement('img'); im.alt = ''; im.src = it.src; el.appendChild(im); }
+    else el.innerHTML = '<i class="fa-solid fa-image" aria-hidden="true"></i>';
+  }
+  el.addEventListener('pointerdown', () => wsPick(it.id));
+  if (it.kind !== 'mark') wsAddGrip(el, it);
+  if (it.kind === 'image' || it.kind === 'sign') wsAddResizer(el, it);
+  return el;
+}
+// Selecting while dragging must not rebuild the layer, so this only touches classes and the list
+function wsPick(id) {
+  WS.selId = id;
+  document.querySelectorAll('#wsLayer .ws-obj').forEach(o => o.classList.toggle('sel', +o.dataset.id === id));
+  wsRenderChanges();
+}
+function wsLayerRect() { return $('wsLayer').getBoundingClientRect(); }
+
+function wsAddGrip(el, it) {
+  const g = document.createElement('button');
+  g.className = 'ws-grip'; g.type = 'button'; g.dataset.for = String(it.id); g.title = 'Drag to move';
+  g.setAttribute('aria-label', `Move ${WS_WHAT[it.kind] || 'this item'}. Drag, or use the arrow keys.`);
+  let mv = null;
+  g.addEventListener('pointerdown', e => {
+    e.stopPropagation(); e.preventDefault(); wsPick(it.id);
+    const lr = wsLayerRect();
+    mv = { dx: e.clientX - (lr.left + el.offsetLeft), dy: e.clientY - (lr.top + el.offsetTop), x: it.x, y: it.y };
+    g.setPointerCapture(e.pointerId); el.classList.add('moving');
+  });
+  g.addEventListener('pointermove', e => {
+    if (!mv) return;
+    const lr = wsLayerRect();
+    const x = Math.min(Math.max(0, (e.clientX - lr.left - mv.dx) / lr.width), Math.max(0, 1 - el.offsetWidth / lr.width));
+    const y = Math.min(Math.max(0, (e.clientY - lr.top - mv.dy) / lr.height), Math.max(0, 1 - el.offsetHeight / lr.height));
+    el.style.left = x * 100 + '%'; el.style.top = y * 100 + '%'; mv.x = x; mv.y = y;
+  });
+  const done = () => {
+    if (!mv) return;
+    const m = mv; mv = null; el.classList.remove('moving');
+    if (m.x !== it.x || m.y !== it.y) wsUpdate(it.id, { x: m.x, y: m.y });
+  };
+  g.addEventListener('pointerup', done); g.addEventListener('pointercancel', done);
+  g.addEventListener('keydown', e => {
+    const st = e.shiftKey ? 16 : 4, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+    if (!d) return;
+    e.preventDefault(); wsNudge(it, d[0], d[1]);
+  });
+  el.appendChild(g);
+}
+function wsNudge(it, dx, dy) {                                      // dx, dy in CSS pixels
+  const lr = wsLayerRect(), el = wsObjEl(it.id); if (!el) return;
+  const x = Math.min(Math.max(0, it.x + dx / lr.width), Math.max(0, 1 - el.offsetWidth / lr.width));
+  const y = Math.min(Math.max(0, it.y + dy / lr.height), Math.max(0, 1 - el.offsetHeight / lr.height));
+  wsUpdate(it.id, { x, y }, 'nudge:' + it.id);
+}
+function wsAddResizer(el, it) {
+  const h = document.createElement('div');
+  h.className = 'ws-rz'; h.title = 'Drag to resize';
+  let st = null;
+  h.addEventListener('pointerdown', e => {
+    e.stopPropagation(); e.preventDefault(); wsPick(it.id);
+    st = { x: e.clientX, w: el.offsetWidth, ratio: el.offsetHeight / el.offsetWidth, nw: it.w, nh: it.h };
+    h.setPointerCapture(e.pointerId); el.classList.add('moving');
+  });
+  h.addEventListener('pointermove', e => {
+    if (!st) return;
+    const lr = wsLayerRect();
+    // The picture keeps its shape: the width follows the pointer, the height follows the width
+    const w = Math.max(40, Math.min(st.w + (e.clientX - st.x), (1 - it.x) * lr.width, (1 - it.y) * lr.height / st.ratio));
+    st.nw = w / lr.width; st.nh = w * st.ratio / lr.height;
+    el.style.width = st.nw * 100 + '%'; el.style.height = st.nh * 100 + '%';
+  });
+  const done = () => {
+    if (!st) return;
+    const s2 = st; st = null; el.classList.remove('moving');
+    if (s2.nw !== it.w || s2.nh !== it.h) wsUpdate(it.id, { w: s2.nw, h: s2.nh });
+  };
+  h.addEventListener('pointerup', done); h.addEventListener('pointercancel', done);
+  el.appendChild(h);
+}
+
 /* ── Wiring ── */
 $('openWorkspace').addEventListener('click', wsOpen);
 $('wsFileInput').addEventListener('change', e => { wsLoad(e.target.files[0]); e.target.value = ''; });
@@ -191,4 +299,17 @@ $('wsChanges').addEventListener('click', e => {
   const row = e.target.closest('.ws-row'); if (!row) return;
   const it = wsFind(+row.dataset.id); if (!it) return;
   wsSelect(it.id); if (it.page !== WS.cur) wsGoto(it.page);
+});
+
+// Delete removes the selected item, unless the person is typing somewhere
+document.addEventListener('keydown', e => {
+  if ($('workspaceScreen').classList.contains('hidden')) return;
+  if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && WS.selId !== null) { e.preventDefault(); wsRemove(WS.selId); }
+});
+// Redraw the page when the window changes size; items are stored as fractions so they follow
+let wsResizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(wsResizeTimer);
+  wsResizeTimer = setTimeout(() => { if (WS.pages.length && !$('workspaceScreen').classList.contains('hidden')) wsGoto(WS.cur); }, 150);
 });

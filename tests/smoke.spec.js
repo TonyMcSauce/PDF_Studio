@@ -922,6 +922,7 @@ async function wsWith(page, pdf) {
   await page.click('#openWorkspace');
   await page.setInputFiles('#wsFileInput', pdf);
   await expect(page.locator('#wsPageCanvas')).toBeVisible();
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '0');     // the first draw has finished
 }
 
 test('workspace opens from the home page and returns home', async ({ page }) => {
@@ -1041,4 +1042,82 @@ test('opening another PDF resets the workspace', async ({ page }) => {
   await page.setInputFiles('#wsFileInput', await makePdf('second', 1));
   await expect(page.locator('#wsFileName')).toContainText('second.pdf');
   expect(await page.evaluate(() => [WS.items.length, WS.undo.length, WS.redo.length, WS.selId])).toEqual([0, 0, 0, null]);
+});
+
+/* ── Workspace: placed items, move and resize ── */
+const wsAddBoxes = page => page.evaluate(() => {
+  wsAdd({ kind: 'redact', page: 0, x: 0.3, y: 0.3, w: 0.2, h: 0.06, label: 'Redaction' });
+  wsAdd({ kind: 'image', page: 0, x: 0.2, y: 0.55, w: 0.25, h: 0.17, label: 'Image' });
+});
+const wsFirst = (page, kind) => page.evaluate(k => { const i = WS.items.find(x => x.kind === k); return { x: i.x, y: i.y, w: i.w, h: i.h }; }, kind);
+const layerBox = page => page.locator('#wsLayer').boundingBox();
+async function wsDrag(page, locator, dx, dy) {
+  await locator.scrollIntoViewIfNeeded();                  // the stage scrolls, so bring the handle into view first
+  const b = await locator.boundingBox(), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + dx, cy + dy, { steps: 6 }); await page.mouse.up();
+}
+
+test('dragging the handle moves an item and is one undo step', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1)); await wsAddBoxes(page);
+  const lb = await layerBox(page), before = await wsFirst(page, 'redact');
+  await wsDrag(page, page.locator('.ws-redact .ws-grip'), 120, 80);
+  const after = await wsFirst(page, 'redact');
+  expect(Math.abs(after.x - (before.x + 120 / lb.width))).toBeLessThan(0.01);
+  expect(Math.abs(after.y - (before.y + 80 / lb.height))).toBeLessThan(0.01);
+  await page.evaluate(() => wsUndo());
+  expect(await wsFirst(page, 'redact')).toEqual(before);
+});
+
+test('arrow keys nudge a focused handle and merge into one undo step', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1)); await wsAddBoxes(page);
+  const lb = await layerBox(page), before = await wsFirst(page, 'redact');
+  await page.locator('.ws-redact .ws-grip').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowDown');
+  const after = await wsFirst(page, 'redact');
+  expect(Math.abs(after.x - (before.x + 4 / lb.width))).toBeLessThan(0.002);
+  expect(Math.abs(after.y - (before.y + 16 / lb.height))).toBeLessThan(0.002);
+  await page.evaluate(() => wsUndo());
+  expect(await wsFirst(page, 'redact')).toEqual(before);
+});
+
+test('items cannot leave the page', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1)); await wsAddBoxes(page);
+  await wsDrag(page, page.locator('.ws-redact .ws-grip'), 3000, 3000);
+  let r = await wsFirst(page, 'redact');
+  expect(r.x).toBeCloseTo(1 - r.w, 2); expect(r.y).toBeCloseTo(1 - r.h, 2);
+  await wsDrag(page, page.locator('.ws-redact .ws-grip'), -3000, -3000);
+  r = await wsFirst(page, 'redact');
+  expect(r.x).toBeCloseTo(0, 2); expect(r.y).toBeCloseTo(0, 2);
+});
+
+test('resizing an image changes its size and keeps a minimum', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1)); await wsAddBoxes(page);
+  const lb = await layerBox(page), before = await wsFirst(page, 'image');
+  await wsDrag(page, page.locator('.ws-image .ws-rz'), 60, 40);
+  const grown = await wsFirst(page, 'image');
+  expect(grown.w).toBeGreaterThan(before.w); expect(grown.h).toBeGreaterThan(before.h);
+  expect(Math.abs(grown.h / grown.w - before.h / before.w)).toBeLessThan(0.02);      // the picture keeps its shape
+  await wsDrag(page, page.locator('.ws-image .ws-rz'), -3000, -3000);
+  const small = await wsFirst(page, 'image');
+  expect(small.w * lb.width).toBeGreaterThanOrEqual(39);
+  expect(small.w * lb.width).toBeLessThan(50);
+});
+
+test('items follow a window resize', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1)); await wsAddBoxes(page);
+  const centre = async () => { const o = await page.locator('.ws-redact').boundingBox(), l = await layerBox(page); return (o.x + o.width / 2 - l.x) / l.width; };
+  const first = await centre();
+  const w0 = (await layerBox(page)).width;
+  await page.setViewportSize({ width: 820, height: 800 });
+  await expect.poll(async () => Math.round((await layerBox(page)).width)).not.toBe(Math.round(w0));
+  expect(Math.abs((await centre()) - first)).toBeLessThan(0.01);
+});
+
+test('Delete removes the selected item', async ({ page }) => {
+  await wsWith(page, await makePdf('m', 1)); await wsAddBoxes(page);
+  await page.locator('.ws-redact').click({ position: { x: 4, y: 4 } });
+  expect(await page.evaluate(() => WS.selId)).not.toBeNull();
+  await page.keyboard.press('Delete');
+  expect(await page.evaluate(() => WS.items.map(i => i.kind))).toEqual(['image']);
 });
