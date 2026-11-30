@@ -964,3 +964,12 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 /* crop pdf: the "Apply to" group looks like the other field labels */
 .crop-scope { border: 0; padding: 0; margin: 0; min-width: 0 }
 .crop-scope legend { padding: 0; margin-bottom: .4rem; font-family: var(--mono); font-size: .64rem; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--dim) }
+
+/* Font Awesome 6.5.0 draws the letters "PNG" for its own file-pdf icon, so PDF files get a PDF icon of their own.
+   It follows the text colour like any icon, so it works on buttons, badges and the preview alike. */
+:root { --pdf-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 16'%3E%3Cmask id='m'%3E%3Crect width='13' height='16' fill='%23fff'/%3E%3Cg fill='%23000'%3E%3Crect x='1.3' y='8.2' width='.95' height='5.2'/%3E%3Crect x='1.3' y='8.2' width='2.9' height='.95'/%3E%3Crect x='3.25' y='8.2' width='.95' height='2.9'/%3E%3Crect x='1.3' y='10.15' width='2.9' height='.95'/%3E%3Crect x='5.1' y='8.2' width='.95' height='5.2'/%3E%3Crect x='5.1' y='8.2' width='2.4' height='.95'/%3E%3Crect x='5.1' y='12.45' width='2.4' height='.95'/%3E%3Crect x='7.05' y='8.7' width='.95' height='4.2'/%3E%3Crect x='8.9' y='8.2' width='.95' height='5.2'/%3E%3Crect x='8.9' y='8.2' width='2.9' height='.95'/%3E%3Crect x='8.9' y='10.4' width='2.2' height='.95'/%3E%3C/g%3E%3C/mask%3E%3Cpath mask='url(%23m)' d='M2 0h6.5L13 4.5V14a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2z'/%3E%3C/svg%3E") }
+.fa-file-pdf:before {
+  content: ""; display: inline-block; width: .8125em; height: 1em; vertical-align: -.125em;
+  background-color: currentColor;
+  -webkit-mask: var(--pdf-icon) center / contain no-repeat; mask: var(--pdf-icon) center / contain no-repeat;
+}

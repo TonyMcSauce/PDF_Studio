@@ -46,6 +46,8 @@ const S = {
   annoteStart: null, annoteCurStroke: null,
   redactBoxes: [], redactDrawing: false, redactStart: null,
   compressQuality: 0.92,
+
+  previewNote: {},    // { toolName: why this tool has no preview right now }
 };
 
 /* ── HELPERS ── */
@@ -163,6 +165,7 @@ document.querySelectorAll('.tool-card, [data-open-tool]').forEach(card => {
 /* ── PANEL ACTIVATION ── */
 function activatePanel(name) {
   S.activeTool = name;
+  updatePlaceholder();
   if (SERVER_TOOLS.has(name)) wakeServer();
   document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.panel === name));
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === `panel-${name}`));
@@ -488,8 +491,17 @@ function updateNav() {
   $('zoomIn').disabled  = !S.totalPages || S.zoom >= CFG.ZOOM_MAX;
   $('zoomOut').disabled = !S.totalPages || S.zoom <= CFG.ZOOM_MIN;
 }
+// These tools hand back their own converted file, so the main "Download PDF" button stays off for them
+const OWN_DOWNLOAD_TOOLS = new Set(['pdftoword', 'pdftoexcel', 'pdftopptx']);
 function updateDownloadBtn() {
-  $('downloadBtn').disabled = !S.pages.length;
+  $('downloadBtn').disabled = !S.pages.length || OWN_DOWNLOAD_TOOLS.has(S.activeTool);
+}
+
+// What the empty preview says: the usual line, or the reason this tool has nothing to show
+function updatePlaceholder() {
+  $('previewPlaceholderText').textContent = S.activeTool === 'unlock'
+    ? 'Locked PDFs cannot be previewed. Unlock the file, then open the result in any tool.'
+    : (S.previewNote[S.activeTool] || 'Your pages will appear here');
 }
 $('prevPage').addEventListener('click', () => previewMain(S.curPage - 1));
 $('nextPage').addEventListener('click', () => previewMain(S.curPage + 1));

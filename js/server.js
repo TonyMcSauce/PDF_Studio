@@ -131,6 +131,28 @@ $('unlockBtn').addEventListener('click', async () => {
   }
 });
 
+/* Shows a preview of the PDF on the Word, Excel and PowerPoint tools. The file is still sent to the server
+   exactly as before; this only lets the page draw it. A locked or unreadable PDF gets a plain explanation instead. */
+const serverPreviewSeq = {};
+async function previewServerFile(tool, file) {
+  const run = serverPreviewSeq[tool] = (serverPreviewSeq[tool] || 0) + 1;
+  S.previewNote[tool] = null; S.toolPages[tool] = [];
+  try {
+    const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    if (run !== serverPreviewSeq[tool]) return;                    // a newer file was chosen meanwhile
+    S.toolPages[tool] = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
+  } catch (e) {
+    if (run !== serverPreviewSeq[tool]) return;
+    console.warn(e);
+    S.previewNote[tool] = e && e.name === 'PasswordException'
+      ? 'This PDF is locked, so there is no preview. Unlock it first, then convert it.'
+      : 'No preview is available for this file.';
+  }
+  if (S.activeTool !== tool) return;
+  if (S.toolPages[tool].length) { S.curPage = 1; await fitZoomToWidth(S.toolPages[tool][0]); }
+  activatePanel(tool);                                             // redraws the preview, placeholder and buttons
+}
+
 /* ══════════════════════════════════════════════════
    SERVER-SIDE CONVERSIONS
    PDF → Word / Excel / PowerPoint via Render server
@@ -182,6 +204,7 @@ const SERVER_URL = CFG.SERVER_URL;
     hide($(zoneId)); show($(infoId));
     $(btnId).disabled = false;
     setStatus(null);
+    previewServerFile(tool, file);
     toast(`Loaded "${file.name}"`, 'success');
   }
 
@@ -278,5 +301,8 @@ function resetServerTool(tool, zoneId, infoId, btnId, statusId) {
   show($(zoneId)); hide($(infoId));
   $(btnId).disabled = true;
   hide($(statusId));
+  serverPreviewSeq[tool] = (serverPreviewSeq[tool] || 0) + 1;      // ignore a preview still loading
+  S.toolPages[tool] = []; S.previewNote[tool] = null;
+  if (S.activeTool === tool) activatePanel(tool);
 }
 window.resetServerTool = resetServerTool;

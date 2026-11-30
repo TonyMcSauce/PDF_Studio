@@ -813,3 +813,74 @@ test('TXT to PDF forgets the old file name once the box is cleared', async ({ pa
   await page.fill('#txtInput', 'something new');
   expect(await download(page, '#txtBtn')).toContain('text.pdf');
 });
+
+/* ── Previews and icons on the server tools ── */
+// These tools build their file chooser on click, so tests answer it
+async function chooseFor(page, zone, file) {
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(`#${zone}`)]);
+  await fc.setFiles(file);
+}
+const quietServer = page => mockServer(page, route => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: 'ok' }));
+
+test('the PDF icon does not use the stock glyph that draws PNG', async ({ page }) => {
+  await openTool(page, 'merge');
+  const icon = await page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector('#previewPlaceholder i'), '::before');
+    return { content: cs.content, mask: cs.webkitMaskImage || cs.maskImage };
+  });
+  expect(icon.content).toBe('""');                  // no icon-font character at all
+  expect(icon.mask).toContain('svg');                // our own PDF shape instead
+});
+
+for (const [tool, zone] of [['pdftoword', 'pdftowordUploadZone'], ['pdftoexcel', 'pdftoexcelUploadZone'], ['pdftopptx', 'pdftopptxUploadZone']]) {
+  test(`${tool} shows a preview of the PDF`, async ({ page }) => {
+    await quietServer(page);
+    await openTool(page, tool);
+    await chooseFor(page, zone, await makePdf('shown', 2));
+    await expect(page.locator('#previewCanvas')).toBeVisible();
+    await expect(page.locator('#pageIndicator')).toContainText('1 / 2');
+    await expect(page.locator('#previewPlaceholder')).toBeHidden();
+    await expect(page.locator('#downloadBtn')).toBeDisabled();        // this tool downloads its own converted file
+    allowServerOnly();
+  });
+}
+
+test('changing the file clears the server tool preview', async ({ page }) => {
+  await quietServer(page);
+  await openTool(page, 'pdftoexcel');
+  await chooseFor(page, 'pdftoexcelUploadZone', await makePdf('gone', 1));
+  await expect(page.locator('#previewCanvas')).toBeVisible();
+  await page.click('#change-pdftoexcel');
+  await expect(page.locator('#previewCanvas')).toBeHidden();
+  await expect(page.locator('#previewPlaceholderText')).toHaveText('Your pages will appear here');
+  allowServerOnly();
+});
+
+test('a locked PDF explains why there is no preview', async ({ page }) => {
+  await quietServer(page);
+  await openTool(page, 'pdftoword');
+  await chooseFor(page, 'pdftowordUploadZone', fixture('locked.pdf'));
+  await expect(page.locator('#previewPlaceholderText')).toContainText('locked');
+  await expect(page.locator('#previewCanvas')).toBeHidden();
+  await expect(page.locator('#pdftowordBtn')).toBeEnabled();         // the file is still accepted
+  allowServerOnly();
+});
+
+test('a file that cannot be previewed says so plainly', async ({ page }) => {
+  await quietServer(page);
+  await openTool(page, 'pdftoexcel');
+  await chooseFor(page, 'pdftoexcelUploadZone', fakeLocked());
+  await expect(page.locator('#previewPlaceholderText')).toContainText('No preview is available');
+  await expect(page.locator('#pdftoexcelBtn')).toBeEnabled();
+  allowServerOnly();
+});
+
+test('Unlock explains that locked files have no preview, and other tools go back to normal', async ({ page }) => {
+  await quietServer(page);
+  await openTool(page, 'unlock');
+  await expect(page.locator('#previewPlaceholderText')).toContainText('Locked PDFs cannot be previewed');
+  await page.click('#homeBtn');
+  await openTool(page, 'split');
+  await expect(page.locator('#previewPlaceholderText')).toHaveText('Your pages will appear here');
+  allowServerOnly();
+});
