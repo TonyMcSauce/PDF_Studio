@@ -25,6 +25,7 @@ const WS = {
   sig: null,          // the drawn signature as a PNG data URL
   signPoint: null,    // where the click was that opened the signature dialog
   hold: false,        // true while a control is being typed in, so the panel is not redrawn under the cursor
+  busy: false,        // true while a Download is running, so a second one cannot start
   opener: null,       // the control that opened a dialog, so focus can go back to it
   bytes: null,        // the opened PDF's bytes, kept so the server steps can send the original at Download
   lineCache: {},      // page index -> text lines the server found (filled by Edit text)
@@ -186,6 +187,7 @@ function wsUndo() { const c = WS.undo.pop(); if (!c) return; c.undo(); WS.redo.p
 function wsSmartUndo() {
   const a = document.activeElement, box = a && a.classList && a.classList.contains('ws-txt') ? a.closest('.ws-obj') : null;
   const id = box ? +box.dataset.id : null, it = id !== null ? wsFind(id) : null;
+  if (it && it.kind === 'textedit') { wsSmartUndoEdit(it, a); return; }
   if (it) {
     if (!a.textContent.replace(/\n+$/, '').trim()) { wsDiscard(id); return; }
     wsCommitText(it, a);
@@ -193,6 +195,16 @@ function wsSmartUndo() {
   wsUndo();
   const after = id !== null ? wsFind(id) : null;
   if (after && after.kind === 'text' && !(after.text || '').trim()) wsDiscard(id);
+}
+// Undo while an edited line is being typed in: what is typed is saved first, then undone, and the line on screen shows
+// what the model now holds (a focused line is otherwise never redrawn, so it would keep the undone words and save them again).
+function wsSmartUndoEdit(it, box) {
+  const id = it.id, top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === id && !it.committed;
+  if (wsPlain(box.textContent) === wsPlain(it.orig) && fresh) { wsDiscard(id); return; }      // nothing was typed: just drop the new line
+  if (wsPlain(box.textContent) !== wsPlain(it.text)) wsCommitEdit(it, box);
+  wsUndo();
+  const after = wsFind(id), el = wsObjEl(id);
+  if (after && el) el.querySelector('.ws-txt').textContent = after.text;
 }
 function wsRedo() { const c = WS.redo.pop(); if (!c) return; c.do(); WS.undo.push(c); wsChanged(); }
 function wsSelect(id) { WS.selId = id; wsChanged(); }
@@ -554,11 +566,11 @@ function wsMakeEditSpan(it) {
 // Leaving the line commits it. Back to the original words means no change at all.
 function wsCommitEdit(it, t) {
   if (!wsFind(it.id)) return;
-  const text = wsPlain(t.textContent), top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === it.id;
+  const text = wsPlain(t.textContent), top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === it.id && !it.committed;
   if (text === wsPlain(it.orig)) { if (fresh) wsDiscard(it.id); else if (it.text !== it.orig) wsRemove(it.id); else wsDiscard(it.id); return; }
   if (text === it.text) return;
   const patch = { text, label: text ? 'Text edit: “' + wsClip(text, 34) + '”' : 'Remove line: “' + wsClip(wsPlain(it.orig), 30) + '”' };
-  if (fresh) { Object.assign(it, patch); wsChanged(); }        // the first edit of a new line joins the step that created it
+  if (fresh) { Object.assign(it, patch); it.committed = true; wsChanged(); }        // the first edit of a new line joins the step that created it; later edits are their own steps
   else wsUpdate(it.id, patch);
 }
 function wsMayNotFit(it, text) {
@@ -941,6 +953,7 @@ function wsEditJobs() {
 }
 
 function wsOpenDialog() {
+  if (WS.busy) return;                                       // a Download is already running
   const count = st => WS.items.filter(i => wsStage(i.kind) === st).length;
   const steps = [
     [1, 'Text edits', 'Changed words are replaced on our server, and the old words are removed from the file.', true],
@@ -980,7 +993,7 @@ async function wsShowReport(report) {
   $('wsReportSub').textContent = skipped.length ? 'Those lines stay as they were. You can go back and shorten the new text, or download without them.' : 'Check this before you save.';
   $('wsReportList').innerHTML = report.map(r => {
     const it = wsItemOfLine(r.id), name = it ? wsClip(wsPlain(it.orig), 40) : r.id;
-    return `<li class="${r.status === 'skipped' ? 'off' : ''}"><span class="ws-num">${r.status === 'skipped' ? '!' : '✓'}</span><span><strong>${it ? 'Page ' + (it.page + 1) + ': ' : ''}“${escHtml(name)}”</strong><br><span class="ws-hint">${escHtml(r.note || '')}</span></span></li>`;
+    return `<li class="${r.status === 'skipped' ? 'off' : ''}"><span class="ws-num">${r.status === 'skipped' || (r.missing || []).length ? '!' : '✓'}</span><span><strong>${it ? 'Page ' + (it.page + 1) + ': ' : ''}“${escHtml(name)}”</strong><br><span class="ws-hint">${escHtml(r.note || '')}</span></span></li>`;
   }).join('');
   $('wsReportBack').textContent = skipped.length ? 'Go back and shorten' : 'Keep editing';
   $('wsReportGo').textContent = skipped.length ? 'Download without them' : 'Download PDF';
@@ -995,14 +1008,22 @@ async function wsShowFailure(message) {
   return wsChoose('wsFail', 'wsFailRetry');
 }
 async function wsRunDownload() {
+  if (WS.busy) return;
+  WS.busy = true;
+  const bytes = WS.bytes, name = WS.name;                    // the document this Download is for
+  try { await wsRunDownloadFor(bytes, name); } finally { WS.busy = false; loading(false); }
+}
+async function wsRunDownloadFor(bytes, name) {
   wsCloseDialog();
   let skipServer = false;
   for (;;) {
+    if (WS.bytes !== bytes) return;                          // another PDF was opened: this result is no longer wanted
     loading(true, 'Building PDF…');
     let out;
     try { out = await wsExport({ skipServer }); }
     catch (e) {
       loading(false);
+      if (WS.bytes !== bytes) return;
       if (e instanceof WsServerError) {
         const answer = await wsShowFailure(e.message);
         if (answer === 'retry') continue;
@@ -1012,8 +1033,9 @@ async function wsRunDownload() {
       console.warn(e); toast(`Could not build the PDF: ${e.message || e}`, 'error', 7000); return;
     }
     loading(false);
+    if (WS.bytes !== bytes) return;
     if (out.report.length && (await wsShowReport(out.report)) !== 'go') return;
-    dlBytes(out.bytes, WS.name.replace(/\.pdf$/i, '') + '-edited.pdf');
+    dlBytes(out.bytes, name.replace(/\.pdf$/i, '') + '-edited.pdf');
     toast('Downloaded. Your changes are still here if you want to keep editing.', 'success');
     return;
   }

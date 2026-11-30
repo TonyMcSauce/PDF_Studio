@@ -2235,3 +2235,72 @@ test('edit text round trip against the real server', async ({ page }) => {
   expect(text).not.toContain('real page 1');
   allowServerOnly();
 });
+
+/* ── Workspace: review fixes for Edit text ── */
+test('Undo while typing in an edited line undoes it and keeps it out of the file', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click();
+  await page.keyboard.press('Control+A'); await page.keyboard.type('Typed then undo');
+  await page.click('#wsUndo');
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+  await expect(wsLine(page, 'p0l0')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});
+
+test('Undo while typing a second version goes back to the first version on screen and in the model', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click();
+  await wsReplace(page, 'First version'); await page.keyboard.press('Escape');
+  await wsEditBox(page).click();
+  await wsReplace(page, 'Second version');
+  await page.click('#wsUndo');
+  await expect(wsEditBox(page)).toHaveText('First version');
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => WS.items[0].text)).toBe('First version');
+});
+
+test('Undo with an emptied line goes back one step instead of dropping the whole edit', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click();
+  await wsReplace(page, 'Kept words'); await page.keyboard.press('Escape');
+  await wsEditBox(page).click();
+  await wsReplace(page, '');
+  await page.click('#wsUndo');
+  await expect(wsEditBox(page)).toHaveText('Kept words');
+});
+
+test('Download cannot start twice and a result for a closed document is dropped', async ({ page }) => {
+  let release; const gate = new Promise(r => { release = r; });
+  const served = fs.readFileSync(await makePdf('served', 1)); let applies = 0;
+  await page.route(`${SERVER}/**`, async route => {
+    const headers = { 'access-control-allow-origin': '*' }, url = route.request().url();
+    if (url.endsWith('/ping')) return route.fulfill({ status: 200, headers, body: 'ok' });
+    applies++; await gate;
+    return wsJson(route, headers, { ok: true, data: served.toString('base64'), report: [wsApplied()] });
+  });
+  await wsWith(page, await makePdf('first', 1));
+  await wsAddTextEdit(page);
+  await wsGoDownload(page);
+  await page.keyboard.press('Control+s');                                             // the overlay blocks the mouse, not the keyboard
+  await expect(page.locator('#wsDialog')).toBeHidden();
+  await page.setInputFiles('#wsFileInput', await makePdf('second', 1));
+  await expect(page.locator('#wsFileName')).toContainText('second.pdf');
+  let downloaded = false; page.on('download', () => { downloaded = true; });
+  release();
+  await page.waitForTimeout(1200);
+  expect(applies).toBe(1);
+  expect(downloaded).toBe(false);
+  await expect(page.locator('#wsReport')).toBeHidden();
+  allowServerOnly();
+});
+
+test('a row in the report is marked when letters could not be drawn', async ({ page }) => {
+  await wsMockApply(page, { report: [wsApplied({ missing: ['€'], note: 'Used Carlito; 1 letter could not be drawn in any available font' })] });
+  await wsWith(page, await makePdf('miss', 1));
+  await wsAddTextEdit(page);
+  await wsGoDownload(page);
+  await expect(page.locator('#wsReportList .ws-num')).toHaveText('!');
+  await expect(page.locator('#wsReport')).toContainText('could not be drawn');
+  allowServerOnly();
+});
