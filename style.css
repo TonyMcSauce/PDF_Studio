@@ -714,6 +714,11 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .sig-box:hover { border-style: solid; box-shadow: 0 0 0 3px var(--accent-soft) }
 .sig-box img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; display: block }
 .img-placement-layer.active { cursor: default }
+
+/* crop pdf: drag to choose the area to keep; everything outside is dimmed */
+.crop-layer { position: absolute; display: none; z-index: 170; overflow: hidden; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none }
+.crop-layer.active { display: block }
+.crop-rect { position: absolute; border: 1.5px dashed var(--accent); box-shadow: 0 0 0 9999px rgba(28, 25, 21, .45); pointer-events: none }
 .img-box { outline-offset: 2px }
 .img-box:focus-visible { outline: 2px solid var(--accent) }
 .img-box img { object-fit: fill }
@@ -899,7 +904,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .photo-mode .preview-nav, .photo-mode .zoom-controls, .photo-mode .preview-footer,
 .photo-mode #previewPlaceholder, .photo-mode #previewCanvas, .photo-mode #drawingLayer,
 .photo-mode #placementOverlay, .photo-mode #wmPreviewCanvas, .photo-mode #textBoxLayer,
-.photo-mode #redactLayer, .photo-mode #sigPlacementLayer, .photo-mode #imgPlacementLayer { display: none !important }
+.photo-mode #redactLayer, .photo-mode #sigPlacementLayer, .photo-mode #imgPlacementLayer, .photo-mode #cropLayer { display: none !important }
 .photo-mode .photo-empty:not(.hidden) { display: flex }
 .photo-mode .photo-gallery:not(:empty) { display: grid }
 

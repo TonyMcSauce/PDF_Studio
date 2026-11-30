@@ -146,6 +146,12 @@
         <span class="tool-card-text"><span class="card-title">Organize Pages</span><span class="card-desc">Reorder, rotate and delete pages</span></span>
         <span class="card-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right-long"></i></span>
       </button>
+      <button class="tool-card" data-tool="croppdf" style="--i:25">
+        <span class="card-no">25</span>
+        <span class="tool-card-icon" aria-hidden="true"><i class="fa-solid fa-crop-simple"></i></span>
+        <span class="tool-card-text"><span class="card-title">Crop PDF</span><span class="card-desc">Trim margins or keep just one area</span></span>
+        <span class="card-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right-long"></i></span>
+      </button>
       </div>
     </section>
     <section class="tool-group g-markup" aria-labelledby="grp-02">
@@ -303,7 +309,7 @@
   <section class="privacy-strip" aria-label="Where your files go">
     <div class="privacy-col">
       <span class="privacy-icon" aria-hidden="true"><i class="fa-solid fa-laptop"></i></span>
-      <div><h3>Stays on your device</h3><p>Tools 01 to 12 and every photo tool (17 to 21, 23 and 24) run entirely in your browser. Your files are never sent anywhere, and they still work offline once the page has loaded.</p></div>
+      <div><h3>Stays on your device</h3><p>Tools 01 to 12 and every photo tool (17 to 21 and 23 to 24) and Crop PDF (25) run entirely in your browser. Your files are never sent anywhere, and they still work offline once the page has loaded.</p></div>
     </div>
     <div class="privacy-col">
       <span class="privacy-icon is-server" aria-hidden="true"><i class="fa-solid fa-server"></i></span>
@@ -331,6 +337,7 @@
       <button class="tool-btn" data-panel="compress"><i class="fa-solid fa-compress"></i><span>Compress</span></button>
       <button class="tool-btn" data-panel="imagestopdf"><i class="fa-solid fa-images"></i><span>Images</span></button>
       <button class="tool-btn" data-panel="pages"><i class="fa-solid fa-table-cells-large"></i><span>Pages</span></button>
+      <button class="tool-btn" data-panel="croppdf"><i class="fa-solid fa-crop-simple"></i><span>Crop PDF</span></button>
       <button class="tool-btn" data-panel="annotate"><i class="fa-solid fa-pen-nib"></i><span>Annotate</span></button>
       <button class="tool-btn" data-panel="text"><i class="fa-solid fa-font"></i><span>Text</span></button>
       <button class="tool-btn" data-panel="image"><i class="fa-solid fa-image"></i><span>Image</span></button>
@@ -523,6 +530,41 @@
         <button id="deselectAllBtn" class="btn-secondary"><i class="fa-solid fa-xmark"></i> None</button>
       </div>
       <div id="pageGrid" class="page-grid"></div>
+    </div>
+
+    <!-- ── CROP PDF ── -->
+    <div id="panel-croppdf" class="panel">
+      <h2 class="panel-title"><i class="fa-solid fa-crop-simple"></i> Crop PDF</h2>
+      <p class="panel-desc">Drag on the page to choose the area to keep, or type how much to trim from each side.</p>
+
+      <div class="tool-upload-zone" id="cropPdfUploadZone" data-accepts="pdf">
+        <i class="fa-solid fa-file-arrow-up"></i>
+        <p>Drop your PDF here or click to upload</p>
+        <input type="file" id="cropPdfFileInput" accept="application/pdf" hidden/>
+        <button class="btn-primary" onclick="document.getElementById('cropPdfFileInput').click()">
+          <i class="fa-solid fa-upload"></i> Choose PDF
+        </button>
+      </div>
+      <div id="cropPdfFileInfo" class="tool-file-info hidden"></div>
+
+      <div id="cropPdfControls" class="tool-controls hidden">
+        <div class="form-row">
+          <div class="form-group"><label for="cropTop">Trim top (%)</label><input type="number" id="cropTop" class="input" min="0" max="90" step="1" value="0"/></div>
+          <div class="form-group"><label for="cropBottom">Trim bottom (%)</label><input type="number" id="cropBottom" class="input" min="0" max="90" step="1" value="0"/></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label for="cropLeft">Trim left (%)</label><input type="number" id="cropLeft" class="input" min="0" max="90" step="1" value="0"/></div>
+          <div class="form-group"><label for="cropRight">Trim right (%)</label><input type="number" id="cropRight" class="input" min="0" max="90" step="1" value="0"/></div>
+        </div>
+        <div class="form-group"><label>Apply to</label>
+          <label class="check-row"><input type="radio" name="cropScope" value="all" checked/> Every page</label>
+          <label class="check-row"><input type="radio" name="cropScope" value="page"/> Only the page shown in the preview</label>
+        </div>
+        <p class="hint" id="cropHint"></p>
+        <button id="cropResetBtn" class="btn-secondary" type="button"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+        <button id="cropPdfBtn" class="btn-action" disabled><i class="fa-solid fa-crop-simple"></i> Crop &amp; Download</button>
+        <p class="hint">Text outside the box is hidden, not deleted. To remove it for good, use Redact.</p>
+      </div>
     </div>
 
     <!-- ── ANNOTATE ── -->
@@ -1106,6 +1148,7 @@
       <div id="redactLayer" class="redact-layer"></div>
       <div id="sigPlacementLayer" class="sig-placement-layer"></div>
       <div id="imgPlacementLayer" class="sig-placement-layer img-placement-layer"></div>
+      <div id="cropLayer" class="crop-layer" aria-label="Drag to choose the area to keep"></div>
       <div id="photoEmpty" class="preview-placeholder photo-empty">
         <i class="fa-solid fa-images"></i>
         <p>Your photos will appear here</p>
@@ -1132,6 +1175,7 @@
 <script src="js/redact.js" defer></script>
 <script src="js/signature.js" defer></script>
 <script src="js/image.js" defer></script>
+<script src="js/croppdf.js" defer></script>
 <script src="js/server.js" defer></script>
 <script src="js/photo.js" defer></script>
 <script src="js/pdftoimages.js" defer></script>

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { PDFDocument, rgb } = require('pdf-lib');
+const { PDFDocument, rgb, degrees } = require('pdf-lib');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -86,7 +86,7 @@ const openTool = async (page, tool) => {
 };
 
 test('home shows every tool', async ({ page }) => {
-  await expect(page.locator('.tool-card')).toHaveCount(24);
+  await expect(page.locator('.tool-card')).toHaveCount(25);
 });
 
 test('merge combines PDFs and keeps text selectable', async ({ page }) => {
@@ -508,4 +508,83 @@ test('crop several photos arrives as a ZIP', async ({ page }) => {
   await expect(page.locator('.photo-card.is-ready')).toHaveCount(2);
   const files = readZip(await download(page, '#cropimgBtn'));
   expect(files.map(f => f.name).sort()).toEqual(['gps-cropped.jpg', 'second-cropped.jpg']);
+});
+
+/* ── Crop PDF ── */
+test('cropBoxFor table', async ({ page }) => {
+  const box = { x: 0, y: 0, width: 200, height: 100 }, frac = { fx: 0, fy: 0, fw: 0.5, fh: 0.5 };   // displayed top left quarter
+  const want = { 0: [0, 50, 100, 50], 90: [0, 0, 100, 50], 180: [100, 0, 100, 50], 270: [100, 50, 100, 50] };
+  for (const rot of [0, 90, 180, 270]) {
+    const r = await page.evaluate(a => cropBoxFor(...a), [box, rot, frac]);
+    expect([r.x, r.y, r.width, r.height], `rotation ${rot}`).toEqual(want[rot]);
+  }
+});
+
+async function setMargins(page, m) {
+  for (const [k, v] of Object.entries(m)) await page.fill(`#crop${k}`, String(v));
+}
+async function boxesOf(file) {
+  const doc = await PDFDocument.load(fs.readFileSync(file));
+  return doc.getPages().map(p => ({ crop: p.getCropBox(), media: p.getMediaBox() }));
+}
+const near = (box, [x, y, w, h]) => {
+  for (const [k, v] of Object.entries({ x, y, width: w, height: h })) expect(Math.abs(box[k] - v), k).toBeLessThan(0.2);
+};
+
+test('crop PDF sets the crop and media box and keeps text', async ({ page }) => {
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', await makePdf('trim', 2));
+  await expect(page.locator('#cropPdfBtn')).toBeEnabled();
+  // Margins chosen so the sample text (near the top left of the page) stays inside the kept area
+  await setMargins(page, { Left: 5, Top: 5, Right: 10, Bottom: 20 });
+  const out = await download(page, '#cropPdfBtn');
+  for (const b of await boxesOf(out)) { near(b.crop, [29.75, 168.4, 505.75, 631.5]); near(b.media, [29.75, 168.4, 505.75, 631.5]); }
+  expect((await pageTexts(out))[0]).toContain('page 1');
+});
+
+test('crop this page only leaves the other page alone', async ({ page }) => {
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', await makePdf('solo', 2));
+  await expect(page.locator('#cropPdfBtn')).toBeEnabled();
+  await page.click('#nextPage');
+  await page.check('input[name="cropScope"][value="page"]');
+  await setMargins(page, { Left: 10, Top: 20, Right: 10, Bottom: 0 });
+  const [first, second] = await boxesOf(await download(page, '#cropPdfBtn'));
+  near(first.crop, [0, 0, 595, 842]);
+  near(second.crop, [59.5, 0, 476, 673.6]);
+});
+
+test('crop respects a rotated page', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  const pg = doc.addPage([595, 842]); pg.setRotation(degrees(90)); pg.drawText('sideways page', { x: 50, y: 780, size: 18 });
+  const file = path.join(tmp, 'rotated.pdf'); fs.writeFileSync(file, await doc.save());
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', file);
+  await expect(page.locator('#cropPdfBtn')).toBeEnabled();
+  await setMargins(page, { Right: 50, Bottom: 50 });                 // the top left quarter as displayed
+  const [b] = await boxesOf(await download(page, '#cropPdfBtn'));
+  near(b.crop, [0, 0, 297.5, 421]);
+});
+
+test('dragging on the page draws the crop box', async ({ page }) => {
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', await makePdf('drag', 1));
+  await expect(page.locator('#cropLayer')).toHaveClass(/active/);
+  const box = await page.locator('#cropLayer').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.1);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.6, { steps: 5 });
+  await page.mouse.up();
+  const val = async id => +(await page.inputValue(id));
+  for (const [id, want] of [['#cropLeft', 20], ['#cropTop', 10], ['#cropRight', 20], ['#cropBottom', 40]]) {
+    expect(Math.abs((await val(id)) - want), id).toBeLessThanOrEqual(2);
+  }
+});
+
+test('crop refuses to remove the whole page', async ({ page }) => {
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', await makePdf('gone', 1));
+  await expect(page.locator('#cropPdfControls')).toBeVisible();
+  await setMargins(page, { Left: 60, Right: 40 });
+  await expect(page.locator('#cropPdfBtn')).toBeDisabled();
 });

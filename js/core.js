@@ -147,6 +147,7 @@ function showHome() {
   if (typeof sigDeactivate === 'function') sigDeactivate();
   if (typeof tbExit === 'function') tbExit();
   if (typeof imDeactivate === 'function') imDeactivate();
+  if (typeof cpDeactivate === 'function') cpDeactivate();
 }
 function showEditor(tool) {
   hide($('homeScreen')); show($('editorScreen'));
@@ -193,6 +194,7 @@ function activatePanel(name) {
     if (name === 'signature' && S.toolPages.signature?.length) setTimeout(() => { if (!SIG.active) sigActivate(); }, 50); else sigDeactivate();
   }
   if (typeof imDeactivate === 'function') { if (name === 'image' && S.toolPages.image?.length) setTimeout(imActivate, 50); else imDeactivate(); }
+  if (typeof cpDeactivate === 'function') { if (name === 'croppdf' && S.toolPages.croppdf?.length) setTimeout(cpActivate, 50); else cpDeactivate(); }
   if (S.placeMode && typeof setPlaceMode === 'function') setPlaceMode(null);
   if (typeof photoActivate === 'function') photoActivate(name);
   if (name === 'pdftoimages' && typeof piUpdate === 'function') piUpdate();
@@ -226,6 +228,7 @@ const TOOL_ACTION_BTN = {
   signature:   'addSigBtn',
   security:    'applyPwdBtn',
   pdftoimages: 'pdfImgBtn',
+  croppdf:     'cropPdfBtn',
 };
 
 function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
@@ -274,6 +277,7 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
         if (toolName === 'watermark') setTimeout(() => { if (typeof wmActivate==='function') wmActivate(); }, 50);
         if (toolName === 'signature') setTimeout(() => { if (typeof sigActivate==='function') sigActivate(); }, 50);
         if (toolName === 'image') setTimeout(() => { if (typeof imActivate==='function') imActivate(); }, 50);
+        if (toolName === 'croppdf') setTimeout(() => { if (typeof cpActivate==='function') cpActivate(); }, 50);
       }
       if (toolName === 'pdftoimages' && typeof piLoaded === 'function') piLoaded();
       toast(`Loaded "${file.name}", ${doc.numPages} pages`, 'success');
@@ -304,6 +308,7 @@ window.resetToolUpload = (toolName, inputId, zoneId, infoId, controlsId) => {
     updateDownloadBtn();
     exitAnnotateMode(); exitRedactMode();
     if (toolName === 'watermark' && typeof wmDeactivate === 'function') wmDeactivate();
+    if (toolName === 'croppdf' && typeof cpDeactivate === 'function') cpDeactivate();
   }
 };
 
@@ -319,6 +324,7 @@ wirePdfUpload({ toolName:'pagenumbers',inputId:'pnFileInput',         zoneId:'pn
 wirePdfUpload({ toolName:'redact',     inputId:'redactFileInput',     zoneId:'redactUploadZone',     infoId:'redactFileInfo',     controlsId:'redactControls' });
 wirePdfUpload({ toolName:'signature',  inputId:'signatureFileInput',  zoneId:'signatureUploadZone',  infoId:'signatureFileInfo',  controlsId:'signatureControls' });
 wirePdfUpload({ toolName:'pdftoimages',inputId:'pdfImgFileInput',     zoneId:'pdfImgUploadZone',     infoId:'pdfImgFileInfo',     controlsId:'pdfImgControls' });
+wirePdfUpload({ toolName:'croppdf',    inputId:'cropPdfFileInput',    zoneId:'cropPdfUploadZone',    infoId:'cropPdfFileInfo',    controlsId:'cropPdfControls' });
 wirePdfUpload({ toolName:'security',   inputId:'securityFileInput',   zoneId:'securityUploadZone',   infoId:'securityFileInfo',   controlsId:'securityControls' });
 
 /* ── RENDER ENGINE ── */
@@ -443,6 +449,7 @@ async function previewMain(pg) {
     layer.style.height = cRect.height + 'px';
     if (typeof tbSyncToPage === 'function') tbSyncToPage(pg);
     if (typeof imSync === 'function') imSync();
+    if (typeof cpSync === 'function') cpSync();
 
     // Keep watermark preview canvas in sync
     const wmc = $('wmPreviewCanvas');
@@ -673,6 +680,19 @@ async function addRasterPage(doc, desc, quality) {
   page.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
 }
 
+/* Where a crop drawn on the displayed page lands in the page's own (unrotated) PDF space.
+   frac: { fx, fy, fw, fh } as fractions of the displayed page, origin top left.
+   rotation: total clockwise turn of the page as displayed (0, 90, 180 or 270). */
+function cropBoxFor(box, rotation, frac) {
+  const { x, y, width: w, height: h } = box, { fx, fy, fw, fh } = frac;
+  switch (((rotation % 360) + 360) % 360) {
+    case 90:  return { x: x + fy * w,             y: y + fx * h,             width: fh * w, height: fw * h };
+    case 180: return { x: x + (1 - fx - fw) * w,  y: y + fy * h,             width: fw * w, height: fh * h };
+    case 270: return { x: x + (1 - fy - fh) * w,  y: y + (1 - fx - fw) * h,  width: fh * w, height: fw * h };
+    default:  return { x: x + fx * w,             y: y + (1 - fy - fh) * h,  width: fw * w, height: fh * h };
+  }
+}
+
 async function buildPdf(pageDescs, quality = 0.92, { rasterize = false } = {}) {
   const { PDFDocument, degrees } = PDFLib;
   const doc = await PDFDocument.create();
@@ -707,6 +727,11 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false } = {}) {
         height: sideways ? box.width  : box.height,
         rotate: degrees(total),
       });
+    }
+    if (d.crop) {                                            // Crop PDF: hide everything outside the box
+      const b = cropBoxFor(page.getCropBox(), total, d.crop);
+      page.setCropBox(b.x, b.y, b.width, b.height);
+      page.setMediaBox(b.x, b.y, b.width, b.height);
     }
   }
   return doc.save();

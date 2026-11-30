@@ -1,0 +1,95 @@
+'use strict';
+/* PDF Studio · Crop PDF
+   Drag on the page (or type margins) to choose the area to keep. The result sets the
+   page's crop box and media box, so text stays real and selectable.
+   Shares globals (S, $, show, hide, toast, loading, dlBytes, buildPdf, cropBoxFor) from core.js. */
+
+const CP = { active: false, drag: null };
+
+// The four margins in percent, kept inside 0 to 90
+function cpMargins() {
+  const n = id => Math.min(90, Math.max(0, +$(id).value || 0));
+  return { l: n('cropLeft'), t: n('cropTop'), r: n('cropRight'), b: n('cropBottom') };
+}
+
+// The kept area as fractions of the displayed page, or null when too little would be left
+function cpFrac() {
+  const m = cpMargins();
+  if (m.l + m.r >= 95 || m.t + m.b >= 95) return null;
+  return { fx: m.l / 100, fy: m.t / 100, fw: 1 - (m.l + m.r) / 100, fh: 1 - (m.t + m.b) / 100 };
+}
+
+function cpDraw() {
+  const layer = $('cropLayer');
+  let rect = layer.querySelector('.crop-rect');
+  if (!rect) { rect = document.createElement('div'); rect.className = 'crop-rect'; layer.appendChild(rect); }
+  const f = cpFrac();
+  rect.style.display = f ? 'block' : 'none';
+  if (f) {
+    rect.style.left = f.fx * 100 + '%'; rect.style.top = f.fy * 100 + '%';
+    rect.style.width = f.fw * 100 + '%'; rect.style.height = f.fh * 100 + '%';
+  }
+  $('cropPdfBtn').disabled = !f || !S.toolPages.croppdf?.length;
+  $('cropHint').textContent = f ? '' : 'Leave some of the page showing. Trim less from opposite sides.';
+}
+
+// Keep the overlay exactly over the page preview
+function cpSync() {
+  const cv = $('previewCanvas'), layer = $('cropLayer');
+  if (!CP.active || !cv || cv.classList.contains('hidden')) return;
+  layer.style.top = cv.offsetTop + 'px'; layer.style.left = cv.offsetLeft + 'px';
+  layer.style.width = cv.offsetWidth + 'px'; layer.style.height = cv.offsetHeight + 'px';
+  cpDraw();
+}
+
+function cpActivate() {
+  CP.active = true;
+  $('cropLayer').classList.add('active');
+  cpSync();
+}
+function cpDeactivate() {
+  CP.active = false; CP.drag = null;
+  const layer = $('cropLayer'); if (!layer) return;
+  layer.classList.remove('active'); layer.innerHTML = '';
+}
+
+/* ── Dragging out a box ── */
+function cpPoint(e) {
+  const r = $('cropLayer').getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+}
+$('cropLayer').addEventListener('pointerdown', e => {
+  if (!CP.active) return;
+  e.preventDefault();
+  $('cropLayer').setPointerCapture(e.pointerId);
+  CP.drag = cpPoint(e);
+});
+$('cropLayer').addEventListener('pointermove', e => {
+  if (!CP.drag) return;
+  const a = CP.drag, b = cpPoint(e);
+  const pct = v => Math.min(90, Math.max(0, Math.round(v * 100)));
+  $('cropLeft').value = pct(Math.min(a.x, b.x));  $('cropRight').value  = pct(1 - Math.max(a.x, b.x));
+  $('cropTop').value  = pct(Math.min(a.y, b.y));  $('cropBottom').value = pct(1 - Math.max(a.y, b.y));
+  cpDraw();
+});
+['pointerup', 'pointercancel'].forEach(t => $('cropLayer').addEventListener(t, () => { CP.drag = null; }));
+
+['cropLeft', 'cropTop', 'cropRight', 'cropBottom'].forEach(id => $(id).addEventListener('input', cpDraw));
+$('cropResetBtn').addEventListener('click', () => {
+  ['cropLeft', 'cropTop', 'cropRight', 'cropBottom'].forEach(id => { $(id).value = 0; });
+  cpDraw();
+});
+
+/* ── Apply ── */
+$('cropPdfBtn').addEventListener('click', async () => {
+  const pages = S.toolPages.croppdf, crop = cpFrac();
+  if (!pages?.length || !crop) return;
+  const scope = document.querySelector('input[name="cropScope"]:checked').value;
+  const targets = pages.map((d, i) => (scope === 'all' || i === S.curPage - 1) ? { ...d, crop } : d);
+  loading(true, 'Cropping…');
+  try {
+    dlBytes(await buildPdf(targets), 'cropped.pdf');
+    toast(scope === 'all' ? 'Cropped every page!' : `Cropped page ${S.curPage}!`, 'success');
+  } catch (e) { console.error(e); toast(`Crop failed: ${e.message}`, 'error'); }
+  finally { loading(false); }
+});
