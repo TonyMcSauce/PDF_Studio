@@ -9,7 +9,7 @@
 | | Tool | Where it runs |
 |---|---|---|
 | 01 | Merge PDF | Your device |
-| 02 | Split PDF | Your device |
+| 02 | Split PDF (a range or specific pages like 1, 3, 5-8) | Your device |
 | 03 | Compress PDF | Your device |
 | 04 | Images to PDF | Your device |
 | 05 | Organize Pages (reorder, rotate, delete) | Your device |

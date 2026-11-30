@@ -333,3 +333,36 @@ test('images to PDF accepts HEIC photos', async ({ page }) => {
   const out = await download(page, '#imgToPdfBtn');
   expect(await pageTexts(out)).toHaveLength(2);
 });
+
+/* ── Split: pick specific pages ── */
+test('parsePageList table', async ({ page }) => {
+  const rows = [
+    ['1, 3, 5-8', [1, 3, 5, 6, 7, 8]], ['8,1,1', [1, 8]], ['5–8', [5, 6, 7, 8]], ['1,,3,', [1, 3]], ['2-2', [2]],
+    ['', []], [' ', []],
+    ['0', null], ['11', null], ['5-3', null], ['a', null], ['1-', null],
+  ];
+  for (const [text, want] of rows) {
+    expect(await page.evaluate(t => parsePageList(t, 10), text), JSON.stringify(text)).toEqual(want);
+  }
+});
+
+test('split picks separate pages in page order', async ({ page }) => {
+  const pdf = await makePdf('five', 5);
+  await openTool(page, 'split');
+  await page.setInputFiles('#splitFileInput', pdf);
+  await expect(page.locator('#splitPageCount')).toContainText('5 pages');
+  await page.fill('#splitPages', '4, 2');
+  const texts = await pageTexts(await download(page, '#splitBtn'));
+  expect(texts).toHaveLength(2);
+  expect(texts[0]).toContain('page 2');
+  expect(texts[1]).toContain('page 4');
+});
+
+test('split explains an invalid page list', async ({ page }) => {
+  await openTool(page, 'split');
+  await page.setInputFiles('#splitFileInput', await makePdf('three', 3));
+  await expect(page.locator('#splitPageCount')).toContainText('3 pages');
+  await page.fill('#splitPages', '9');
+  await page.click('#splitBtn');
+  await expect(page.locator('#toast')).toContainText('Invalid page list');
+});

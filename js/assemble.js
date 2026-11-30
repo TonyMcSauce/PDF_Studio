@@ -80,12 +80,35 @@ function updateSplitHint() {
   $('splitPageCount').textContent = n ? `Document has ${n} pages` : '';
   if (n) { $('splitTo').value=n; $('splitFrom').max=$('splitTo').max=n; }
 }
+/* "1, 3, 5-8" -> [1,3,5,6,7,8]. Blank gives [] (field not used), anything invalid gives null. */
+function parsePageList(text, max) {
+  const parts = String(text || '').replace(/[–—]/g, '-').split(',').map(p => p.replace(/\s+/g, '')).filter(Boolean);
+  const pages = new Set();
+  for (const part of parts) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) return null;
+    const a = +m[1], b = m[2] === undefined ? a : +m[2];
+    if (a < 1 || b > max || a > b) return null;
+    for (let n = a; n <= b; n++) pages.add(n);
+  }
+  return [...pages].sort((x, y) => x - y);
+}
+
 $('splitBtn').addEventListener('click', async () => {
   const pages = S.toolPages['split']; if (!pages?.length) return;
+  const list = parsePageList($('splitPages').value, pages.length);
+  if (list === null) { toast('Invalid page list. Try something like 1, 3, 5-8.', 'error'); return; }
   const from=parseInt($('splitFrom').value,10), to=parseInt($('splitTo').value,10);
-  if (!Number.isFinite(from)||!Number.isFinite(to)||from<1||to>pages.length||from>to){toast('Invalid range.','error');return;}
+  if (!list.length && (!Number.isFinite(from)||!Number.isFinite(to)||from<1||to>pages.length||from>to)){toast('Invalid range.','error');return;}
   loading(true,'Splitting…');
-  try { dlBytes(await buildPdf(pages.slice(from-1,to)), `pages_${from}-${to}.pdf`); toast(`Pages ${from}–${to} extracted!`,'success'); }
+  try {
+    if (list.length) {
+      dlBytes(await buildPdf(list.map(n => pages[n-1])), 'pages_selected.pdf');
+      toast(`${list.length} page${list.length === 1 ? '' : 's'} extracted!`,'success');
+    } else {
+      dlBytes(await buildPdf(pages.slice(from-1,to)), `pages_${from}-${to}.pdf`); toast(`Pages ${from}–${to} extracted!`,'success');
+    }
+  }
   catch(e){ console.error(e); toast(`Split failed: ${e.message}`,'error'); }
   finally { loading(false); }
 });

@@ -125,7 +125,7 @@
       <button class="tool-card" data-tool="split" style="--i:2">
         <span class="card-no">02</span>
         <span class="tool-card-icon" aria-hidden="true"><i class="fa-solid fa-scissors"></i></span>
-        <span class="tool-card-text"><span class="card-title">Split PDF</span><span class="card-desc">Pull a page range into its own file</span></span>
+        <span class="tool-card-text"><span class="card-title">Split PDF</span><span class="card-desc">Pull pages or a range into their own file</span></span>
         <span class="card-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right-long"></i></span>
       </button>
       <button class="tool-card" data-tool="compress" style="--i:3">
@@ -378,7 +378,7 @@
     <!-- ── SPLIT ── -->
     <div id="panel-split" class="panel">
       <h2 class="panel-title"><i class="fa-solid fa-scissors"></i> Split PDF</h2>
-      <p class="panel-desc">Upload a PDF, then choose which pages to extract into a new file.</p>
+      <p class="panel-desc">Upload a PDF, then choose a range or list the exact pages to extract into a new file.</p>
 
       <div class="tool-upload-zone" id="splitUploadZone" data-accepts="pdf">
         <i class="fa-solid fa-file-arrow-up"></i>
@@ -394,6 +394,9 @@
         <div class="form-group"><label>From Page</label><input type="number" id="splitFrom" min="1" value="1" class="input"/></div>
         <div class="form-group"><label>To Page</label><input type="number" id="splitTo" min="1" value="1" class="input"/></div>
       </div>
+      <div class="form-group"><label for="splitPages">Specific pages <span class="hint">(optional)</span></label>
+        <input type="text" id="splitPages" class="input" placeholder="e.g. 1, 3, 5-8" autocomplete="off"/></div>
+      <p class="hint">Leave this empty to use the range above. Pages you list here take priority.</p>
       <p id="splitPageCount" class="hint"></p>
       <button id="splitBtn" class="btn-action" disabled>
         <i class="fa-solid fa-scissors"></i> Extract Pages &amp; Download
