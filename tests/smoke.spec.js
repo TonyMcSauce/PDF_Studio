@@ -306,6 +306,8 @@ test('PDF to images exports a page range as a ZIP', async ({ page }) => {
   await openTool(page, 'pdftoimages');
   await page.setInputFiles('#pdfImgFileInput', await makePdf('deck', 3));
   await expect(page.locator('#pdfImgBtn')).toBeEnabled();
+  // The button turns on slightly before the tool resets its range fields; the hint appears once that has happened
+  await expect(page.locator('#pdfImgHint')).toContainText('3 images');
   await page.selectOption('#pdfImgPages', 'range');
   await page.fill('#pdfImgFrom', '2');
   await page.locator('#pdfImgFrom').dispatchEvent('change');
