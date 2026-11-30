@@ -1347,3 +1347,58 @@ test('an empty signature is refused and Escape closes the dialog', async ({ page
   await expect(page.locator('#wsSignDialog')).toBeHidden();
   expect(await page.evaluate(() => WS.items.length)).toBe(0);
 });
+
+/* ── Workspace: Redact and Mark up ── */
+async function wsDragOnPage(page, fx0, fy0, fx1, fy1) {
+  const b = await page.locator('.ws-page').boundingBox();
+  await page.mouse.move(b.x + b.width * fx0, b.y + b.height * fy0);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * fx1, b.y + b.height * fy1, { steps: 6 });
+  await page.mouse.up();
+}
+
+test('drawing a redaction adds a movable item', async ({ page }) => {
+  await wsWith(page, await makePdf('red', 1));
+  await page.click('[data-ws-tool="redact"]');
+  await wsDragOnPage(page, 0.15, 0.2, 0.45, 0.24);
+  const items = await page.evaluate(() => WS.items.map(i => ({ kind: i.kind, x: i.x, y: i.y, w: i.w, h: i.h, label: i.label })));
+  expect(items).toHaveLength(1);
+  expect(items[0].kind).toBe('redact');
+  expect(Math.abs(items[0].x - 0.15)).toBeLessThan(0.01); expect(Math.abs(items[0].w - 0.30)).toBeLessThan(0.01);
+  expect(Math.abs(items[0].h - 0.04)).toBeLessThan(0.01);
+  expect(items[0].label).toMatch(/^Redaction, \d+ by \d+ pt$/);
+  await expect(page.locator('.ws-redact .ws-grip')).toHaveCount(1);
+  await page.evaluate(() => wsUndo());
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});
+
+test('tiny redaction drags are ignored', async ({ page }) => {
+  await wsWith(page, await makePdf('red', 1));
+  await page.click('[data-ws-tool="redact"]');
+  await wsDragOnPage(page, 0.3, 0.3, 0.303, 0.302);
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});
+
+test('mark up highlights a text line and clicking it again removes it', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('mark', 'Helvetica', 11));
+  await page.click('[data-ws-tool="mark"]');
+  await wsClickPage(page, 110 / 595, 110 / 842);                     // the third line: baseline 114 pt from the top
+  await page.waitForFunction(() => WS.items.length === 1);           // reading the page text takes a moment
+  const item = await page.evaluate(() => WS.items[0]);
+  expect(item.kind).toBe('mark');
+  expect(Math.abs(item.y * 842 - 105.2)).toBeLessThan(3);           // the line's own box, not a guess
+  expect(Math.abs(item.h * 842 - 11.2)).toBeLessThan(3);
+  expect(Math.abs(item.x * 595 - 60)).toBeLessThan(3);
+  expect(item.w * 595).toBeGreaterThan(100);
+  await expect(page.locator('.ws-mark')).toHaveCount(1);
+  await page.locator('.ws-mark').click();                             // a second click on it takes the highlight away
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});
+
+test('mark up on empty space does nothing', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('mark', 'Helvetica', 11));
+  await page.click('[data-ws-tool="mark"]');
+  await wsClickPage(page, 0.8, 0.7);
+  await page.waitForTimeout(400);                                      // give the text lookup time to finish
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});

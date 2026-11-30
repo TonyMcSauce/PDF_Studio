@@ -17,6 +17,7 @@ const WS = {
   name: '',
   renderSeq: 0,
   thumbObserver: null,
+  vp: { width: 612, height: 792 },   // the shown page in points
   textCache: {},      // page index -> text lines found by PDF.js
   defaults: { font: 'match', size: 'match', color: 'match', bold: false, italic: false },   // style for new text boxes
   lastRef: { font: 'Arial', size: 11, color: '#1b1b1b', name: '', note: '' },
@@ -38,9 +39,9 @@ const WS_HELP = {
   select: ['Select', 'Pick a tool on the left. All of them work on this same document, so you can add text, place images and redact without leaving.'],
   text:   ['Add text', 'Click the page to place a text box, then type.'],
   image:  ['Image', 'Choose a picture, then click the page to place it. Drag the round handle to move it and the square corner to resize.'],
-  redact: ['Redact', 'Drag over anything private to cover it.'],
+  redact: ['Redact', 'Drag over anything private. On export the text under each box is removed. In this version, pages with redactions become pictures; text you add stays real text.'],
   sign:   ['Sign', 'Click where the signature should go. Draw it once and place it as often as you like.'],
-  mark:   ['Mark up', 'Click a line of text to highlight it.'],
+  mark:   ['Mark up', 'Click a line of text to highlight it. Click the highlight again to take it away.'],
 };
 
 /* ── Opening and closing ── */
@@ -81,6 +82,7 @@ async function wsGoto(index) {
   const desc = WS.pages[i];
   const pdfPage = await desc.pdfJsDoc.getPage(desc.pageNum);
   const vp = pdfPage.getViewport({ scale: 1 });
+  WS.vp = { width: vp.width, height: vp.height };
   const stage = $('wsStage');
   const cssW = Math.max(240, Math.min(760, (stage.clientWidth || 640) - 48));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -519,11 +521,16 @@ async function wsPlaceText(x, y) {
   const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();
 }
 document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e => {
-  if (e.button !== 0 || e.target.closest('.ws-obj')) return;
+  if (e.button !== 0) return;
+  const markEl = e.target.closest('.ws-mark');
+  if (WS.tool === 'mark' && markEl) { e.preventDefault(); wsRemove(+markEl.dataset.id); return; }     // click a highlight again to remove it
+  if (e.target.closest('.ws-obj')) return;
   if (WS.tool === 'select') { wsPick(null); return; }
   const lr0 = wsLayerRect(), fx = Math.min(1, Math.max(0, (e.clientX - lr0.left) / lr0.width)), fy = Math.min(1, Math.max(0, (e.clientY - lr0.top) / lr0.height));
   if (WS.tool === 'image') { e.preventDefault(); wsPlaceImage(fx, fy); return; }
   if (WS.tool === 'sign') { e.preventDefault(); wsPlaceSign(fx, fy); return; }
+  if (WS.tool === 'redact') { e.preventDefault(); wsStartRedact(e, fx, fy); return; }
+  if (WS.tool === 'mark') { e.preventDefault(); wsMarkAt(fx, fy); return; }
   if (WS.tool !== 'text') return;
   e.preventDefault();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // commits (or discards) the box being edited
@@ -604,6 +611,47 @@ $('wsSignUse').addEventListener('click', () => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); } });
 
+/* ── Redact and Mark up ── */
+// Text lines of a page as boxes in fractions of the page
+async function wsLinesOf(pageIdx) {
+  const info = await wsPageText(pageIdx);
+  return info.lines.map(l => ({ ...l.box, str: l.str }));
+}
+async function wsMarkAt(fx, fy) {
+  const lines = await wsLinesOf(WS.cur), tol = 0.004;
+  const hit = lines.find(l => fx >= l.x - tol && fx <= l.x + l.w + tol && fy >= l.y - tol && fy <= l.y + l.h + tol);
+  if (!hit) return;
+  const id = wsAdd({ kind: 'mark', page: WS.cur, x: hit.x, y: hit.y, w: hit.w, h: hit.h, label: 'Highlight: “' + wsClip(hit.str.trim(), 30) + '”' });
+  WS.selId = id; wsChanged();
+}
+let wsRedactDrag = null;
+function wsFrac(e) {
+  const lr = wsLayerRect();
+  return [Math.min(1, Math.max(0, (e.clientX - lr.left) / lr.width)), Math.min(1, Math.max(0, (e.clientY - lr.top) / lr.height))];
+}
+function wsStartRedact(e, fx, fy) {
+  const el = document.createElement('div');
+  el.className = 'ws-obj ws-redact ws-drag'; el.style.pointerEvents = 'none'; $('wsLayer').appendChild(el);
+  wsRedactDrag = { x0: fx, y0: fy, x1: fx, y1: fy, el };
+  e.currentTarget.setPointerCapture(e.pointerId);
+}
+function wsMoveRedact(e) {
+  if (!wsRedactDrag) return;
+  const d = wsRedactDrag, [fx, fy] = wsFrac(e);
+  d.x1 = fx; d.y1 = fy;
+  d.el.style.left = Math.min(d.x0, d.x1) * 100 + '%'; d.el.style.top = Math.min(d.y0, d.y1) * 100 + '%';
+  d.el.style.width = Math.abs(d.x1 - d.x0) * 100 + '%'; d.el.style.height = Math.abs(d.y1 - d.y0) * 100 + '%';
+}
+function wsEndRedact() {
+  if (!wsRedactDrag) return;
+  const d = wsRedactDrag; wsRedactDrag = null; d.el.remove();
+  const lr = wsLayerRect(), w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
+  if (w * lr.width < 8 || h * lr.height < 6) return;                   // too small to be a deliberate box
+  const id = wsAdd({ kind: 'redact', page: WS.cur, x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1), w, h,
+                     label: `Redaction, ${Math.round(w * WS.vp.width)} by ${Math.round(h * WS.vp.height)} pt` });
+  WS.selId = id; wsChanged();
+}
+
 /* ── Wiring ── */
 $('openWorkspace').addEventListener('click', wsOpen);
 $('wsFileInput').addEventListener('change', e => { wsLoad(e.target.files[0]); e.target.value = ''; });
@@ -639,3 +687,10 @@ window.addEventListener('resize', () => {
   clearTimeout(wsResizeTimer);
   wsResizeTimer = setTimeout(() => { if (WS.pages.length && !$('workspaceScreen').classList.contains('hidden')) wsGoto(WS.cur); }, 150);
 });
+
+{
+  const pageEl = document.querySelector('#wsStage .ws-page');
+  pageEl.addEventListener('pointermove', wsMoveRedact);
+  pageEl.addEventListener('pointerup', wsEndRedact);
+  pageEl.addEventListener('pointercancel', wsEndRedact);
+}
