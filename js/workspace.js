@@ -25,6 +25,7 @@ const WS = {
   sig: null,          // the drawn signature as a PNG data URL
   signPoint: null,    // where the click was that opened the signature dialog
   hold: false,        // true while a control is being typed in, so the panel is not redrawn under the cursor
+  opener: null,       // the control that opened a dialog, so focus can go back to it
 };
 
 // Text box geometry, the same on screen and in export (points)
@@ -60,11 +61,16 @@ async function wsLoad(file) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+    const old = WS.pages.length ? WS.pages[0].pdfJsDoc : null;
+    wsCloseDialog(false); wsCloseSign();
+    WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
+    wsDisarmChange();
     WS.pages = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
     WS.cur = 0; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name; WS.textCache = {};
     $('wsFileName').textContent = `${file.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
     hide($('wsDrop')); show($('wsStage'));
     wsBuildThumbs();
+    if (old && old !== doc) old.destroy().catch(() => {});             // free the previous document
     await wsGoto(0);
     wsChanged();
   } catch (e) {
@@ -80,13 +86,15 @@ async function wsGoto(index) {
   const run = ++WS.renderSeq;
   WS.cur = i;
   const desc = WS.pages[i];
-  const pdfPage = await desc.pdfJsDoc.getPage(desc.pageNum);
+  let pdfPage;
+  try { pdfPage = await desc.pdfJsDoc.getPage(desc.pageNum); } catch (e) { if (WS.pages[i] !== desc) return; throw e; }
   const vp = pdfPage.getViewport({ scale: 1 });
   WS.vp = { width: vp.width, height: vp.height };
   const stage = $('wsStage');
   const cssW = Math.max(240, Math.min(760, (stage.clientWidth || 640) - 48));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const { canvas } = await renderPageToCanvas({ ...desc, overlays: [] }, (cssW / vp.width) * dpr);
+  let canvas;
+  try { ({ canvas } = await renderPageToCanvas({ ...desc, overlays: [] }, (cssW / vp.width) * dpr)); } catch (e) { if (WS.pages[i] !== desc) return; throw e; }
   if (run !== WS.renderSeq) return;                              // a newer page was asked for meanwhile
   const cv = $('wsPageCanvas');
   cv.width = canvas.width; cv.height = canvas.height;
@@ -118,7 +126,9 @@ function wsBuildThumbs() {
 }
 async function wsDrawThumb(i) {
   const desc = WS.pages[i]; if (!desc) return;
-  const { canvas } = await renderPageToCanvas({ ...desc, overlays: [] }, 0.2);
+  let canvas;
+  try { ({ canvas } = await renderPageToCanvas({ ...desc, overlays: [] }, 0.2)); } catch (e) { if (WS.pages[i] !== desc) return; throw e; }
+  if (WS.pages[i] !== desc) return;                              // another PDF was opened meanwhile
   const cv = document.querySelector(`#wsThumbs .ws-thumb[data-page="${i}"] canvas`); if (!cv) return;
   cv.width = canvas.width; cv.height = canvas.height; cv.getContext('2d').drawImage(canvas, 0, 0);
   cv.dataset.drawn = '1';
@@ -166,6 +176,18 @@ function wsUpdate(id, patch, mergeKey) {
   wsRun({ mergeKey, t: Date.now(), patch: { ...patch }, do() { Object.assign(it, this.patch); }, undo() { Object.assign(it, before); } });
 }
 function wsUndo() { const c = WS.undo.pop(); if (!c) return; c.undo(); WS.redo.push(c); wsChanged(); }
+// Undo from the button. If a text box is being typed in, that box is what gets undone, and no empty box is left behind.
+function wsSmartUndo() {
+  const a = document.activeElement, box = a && a.classList && a.classList.contains('ws-txt') ? a.closest('.ws-obj') : null;
+  const id = box ? +box.dataset.id : null, it = id !== null ? wsFind(id) : null;
+  if (it) {
+    if (!a.textContent.replace(/\n+$/, '').trim()) { wsDiscard(id); return; }
+    wsCommitText(it, a);
+  }
+  wsUndo();
+  const after = id !== null ? wsFind(id) : null;
+  if (after && after.kind === 'text' && !(after.text || '').trim()) wsDiscard(id);
+}
 function wsRedo() { const c = WS.redo.pop(); if (!c) return; c.do(); WS.undo.push(c); wsChanged(); }
 function wsSelect(id) { WS.selId = id; wsChanged(); }
 
@@ -183,7 +205,7 @@ function wsRenderChanges() {
   el.innerHTML = [2, 3].map(stage => {
     const rows = WS.items.filter(i => wsStage(i.kind) === stage); if (!rows.length) return '';
     return `<div class="ws-grp"><div class="ws-grp-h">${stage} ${names[stage]}</div>` + rows.map(i =>
-      `<div class="ws-row${i.id === WS.selId ? ' sel' : ''}" data-id="${i.id}"><div class="ws-row-t">${i.src ? `<img class="ws-th" alt="" src="${escHtml(i.src)}">` : ''}${escHtml(i.label || i.kind)}` +
+      `<div class="ws-row${i.id === WS.selId ? ' sel' : ''}" data-id="${i.id}"><div class="ws-row-t">${(i.thumb || i.src) ? `<img class="ws-th" alt="" src="${escHtml(i.thumb || i.src)}">` : ''}${escHtml(i.label || i.kind)}` +
       `<small>Page ${i.page + 1}${i.meta ? ' · ' + escHtml(i.meta) : ''}</small></div>` +
       `<button class="ws-rm" type="button" data-ws-rm="${i.id}" aria-label="Remove this change">×</button></div>`).join('') + '</div>';
   }).join('');
@@ -473,7 +495,7 @@ function wsSetSpec(patch, quiet) {
   if (!it) { Object.assign(WS.defaults, patch); if (!quiet) wsRenderInspector(); return; }
   const spec = { ...it.spec, ...patch };
   WS.hold = !!quiet;
-  wsUpdate(it.id, { spec, meta: wsMeta(it.ref, spec) }, 'style:' + it.id);
+  wsUpdate(it.id, { spec, meta: wsMeta(it.ref, spec) }, quiet ? 'style:' + it.id : undefined);   // only typed sizes merge; each click is its own step
   WS.hold = false;
 }
 function wsRefocusText() {
@@ -514,11 +536,12 @@ $('wsInspector').addEventListener('input', e => {
 
 // Clicking the page with the Add text tool places a box that copies the text nearest to the click
 async function wsPlaceText(x, y) {
-  const ref = await wsTextRefAt(WS.cur, y);
+  const pg = WS.cur;                                                  // the page that was clicked, kept across the lookup
+  const ref = await wsTextRefAt(pg, y);
   WS.lastRef = ref;
-  const id = wsAdd({ kind: 'text', page: WS.cur, x, y, w: 0, h: 0, text: '', spec: { ...WS.defaults }, ref, label: 'Text box', meta: wsMeta(ref, WS.defaults) });
+  const id = wsAdd({ kind: 'text', page: pg, x, y, w: 0, h: 0, text: '', spec: { ...WS.defaults }, ref, label: 'Text box', meta: wsMeta(ref, WS.defaults) });
   WS.selId = id; wsChanged();
-  const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();
+  const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();      // only exists if that page is still shown
 }
 document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
@@ -539,24 +562,24 @@ document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e =>
 });
 
 /* ── Image and Sign ── */
-function wsPlacePicture(kind, src, ratio, label, wFrac, cx, cy) {
+function wsPlacePicture(kind, src, ratio, label, wFrac, cx, cy, thumb) {
   const lr = wsLayerRect();
   let w = wFrac, h = w * lr.width * ratio / lr.height;
   if (h > 0.9) { w = w * 0.9 / h; h = 0.9; }                          // never taller than the page
   const x = Math.min(Math.max(0, cx - w / 2), 1 - w), y = Math.min(Math.max(0, cy - h / 2), Math.max(0, 1 - h));
-  const id = wsAdd({ kind, page: WS.cur, x, y, w, h, src, label });
+  const id = wsAdd({ kind, page: WS.cur, x, y, w, h, src, thumb, label });
   WS.selId = id; wsChanged();
   return id;
 }
 function wsPlaceImage(fx, fy) {
   if (!WS.pendingImage) { toast('Choose a picture first.', 'error'); return; }
   const im = WS.pendingImage;
-  wsPlacePicture('image', im.src, im.ratio, 'Image: ' + wsClip(im.name, 30), 0.25, fx, fy);
+  wsPlacePicture('image', im.src, im.ratio, 'Image: ' + wsClip(im.name, 30), 0.25, fx, fy, im.thumb);
   WS.pendingImage = null; WS.tool = 'select'; wsRenderPanels();       // placed: back to Select so the picture can be moved straight away
 }
 function wsPlaceSign(fx, fy) {
   if (!WS.sig) { WS.signPoint = { fx, fy }; wsOpenSign(); return; }
-  wsPlacePicture('sign', WS.sig.src, WS.sig.ratio, 'Signature', 0.24, fx, fy);
+  wsPlacePicture('sign', WS.sig.src, WS.sig.ratio, 'Signature', 0.24, fx, fy, WS.sig.thumb);
 }
 $('wsImageInput').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = '';
@@ -565,18 +588,35 @@ $('wsImageInput').addEventListener('change', async e => {
   if (!okSize(file)) return;
   try {
     const src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
-    const dims = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => rej(new Error('This picture could not be opened.')); im.src = src; });
-    WS.pendingImage = { src, ratio: dims.h / dims.w, name: file.name };
+    const im = await new Promise((res, rej) => { const el = new Image(); el.onload = () => res(el); el.onerror = () => rej(new Error('This picture could not be opened.')); el.src = src; });
+    const w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, WS_MAX_EDGE / Math.max(w, h));
+    let keep = src, source = im;
+    if (k < 1) {                                                       // a phone photo is far sharper than a page can show: scale it down so editing stays quick
+      const cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+      cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+      keep = cv.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.9); source = cv;
+    }
+    WS.pendingImage = { src: keep, thumb: wsThumbOf(source), ratio: h / w, name: file.name };
     wsRenderInspector(); toast('Click the page to place it.', 'info');
   } catch (err) { toast(err.message || 'This picture could not be opened.', 'error'); }
 });
+
+const WS_MAX_EDGE = 2000;
+// A small picture for the Changes list, so the list never holds a full size copy
+function wsThumbOf(source) {
+  const w = source.naturalWidth || source.width, h = source.naturalHeight || source.height, k = Math.min(1, 96 / Math.max(w, h));
+  const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+  cv.getContext('2d').drawImage(source, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/png');
+}
 
 // The signature pad. The finished signature is cropped to its ink and saved as a transparent PNG.
 const WS_PAD = { drawing: false, ink: false };
 function wsPadCtx() { return $('wsSignPad').getContext('2d'); }
 function wsPadClear() { const cv = $('wsSignPad'); wsPadCtx().clearRect(0, 0, cv.width, cv.height); WS_PAD.ink = false; }
-function wsOpenSign() { wsPadClear(); show($('wsSignDialog')); $('wsSignPad').focus(); }
-function wsCloseSign() { hide($('wsSignDialog')); WS.signPoint = null; }
+function wsOpenSign() { wsPadClear(); WS.opener = document.activeElement; show($('wsSignDialog')); $('wsSignPad').focus(); }
+function wsCloseSign() { const was = !$('wsSignDialog').classList.contains('hidden'); hide($('wsSignDialog')); WS.signPoint = null; if (was) wsFocusBack(); }
+function wsFocusBack() { const o = WS.opener; WS.opener = null; if (o && o.isConnected && o.focus && o !== document.body) o.focus(); }
 function wsCropInk(cv) {
   const w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0, 0, w, h).data;
   let x0 = w, y0 = h, x1 = 0, y1 = 0;
@@ -605,9 +645,20 @@ $('wsSignDialog').addEventListener('click', e => { if (e.target.id === 'wsSignDi
 $('wsSignUse').addEventListener('click', () => {
   const cropped = WS_PAD.ink ? wsCropInk($('wsSignPad')) : null;
   if (!cropped) { toast('Draw your signature first.', 'error'); return; }
-  WS.sig = { src: cropped.toDataURL('image/png'), ratio: cropped.height / cropped.width };
+  WS.sig = { src: cropped.toDataURL('image/png'), ratio: cropped.height / cropped.width, thumb: wsThumbOf(cropped) };
   const pt = WS.signPoint; wsCloseSign();
   if (pt) wsPlaceSign(pt.fx, pt.fy);
+});
+// Keep Tab inside whichever dialog is open
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  const m = document.querySelector('.ws-scrim:not(.hidden) .ws-modal'); if (!m) return;
+  const f = [...m.querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter(x => !x.disabled && x.offsetParent !== null);
+  if (!f.length) return;
+  const i = f.indexOf(document.activeElement);
+  if (!m.contains(document.activeElement)) { e.preventDefault(); f[0].focus(); }
+  else if (e.shiftKey && i === 0) { e.preventDefault(); f[f.length - 1].focus(); }
+  else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
@@ -622,10 +673,10 @@ async function wsLinesOf(pageIdx) {
   return info.lines.map(l => ({ ...l.box, str: l.str }));
 }
 async function wsMarkAt(fx, fy) {
-  const lines = await wsLinesOf(WS.cur), tol = 0.004;
+  const pg = WS.cur, lines = await wsLinesOf(pg), tol = 0.004;
   const hit = lines.find(l => fx >= l.x - tol && fx <= l.x + l.w + tol && fy >= l.y - tol && fy <= l.y + l.h + tol);
   if (!hit) return;
-  const id = wsAdd({ kind: 'mark', page: WS.cur, x: hit.x, y: hit.y, w: hit.w, h: hit.h, label: 'Highlight: “' + wsClip(hit.str.trim(), 30) + '”' });
+  const id = wsAdd({ kind: 'mark', page: pg, x: hit.x, y: hit.y, w: hit.w, h: hit.h, label: 'Highlight: “' + wsClip(hit.str.trim(), 30) + '”' });
   WS.selId = id; wsChanged();
 }
 let wsRedactDrag = null;
@@ -704,9 +755,9 @@ function wsOpenDialog() {
   $('wsDialogSub').textContent = `${n} change${n === 1 ? '' : 's'} across ${pages} page${pages === 1 ? '' : 's'}, applied in this order:`;
   $('wsSteps').innerHTML = steps.map(([st, name, desc], i) =>
     `<li class="${count(st) ? '' : 'off'}"><span class="ws-num">${i + 1}</span><span><strong>${name} (${count(st)})</strong><br><span class="ws-hint">${desc}</span></span></li>`).join('');
-  show($('wsDialog')); $('wsDialogGo').focus();
+  WS.opener = document.activeElement; show($('wsDialog')); $('wsDialogGo').focus();
 }
-function wsCloseDialog() { hide($('wsDialog')); }
+function wsCloseDialog(giveBack = true) { const was = !$('wsDialog').classList.contains('hidden'); hide($('wsDialog')); if (was && giveBack) wsFocusBack(); }
 async function wsRunDownload() {
   wsCloseDialog();
   loading(true, 'Building PDF…');
@@ -717,12 +768,21 @@ async function wsRunDownload() {
   finally { loading(false); }
 }
 $('wsDownload').addEventListener('click', wsOpenDialog);
-$('wsDialogCancel').addEventListener('click', wsCloseDialog);
+$('wsDialogCancel').addEventListener('click', () => wsCloseDialog());
 $('wsDialogGo').addEventListener('click', wsRunDownload);
 $('wsDialog').addEventListener('click', e => { if (e.target.id === 'wsDialog') wsCloseDialog(); });
 
 /* ── Wiring ── */
 $('openWorkspace').addEventListener('click', wsOpen);
+let wsChangeTimer = 0;
+function wsDisarmChange() { clearTimeout(wsChangeTimer); const b = $('wsChange'); b.textContent = 'Change PDF'; b.dataset.armed = ''; }
+$('wsChange').addEventListener('click', () => {
+  if (WS.items.length && !$('wsChange').dataset.armed) {               // unsaved changes: ask first, in two clicks
+    $('wsChange').textContent = 'Discard changes and open another?'; $('wsChange').dataset.armed = '1';
+    wsChangeTimer = setTimeout(wsDisarmChange, 4000); return;
+  }
+  wsDisarmChange(); $('wsFileInput').click();
+});
 $('wsFileInput').addEventListener('change', e => { wsLoad(e.target.files[0]); e.target.value = ''; });
 const wsDropEl = $('wsDrop');
 wsDropEl.addEventListener('dragover',  e => { e.preventDefault(); wsDropEl.classList.add('drag-over'); });
@@ -734,7 +794,9 @@ $('wsTools').addEventListener('click', e => {
   WS.tool = b.dataset.wsTool; wsRenderPanels();
   if (WS.tool === 'image' && !WS.pendingImage) $('wsImageInput').click();          // opens the file chooser right away
 });
-$('wsUndo').addEventListener('click', wsUndo);
+// Mouse presses on Undo and Redo must not pull focus out of a text box being typed in
+['wsUndo', 'wsRedo'].forEach(id => $(id).addEventListener('mousedown', e => e.preventDefault()));
+$('wsUndo').addEventListener('click', wsSmartUndo);
 $('wsRedo').addEventListener('click', wsRedo);
 $('wsChanges').addEventListener('click', e => {
   const rm = e.target.closest('[data-ws-rm]');

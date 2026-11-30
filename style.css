@@ -1047,8 +1047,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-rm { border: 0; background: transparent; color: var(--dim); font-size: 17px; line-height: 1; padding: 2px 7px; cursor: pointer }
 .ws-rm:hover { color: var(--danger) }
 .ws-layer { pointer-events: none }
-.ws-obj { position: absolute; pointer-events: auto; touch-action: none }
-.ws-redact { background: #000 }
+.ws-obj { position: absolute; pointer-events: auto; touch-action: none; z-index: 1 }
+.ws-redact { background: #000; z-index: 0 }   /* under everything else, like the export */
 .ws-image, .ws-sign { border: 1.5px dashed var(--accent); display: grid; place-items: center; background: rgba(120, 160, 210, .18); color: var(--dim) }
 .ws-image img, .ws-sign img { width: 100%; height: 100%; object-fit: fill; display: block; pointer-events: none }
 .ws-mark { background: rgba(255, 233, 77, .5); mix-blend-mode: multiply }

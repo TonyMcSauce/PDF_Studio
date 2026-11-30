@@ -1211,6 +1211,7 @@
 <div id="workspaceScreen" class="ws-screen hidden">
   <header class="ws-bar">
     <span id="wsFileName" class="ws-name">No PDF open</span>
+    <button id="wsChange" class="ws-btn" type="button">Change PDF</button>
     <button id="wsUndo" class="ws-btn" type="button" disabled>Undo</button>
     <button id="wsRedo" class="ws-btn" type="button" disabled>Redo</button>
     <button id="wsDownload" class="ws-btn ws-primary" type="button" disabled>Download PDF <span class="ws-count" id="wsCount">0</span></button>
@@ -1246,7 +1247,7 @@
   <div class="ws-modal">
     <h2 id="wsSignTitle">Draw your signature</h2>
     <p class="ws-hint">Use your mouse, finger or pen. It stays on this device.</p>
-    <canvas id="wsSignPad" width="960" height="360" aria-label="Signature pad"></canvas>
+    <canvas id="wsSignPad" width="960" height="360" tabindex="0" aria-label="Signature pad"></canvas>
     <div class="ws-modal-row">
       <button id="wsSignClear" class="ws-btn" type="button">Clear</button>
       <button id="wsSignCancel" class="ws-btn" type="button">Cancel</button>

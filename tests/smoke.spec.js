@@ -1593,3 +1593,126 @@ test('the workspace fits a phone', async ({ page }) => {
   const w = await page.locator('#wsPageCanvas').evaluate(c => c.getBoundingClientRect().width);
   expect(w).toBeLessThanOrEqual(390);
 });
+
+/* ── Workspace: review fixes ── */
+test('the Change button opens another PDF and cleans up the old one', async ({ page }) => {
+  await wsWith(page, await makePdf('first', 2));
+  await page.evaluate(() => { window.__old = WS.pages[0].pdfJsDoc; });
+  const choose = async () => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#wsChange')]); return fc; };
+  let fc = await choose();                                                       // no changes yet: opens at once
+  await fc.setFiles(await makePdf('second', 3));
+  await expect(page.locator('#wsFileName')).toContainText('second.pdf');
+  await expect(page.locator('#wsThumbs .ws-thumb')).toHaveCount(3);
+  expect(await page.evaluate(async () => { try { await window.__old.getPage(1); return 'still open'; } catch (e) { return 'closed'; } })).toBe('closed');
+});
+
+test('the Change button asks before throwing away changes', async ({ page }) => {
+  await wsWith(page, await makePdf('first', 1));
+  await wsAddRedact(page);
+  await page.click('#wsChange');                                                 // first click only arms it
+  await expect(page.locator('#wsChange')).toContainText('Discard');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#wsChange')]);
+  await fc.setFiles(await makePdf('second', 1));
+  await expect(page.locator('#wsFileName')).toContainText('second.pdf');
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});
+
+test('loading a PDF closes dialogs and resets the tool', async ({ page }) => {
+  await wsWith(page, await makePdf('first', 1));
+  await wsAddRedact(page);
+  await page.click('[data-ws-tool="redact"]');
+  await page.click('#wsDownload');
+  await page.setInputFiles('#wsFileInput', await makePdf('second', 1));
+  await expect(page.locator('#wsFileName')).toContainText('second.pdf');
+  await expect(page.locator('#wsDialog')).toBeHidden();
+  expect(await page.evaluate(() => WS.tool)).toBe('select');
+});
+
+test('a big photo is scaled down and the changes list uses a small thumbnail', async ({ page }) => {
+  await wsWith(page, await makePdf('big', 1));
+  const b64 = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 4200; c.height = 3000;
+    const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 4200, 3000); g.addColorStop(0, '#c03'); g.addColorStop(1, '#36c');
+    x.fillStyle = g; x.fillRect(0, 0, 4200, 3000);
+    return (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9)).then(b => b.arrayBuffer()).then(buf => btoa(String.fromCharCode(...new Uint8Array(buf).subarray(0, 0))))) || '';
+  });
+  void b64;
+  const jpg = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 4200; c.height = 3000;
+    const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 4200, 3000); g.addColorStop(0, '#c03'); g.addColorStop(1, '#36c');
+    x.fillStyle = g; x.fillRect(0, 0, 4200, 3000);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9)); const bytes = new Uint8Array(await blob.arrayBuffer());
+    let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return btoa(s);
+  });
+  await page.click('[data-ws-tool="image"]');
+  await page.setInputFiles('#wsImageInput', { name: 'big.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
+  await page.waitForFunction(() => WS.pendingImage);
+  await wsClickPage(page, 0.4, 0.5);
+  const dims = await page.evaluate(() => new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.src = WS.items[0].src; }));
+  expect(Math.max(...dims)).toBeLessThanOrEqual(2000);
+  expect(Math.abs(dims[0] / dims[1] - 4200 / 3000)).toBeLessThan(0.01);
+  const thumbLen = await page.evaluate(() => document.querySelector('#wsChanges .ws-th').src.length);
+  expect(thumbLen).toBeLessThan(30000);
+});
+
+test('Undo with an empty text box in focus removes only that box', async ({ page }) => {
+  await wsWith(page, await makePdf('undo', 1));
+  await wsAddRedact(page);
+  await wsPlaceText(page);
+  await page.click('#wsUndo');
+  expect(await page.evaluate(() => WS.items.map(i => i.kind))).toEqual(['redact']);
+  expect(await page.evaluate(() => WS.undo.length)).toBe(1);
+});
+
+test('Undo right after typing leaves no empty box behind', async ({ page }) => {
+  await wsWith(page, await makePdf('undo', 1));
+  await wsAddRedact(page);
+  await wsPlaceText(page);
+  await page.keyboard.type('typed');
+  await page.click('#wsUndo');
+  expect(await page.evaluate(() => WS.items.map(i => i.kind))).toEqual(['redact']);
+});
+
+test('dialogs take focus, keep it inside, and give it back', async ({ page }) => {
+  await wsWith(page, await makePdf('focus', 1));
+  await wsAddRedact(page);
+  await page.click('#wsDownload');
+  expect(await page.evaluate(() => !!document.activeElement.closest('#wsDialog'))).toBe(true);
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); expect(await page.evaluate(() => !!document.activeElement.closest('#wsDialog'))).toBe(true); }
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => document.activeElement.id)).toBe('wsDownload');
+  await page.click('[data-ws-tool="sign"]');
+  await wsClickPage(page, 0.3, 0.5);
+  expect(await page.evaluate(() => !!document.activeElement.closest('#wsSignDialog'))).toBe(true);
+  await page.keyboard.press('Escape');
+});
+
+test('a redaction is drawn under added items on screen, like the export', async ({ page }) => {
+  await wsWith(page, await makePdf('z', 1));
+  await wsTextItem(page, {});
+  await wsAddRedact(page);                                                       // added last, but must not hide the text on screen
+  const z = await page.evaluate(() => [...document.querySelectorAll('.ws-obj')].map(o => [o.classList.contains('ws-redact'), +getComputedStyle(o).zIndex]));
+  const redact = z.find(a => a[0])[1], text = z.find(a => !a[0])[1];
+  expect(redact).toBeLessThan(text);
+});
+
+test('an item lands on the page it was clicked on even if the page changes mid-click', async ({ page }) => {
+  await wsWith(page, await makePdf('late', 2));
+  const got = await page.evaluate(async () => {
+    const f = wsPageText; window.wsPageText = async i => { await new Promise(r => setTimeout(r, 200)); return f(i); };
+    const p = wsPlaceText(0.3, 0.3); WS.cur = 1; await p; window.wsPageText = f;
+    return WS.items[0].page;
+  });
+  expect(got).toBe(0);
+});
+
+test('separate style clicks are separate undo steps', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('steps', 'Helvetica', 11));
+  await wsPlaceText(page);
+  await page.keyboard.type('x');
+  await page.click('[data-ws-style="bold"]');
+  const before = await page.evaluate(() => WS.undo.length);
+  await page.click('[data-ws-style="italic"]'); await page.click('[data-ws-style="bold"]');
+  expect(await page.evaluate(() => WS.undo.length)).toBe(before + 2);
+});
