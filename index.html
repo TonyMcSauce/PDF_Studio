@@ -1266,12 +1266,36 @@
     </div>
   </div>
 </div>
+<div id="wsReport" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsReportTitle">
+  <div class="ws-modal">
+    <h2 id="wsReportTitle">What the server did</h2>
+    <p id="wsReportSub" class="ws-hint"></p>
+    <ol id="wsReportList" class="ws-steps"></ol>
+    <div class="ws-modal-row">
+      <button id="wsReportBack" class="ws-btn" type="button" data-ws-answer="back">Keep editing</button>
+      <button id="wsReportGo" class="ws-btn ws-primary" type="button" data-ws-answer="go">Download PDF</button>
+    </div>
+  </div>
+</div>
+<div id="wsFail" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsFailTitle">
+  <div class="ws-modal">
+    <h2 id="wsFailTitle">The server step did not finish</h2>
+    <p id="wsFailMsg" class="ws-hint"></p>
+    <p class="ws-hint">Your changes are all still here. You can try again, or download without the server steps:</p>
+    <ol id="wsFailList" class="ws-steps"></ol>
+    <div class="ws-modal-row">
+      <button id="wsFailKeep" class="ws-btn" type="button" data-ws-answer="cancel">Keep editing</button>
+      <button id="wsFailSkip" class="ws-btn" type="button" data-ws-answer="skip">Download without the server steps</button>
+      <button id="wsFailRetry" class="ws-btn ws-primary" type="button" data-ws-answer="retry">Retry</button>
+    </div>
+  </div>
+</div>
 <div id="wsDialog" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsDialogTitle">
   <div class="ws-modal">
     <h2 id="wsDialogTitle">Ready to download</h2>
     <p id="wsDialogSub" class="ws-hint"></p>
     <ol id="wsSteps" class="ws-steps"></ol>
-    <p class="ws-note">Everything happens on this device. Nothing is uploaded.</p>
+    <p id="wsDialogNote" class="ws-note">Everything happens on this device. Nothing is uploaded.</p>
     <div class="ws-modal-row">
       <button id="wsDialogCancel" class="ws-btn" type="button">Keep editing</button>
       <button id="wsDialogGo" class="ws-btn ws-primary" type="button">Download PDF</button>

@@ -788,7 +788,8 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!$('wsNotice').classList.contains('hidden')) { e.preventDefault(); wsCloseNotice(false); }
+  if (wsChoice) { e.preventDefault(); wsEndChoice('cancel'); }
+  else if (!$('wsNotice').classList.contains('hidden')) { e.preventDefault(); wsCloseNotice(false); }
   else if (!$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); }
   else if (!$('wsDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseDialog(); }
 });
@@ -880,9 +881,11 @@ function wsEndRedact() {
 }
 
 /* ── Export ──
-   Items become the overlays buildPdf already understands. With no redactions it is one buildPdf call.
-   With redactions it is two: the first flattens only the pages that have them, the second opens that result
-   and draws everything else on top, so text and pictures you added stay real instead of turning into pixels. */
+   Items become the overlays buildPdf already understands. Text edits and redactions go to the server in one
+   request (edits first, then redactions, as real removal, so no page is flattened); the server's file is then
+   opened again and everything else (added text, images, signatures, highlights) is drawn on top on this device.
+   Without server steps it is one buildPdf call. If the person chooses to skip the server steps, redactions fall back
+   to the old device method: the first pass flattens only the pages that have them, the second draws the rest on top. */
 function wsToOverlay(it, vp, imgEl) {
   const x = it.x * vp.width, y = it.y * vp.height, w = (it.w || 0) * vp.width, h = (it.h || 0) * vp.height;
   if (it.kind === 'text') {
@@ -894,7 +897,8 @@ function wsToOverlay(it, vp, imgEl) {
   if (it.kind === 'redact') return { type: 'redact', x, y, w, h, color: '#000000' };
   return { type: 'annotation', tool: 'highlight', color: '#ffe94d', size: 1, x, y, w, h };       // mark
 }
-async function wsExport() {
+// Resolves { bytes, report }. report is empty unless the server was used.
+async function wsExport({ skipServer = false } = {}) {
   const pics = new Map();
   const picture = src => {
     if (!pics.has(src)) pics.set(src, new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('A picture could not be read.')); im.src = src; }));
@@ -908,13 +912,22 @@ async function wsExport() {
     return out;
   };
   const withOverlays = (pages, pick) => Promise.all(pages.map(async (d, i) => ({ ...d, overlays: await overlaysFor(i, d, pick) })));
+  const drawOnTop = async (bytes, pick) => {                                         // opens a built file again and draws the picked items on it
+    const doc2 = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+    const pages2 = Array.from({ length: doc2.numPages }, (_, i) => ({ pdfJsDoc: doc2, pageNum: i + 1, rotation: 0, overlays: [] }));
+    return buildPdf(await withOverlays(pages2, pick));
+  };
 
-  if (!WS.items.some(isRedact)) return buildPdf(await withOverlays(WS.pages, () => true));
+  const jobs = wsEditJobs();
+  if (!skipServer && (jobs.edits.length || jobs.redactions.length)) {
+    const { bytes, report } = await wsServerApply(WS.bytes, WS.name, jobs.edits, jobs.redactions);
+    if (!WS.items.some(it => !isRedact(it) && usable(it))) return { bytes, report };
+    return { bytes: await drawOnTop(bytes, it => !isRedact(it)), report };
+  }
+  if (!WS.items.some(isRedact)) return { bytes: await buildPdf(await withOverlays(WS.pages, () => true)), report: [] };
   const first = await buildPdf(await withOverlays(WS.pages, isRedact));              // pass 1: redactions only
-  if (!WS.items.some(it => !isRedact(it) && usable(it))) return first;
-  const doc2 = await pdfjsLib.getDocument({ data: first.slice() }).promise;          // pass 2: everything else, on top
-  const pages2 = Array.from({ length: doc2.numPages }, (_, i) => ({ pdfJsDoc: doc2, pageNum: i + 1, rotation: 0, overlays: [] }));
-  return buildPdf(await withOverlays(pages2, it => !isRedact(it)));
+  if (!WS.items.some(it => !isRedact(it) && usable(it))) return { bytes: first, report: [] };
+  return { bytes: await drawOnTop(first, it => !isRedact(it)), report: [] };         // pass 2: everything else, on top
 }
 
 // What the server steps need: text edits and redactions, in the server's shape (positions in points)
@@ -930,24 +943,80 @@ function wsEditJobs() {
 function wsOpenDialog() {
   const count = st => WS.items.filter(i => wsStage(i.kind) === st).length;
   const steps = [
-    [2, 'Redactions', 'Content under each black box is removed. Pages with redactions become pictures.'],
-    [3, 'Added items', 'Text boxes, images, signatures and highlights go on top, as real text where possible.'],
+    [1, 'Text edits', 'Changed words are replaced on our server, and the old words are removed from the file.', true],
+    [2, 'Redactions', 'Content under each black box is removed for real on our server. Pages stay selectable.', true],
+    [3, 'Added items', 'Text boxes, images, signatures and highlights go on top, as real text where possible.', false],
   ];
-  const pages = new Set(WS.items.map(i => i.page)).size, n = WS.items.length;
+  const pages = new Set(WS.items.map(i => i.page)).size, n = WS.items.length, usesServer = count(1) + count(2) > 0;
   $('wsDialogSub').textContent = `${n} change${n === 1 ? '' : 's'} across ${pages} page${pages === 1 ? '' : 's'}, applied in this order:`;
-  $('wsSteps').innerHTML = steps.map(([st, name, desc], i) =>
-    `<li class="${count(st) ? '' : 'off'}"><span class="ws-num">${i + 1}</span><span><strong>${name} (${count(st)})</strong><br><span class="ws-hint">${desc}</span></span></li>`).join('');
+  $('wsSteps').innerHTML = steps.map(([st, name, desc, server]) =>
+    `<li class="${count(st) ? '' : 'off'}"><span class="ws-num">${st}</span><span><strong>${name} (${count(st)})</strong> ${server ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>'}<br><span class="ws-hint">${desc}</span></span></li>`).join('');
+  $('wsDialogNote').textContent = usesServer
+    ? 'Steps 1 and 2 send your PDF to our server over HTTPS. It is deleted as soon as the answer is back. Step 3 happens on this device.'
+    : 'Everything happens on this device. Nothing is uploaded.';
   WS.opener = document.activeElement; show($('wsDialog')); $('wsDialogGo').focus();
 }
 function wsCloseDialog(giveBack = true) { const was = !$('wsDialog').classList.contains('hidden'); hide($('wsDialog')); if (was && giveBack) wsFocusBack(); }
+
+/* Report and failure panels: a question with a few answers. Escape or a click outside answers "cancel". */
+let wsChoice = null;
+function wsChoose(id, focusId) {
+  return new Promise(resolve => { wsChoice = { id, resolve }; WS.opener = document.activeElement; show($(id)); $(focusId).focus(); });
+}
+function wsEndChoice(answer) {
+  if (!wsChoice) return;
+  const { id, resolve } = wsChoice; wsChoice = null; hide($(id)); resolve(answer); wsFocusBack();
+}
+document.addEventListener('click', e => {
+  if (!wsChoice) return;
+  const b = e.target.closest(`#${wsChoice.id} [data-ws-answer]`);
+  if (b) wsEndChoice(b.dataset.wsAnswer); else if (e.target.id === wsChoice.id) wsEndChoice('cancel');
+});
+
+const wsItemOfLine = id => WS.items.find(i => i.kind === 'textedit' && i.lineId === id);
+async function wsShowReport(report) {
+  const skipped = report.filter(r => r.status === 'skipped');
+  $('wsReportTitle').textContent = skipped.length ? `${skipped.length} edit${skipped.length === 1 ? '' : 's'} could not be applied` : 'What the server did';
+  $('wsReportSub').textContent = skipped.length ? 'Those lines stay as they were. You can go back and shorten the new text, or download without them.' : 'Check this before you save.';
+  $('wsReportList').innerHTML = report.map(r => {
+    const it = wsItemOfLine(r.id), name = it ? wsClip(wsPlain(it.orig), 40) : r.id;
+    return `<li class="${r.status === 'skipped' ? 'off' : ''}"><span class="ws-num">${r.status === 'skipped' ? '!' : '✓'}</span><span><strong>${it ? 'Page ' + (it.page + 1) + ': ' : ''}“${escHtml(name)}”</strong><br><span class="ws-hint">${escHtml(r.note || '')}</span></span></li>`;
+  }).join('');
+  $('wsReportBack').textContent = skipped.length ? 'Go back and shorten' : 'Keep editing';
+  $('wsReportGo').textContent = skipped.length ? 'Download without them' : 'Download PDF';
+  return wsChoose('wsReport', 'wsReportGo');
+}
+async function wsShowFailure(message) {
+  const { edits, redactions } = wsEditJobs();
+  $('wsFailMsg').textContent = message;
+  $('wsFailList').innerHTML =
+    `<li class="${edits.length ? '' : 'off'}"><span class="ws-num">1</span><span><strong>Text edits (${edits.length})</strong><br><span class="ws-hint">Would be left out. The old words stay in the file.</span></span></li>` +
+    `<li class="${redactions.length ? '' : 'off'}"><span class="ws-num">2</span><span><strong>Redactions (${redactions.length})</strong><br><span class="ws-hint">Would be done on this device instead: pages with redactions become pictures.</span></span></li>`;
+  return wsChoose('wsFail', 'wsFailRetry');
+}
 async function wsRunDownload() {
   wsCloseDialog();
-  loading(true, 'Building PDF…');
-  try {
-    dlBytes(await wsExport(), WS.name.replace(/\.pdf$/i, '') + '-edited.pdf');
+  let skipServer = false;
+  for (;;) {
+    loading(true, 'Building PDF…');
+    let out;
+    try { out = await wsExport({ skipServer }); }
+    catch (e) {
+      loading(false);
+      if (e instanceof WsServerError) {
+        const answer = await wsShowFailure(e.message);
+        if (answer === 'retry') continue;
+        if (answer === 'skip') { skipServer = true; continue; }
+        return;                                                   // keep editing: every change is still here
+      }
+      console.warn(e); toast(`Could not build the PDF: ${e.message || e}`, 'error', 7000); return;
+    }
+    loading(false);
+    if (out.report.length && (await wsShowReport(out.report)) !== 'go') return;
+    dlBytes(out.bytes, WS.name.replace(/\.pdf$/i, '') + '-edited.pdf');
     toast('Downloaded. Your changes are still here if you want to keep editing.', 'success');
-  } catch (e) { console.warn(e); toast(`Could not build the PDF: ${e.message || e}`, 'error', 7000); }
-  finally { loading(false); }
+    return;
+  }
 }
 $('wsDownload').addEventListener('click', wsOpenDialog);
 $('wsDialogCancel').addEventListener('click', () => wsCloseDialog());
@@ -994,7 +1063,7 @@ $('wsChanges').addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if ($('workspaceScreen').classList.contains('hidden')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-  const dialogOpen = !$('wsSignDialog').classList.contains('hidden') || !$('wsDialog').classList.contains('hidden') || !$('wsNotice').classList.contains('hidden');
+  const dialogOpen = !!document.querySelector('.ws-scrim:not(.hidden)');
   const typing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
   if (mod && key === 's') {
     e.preventDefault();

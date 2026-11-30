@@ -1486,14 +1486,18 @@ test('export keeps non-Latin text visible', async ({ page }) => {
   expect(stats.dark).toBeGreaterThan(80);
 });
 
-test('redaction removes the text under it and added text stays real', async ({ page }) => {
+test('redaction removes the text under it and added text stays real (device fallback)', async ({ page }) => {
+  await page.route(`${SERVER}/**`, route => route.request().url().endsWith('/ping')
+    ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: 'ok' }) : route.abort());
   await wsWith(page, await makePdf('secret', 1));                                    // "secret page 1 selectable" at 50, 780
   await page.evaluate(() => wsAdd({ kind: 'redact', page: 0, x: 0.05, y: 0.04, w: 0.7, h: 0.05, label: 'Redaction' }));
   await wsTextItem(page, { text: 'Visible note', y: 0.5 });
-  const out = await wsExportFile(page);
+  await page.click('#wsDownload'); await page.click('#wsDialogGo');
+  const out = await download(page, '#wsFailSkip');
   const text = (await pageTexts(out))[0];
   expect(text).toContain('Visible note');
   expect(text).not.toContain('selectable'); expect(text).not.toContain('secret');
+  errors.length = 0; allowServerOnly();
 });
 
 test('images, signatures and highlights appear in the export', async ({ page }) => {
@@ -1518,7 +1522,7 @@ test('the download dialog lists the counts and closes with Escape', async ({ pag
   await expect(page.locator('#wsDialog')).toBeVisible();
   await expect(page.locator('#wsSteps')).toContainText('Redactions (2)');
   await expect(page.locator('#wsSteps')).toContainText('Added items (1)');
-  await expect(page.locator('#wsDialog')).toContainText('on this device');
+  await expect(page.locator('#wsDialog')).toContainText(/on this device/i);
   await page.keyboard.press('Escape');
   await expect(page.locator('#wsDialog')).toBeHidden();
 });
@@ -1827,10 +1831,10 @@ test('wsEditJobs builds edits and redactions in the server shape', async ({ page
   expect(r.jobs.redactions[0]).toMatchObject({ id: 'r' + r.red.id, page: 0, color: '#000000' });
 });
 
-test('an exported file ignores text edits until they are sent to the server', async ({ page }) => {
+test('an exported file leaves text edits out when the server steps are skipped', async ({ page }) => {
   await wsWith(page, await makePdf('te', 1));
   await wsAddTextEdit(page);
-  expect(await page.evaluate(async () => { const b = await wsExport(); return b.length > 100; })).toBe(true);
+  expect(await page.evaluate(async () => { const r = await wsExport({ skipServer: true }); return r.bytes.length > 100 && r.report.length === 0; })).toBe(true);
 });
 
 test('loading another PDF forgets text edits and line detection', async ({ page }) => {
@@ -2040,4 +2044,130 @@ test('bold and italic can be switched on an edited line', async ({ page }) => {
   await page.click('[data-ws-edit-style="bold"]');
   expect((await page.evaluate(() => wsEditJobs().edits))[0]).toMatchObject({ newText: 'Styled', bold: true, italic: false });
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('#wsLayer .ws-textedit .ws-txt')).fontWeight)).toBe('700');
+});
+
+
+/* ── Workspace: Download with server steps and the report (server is mocked) ── */
+async function wsMockApply(page, { report = [], failApply = 0 } = {}) {
+  const served = fs.readFileSync(await makePdf('served', 1));
+  const calls = { apply: 0, body: '' };
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' }, url = route.request().url();
+    if (url.endsWith('/ping')) return route.fulfill({ status: 200, headers, body: 'ok' });
+    if (url.endsWith('/edit-pdf/apply')) {
+      calls.apply++;
+      if (calls.apply <= failApply) return route.abort();
+      calls.body = route.request().postDataBuffer().toString('latin1');
+      return wsJson(route, headers, { ok: true, data: served.toString('base64'), report });
+    }
+    return route.fulfill({ status: 404, headers, body: '' });
+  });
+  return calls;
+}
+const wsApplied = (over = {}) => ({ id: 'p0l0', status: 'applied', removed: false, fontSource: 'substitute', fontName: 'Carlito', missing: [], scale: 1, reason: null, note: 'Used Carlito, a close match for Calibri', ...over });
+const wsGoDownload = async page => { await page.click('#wsDownload'); await page.click('#wsDialogGo'); };
+
+test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
+  const calls = await wsMockApply(page);
+  await wsWith(page, await makePdf('one', 1));
+  await wsAddTextEdit(page); await wsAddRedact(page);
+  await page.click('#wsDownload');
+  await expect(page.locator('#wsSteps')).toContainText('Text edits (1)');
+  await expect(page.locator('#wsSteps')).toContainText('Redactions (1)');
+  const out = await download(page, '#wsDialogGo');
+  expect(out).toContain('-edited.pdf');
+  expect(calls.apply).toBe(1);
+  expect(calls.body).toContain('name="file"');
+  expect(calls.body).toContain('"newText":"New words"');
+  expect(calls.body).toMatch(/name="redactions"[\s\S]*"bbox":\[/);
+  allowServerOnly();
+});
+
+test('added text and images are drawn on the returned PDF as real items', async ({ page }) => {
+  await wsMockApply(page);
+  await wsWith(page, await makePdf('layers', 1));
+  await wsAddTextEdit(page);
+  await wsTextItem(page, { text: 'Added on device', y: 0.6 });
+  const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 20; const x = c.getContext('2d'); x.fillStyle = '#c81e1e'; x.fillRect(0, 0, 20, 20); return c.toDataURL('image/png'); });
+  await page.evaluate(src => wsAdd({ kind: 'image', page: 0, x: 0.5, y: 0.5, w: 0.2, h: 0.14, src, label: 'Image' }), png);
+  await page.click('#wsDownload');
+  const out = await download(page, '#wsDialogGo');
+  const text = (await pageTexts(out))[0];
+  expect(text).toContain('served page 1 selectable');                                // what the server returned
+  expect(text).toContain('Added on device');                                         // drawn on top, still real text
+  const img = await renderStats(page, out, [300, 430, 80, 80]);
+  expect(img.mid[0]).toBeGreaterThan(150);
+  allowServerOnly();
+});
+
+test('the report lists the font used and shrunk edits before anything is saved', async ({ page }) => {
+  await wsMockApply(page, { report: [wsApplied(), wsApplied({ id: 'p0l1', fontSource: 'page', fontName: 'Helvetica', scale: 0.9, note: 'Used the font from this page. Shrunk to 90% to fit' })] });
+  await wsWith(page, await makePdf('report', 1));
+  await wsAddTextEdit(page); await wsAddTextEdit(page, { lineId: 'p0l1', text: 'Second', label: 'Text edit: “Second”' });
+  await wsGoDownload(page);
+  await expect(page.locator('#wsReport')).toBeVisible();
+  await expect(page.locator('#wsReport')).toContainText('Carlito');
+  await expect(page.locator('#wsReport')).toContainText('close match for Calibri');
+  await expect(page.locator('#wsReport')).toContainText('90%');
+  await expect(page.locator('#wsReportBack')).toContainText('Keep editing');
+  const out = await download(page, '#wsReportGo');
+  expect(out).toContain('-edited.pdf');
+  allowServerOnly();
+});
+
+test('a skipped edit offers Go back and Download without them, and going back keeps every change', async ({ page }) => {
+  await wsMockApply(page, { report: [wsApplied({ status: 'skipped', reason: 'too-wide', fontSource: null, fontName: null, note: 'The new text is too wide to fit; the line was left unchanged' })] });
+  await wsWith(page, await makePdf('skip', 1));
+  await wsAddTextEdit(page);
+  await wsGoDownload(page);
+  await expect(page.locator('#wsReport')).toContainText('could not be applied');
+  await expect(page.locator('#wsReport')).toContainText('too wide');
+  await expect(page.locator('#wsReportBack')).toContainText('Go back and shorten');
+  await expect(page.locator('#wsReportGo')).toContainText('Download without them');
+  await page.click('#wsReportBack');
+  await expect(page.locator('#wsReport')).toBeHidden();
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);
+  allowServerOnly();
+});
+
+test('server unreachable offers Retry and Download without the server steps, listing what is left out', async ({ page }) => {
+  const calls = await wsMockApply(page, { failApply: 2 });                             // both attempts of the first try fail
+  await wsWith(page, await makePdf('down', 1));
+  await wsAddTextEdit(page); await wsAddRedact(page);
+  await wsGoDownload(page);
+  await expect(page.locator('#wsFail')).toBeVisible();
+  await expect(page.locator('#wsFail')).toContainText('Could not reach the conversion server');
+  await expect(page.locator('#wsFail')).toContainText('Text edits (1)');
+  await expect(page.locator('#wsFail')).toContainText('left out');
+  await expect(page.locator('#wsFail')).toContainText('Redactions (1)');
+  await expect(page.locator('#wsFail')).toContainText('pictures');
+  expect(await page.evaluate(() => WS.items.length)).toBe(2);
+  const out = await download(page, '#wsFailRetry');                                    // the server is back
+  expect(out).toContain('-edited.pdf');
+  expect(calls.apply).toBe(3);
+  expect(errors.every(e => /Failed to load resource/.test(e))).toBe(true); errors.length = 0;
+  allowServerOnly();
+});
+
+test('Keep editing closes the failure panel and keeps every change', async ({ page }) => {
+  await wsMockApply(page, { failApply: 99 });
+  await wsWith(page, await makePdf('keep', 1));
+  await wsAddTextEdit(page);
+  await wsGoDownload(page);
+  await page.click('#wsFailKeep');
+  await expect(page.locator('#wsFail')).toBeHidden();
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);
+  errors.length = 0; allowServerOnly();
+});
+
+test('nothing is uploaded when there are no text edits or redactions', async ({ page }) => {
+  const calls = await wsMockApply(page);
+  await wsWith(page, await makePdf('local', 1));
+  await wsTextItem(page, { text: 'Local only' });
+  await page.click('#wsDownload');
+  await expect(page.locator('#wsDialog')).toContainText('Nothing is uploaded');
+  const out = await download(page, '#wsDialogGo');
+  expect((await pageTexts(out))[0]).toContain('Local only');
+  expect(calls.apply).toBe(0);
+  expect(out).toContain('-edited.pdf');
 });
