@@ -1,0 +1,509 @@
+<title>Edit PDF Workspace</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap">
+<style>
+/* Layout: one document in the middle, a tool strip on the left, a context panel and a changes tray on the right.
+   Palette: PDF Studio's existing paper, ink and vermilion, plus teal for anything that uses the server.
+   Type: Instrument Serif for the wordmark and signature only, Bricolage Grotesque for the interface, IBM Plex Mono for small labels. */
+:root {
+  --paper: #efe8db; --surface: #f8f3e9; --ink: #1c1915; --dim: #6d6558; --line: #d8ceba;
+  --accent: #d9421f; --accent-soft: #f4d8cf; --server: #0e6b73; --server-soft: #d3e5e3;
+  --good: #1e6a47; --sheet: #ffffff; --sheet-ink: #1b1b1b; --band: #1763b8; --shadow: 0 1px 0 rgba(0,0,0,.04), 0 12px 30px -14px rgba(40,30,10,.35);
+  --display: "Instrument Serif", Georgia, serif; --ui: "Bricolage Grotesque", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --paper: #141210; --surface: #1d1a16; --ink: #eee7d9; --dim: #a39a8a; --line: #36312a;
+  --accent: #f06a4d; --accent-soft: #3b2119; --server: #62c4cb; --server-soft: #123238; --good: #62c28f; --shadow: 0 12px 30px -14px rgba(0,0,0,.7); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --paper: #141210; --surface: #1d1a16; --ink: #eee7d9; --dim: #a39a8a; --line: #36312a;
+  --accent: #f06a4d; --accent-soft: #3b2119; --server: #62c4cb; --server-soft: #123238; --good: #62c28f; --shadow: 0 12px 30px -14px rgba(0,0,0,.7); color-scheme: dark; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--paper); color: var(--ink); font: 14px/1.45 var(--ui); padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); padding-block: 14px 28px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, [contenteditable]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+
+.banner { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; background: var(--accent-soft); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; }
+.banner b { font-weight: 700; }
+.banner span { min-width: 0; }
+
+.app { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); overflow: hidden; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.brand { font-family: var(--display); font-size: 22px; line-height: 1; }
+.brand i { color: var(--accent); }
+.file { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 200px; }
+.file strong { font-weight: 500; overflow-wrap: anywhere; }
+.top .btn { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 7px 12px; }
+.top .btn:disabled { opacity: .4; cursor: default; }
+.primary { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; font-weight: 700; display: inline-flex; gap: 8px; align-items: center; }
+.primary .count { background: rgba(255,255,255,.25); border-radius: 99px; padding: 0 8px; font-size: 12px; }
+
+.work { display: grid; grid-template-columns: 64px 104px minmax(0, 1fr) 300px; min-height: 620px; }
+.tools { border-right: 1px solid var(--line); padding: 10px 6px; display: flex; flex-direction: column; gap: 4px; }
+.tool { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 8px 2px 6px; display: grid; justify-items: center; gap: 3px; position: relative; }
+.tool svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tool span { font: 500 10px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+.tool:hover { background: var(--paper); }
+.tool[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.tool[aria-pressed="true"] span { color: var(--accent); }
+.tool .dot { position: absolute; top: 5px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--server); }
+
+.thumbs { border-right: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.thumb { background: transparent; border: 0; padding: 0; text-align: center; position: relative; }
+.thumb .mini { display: block; aspect-ratio: 8.5 / 11; background: var(--sheet); border: 2px solid var(--line); border-radius: 3px; position: relative; overflow: hidden; }
+.thumb .mini::before { content: ""; position: absolute; inset: 14% 12% auto; height: 6px; background: var(--band); opacity: .85; box-shadow: 0 12px 0 -2px #bbb, 0 22px 0 -2px #ccc, 0 32px 0 -2px #ccc, 0 42px 0 -2px #ccc; }
+.thumb[aria-current="true"] .mini { border-color: var(--accent); }
+.thumb .n { font: 500 11px var(--mono); color: var(--dim); display: block; margin-top: 4px; }
+.thumb .flag { position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: #fff; font: 500 10px/18px var(--mono); display: none; }
+.thumb .flag.on { display: block; }
+
+.canvas { background: color-mix(in srgb, var(--paper) 70%, var(--line)); padding: 18px; overflow: auto; display: flex; justify-content: center; align-items: flex-start; max-height: 640px; }
+.sheet { background: var(--sheet); color: var(--sheet-ink); width: 100%; max-width: 560px; aspect-ratio: 8.5 / 11; position: relative; box-shadow: var(--shadow); padding: 34px 30px; --pt: 1.136px; font: 400 calc(11 * var(--pt))/1.2 Arial, "Liberation Sans", Helvetica, sans-serif; user-select: none; touch-action: none; flex: none; }
+.sheet h4 { margin: 0 0 14px; font: 700 15px Arial, "Liberation Sans", sans-serif; }
+.band { background: var(--band); color: #fff; font-weight: 700; padding: 5px 8px; margin: 0 -8px 8px; }
+.line { padding: 5px 8px; margin: 0 -8px; border-bottom: 1px solid #ececec; border-radius: 2px; position: relative; }
+.line.i1 { padding-left: 24px; } .line.i2 { padding-left: 44px; }
+.line.hl { background: #fff3a8; }
+.sheet.m-edit .line:hover, .sheet.m-annotate .line:hover { outline: 1.5px dashed var(--accent); cursor: text; }
+.sheet.m-annotate .line:hover { cursor: pointer; }
+.sheet.m-edit .line:hover::before { content: attr(data-font); position: absolute; right: 4px; top: -17px; background: var(--ink); color: var(--paper); font: 500 10px/1 var(--mono); padding: 3px 6px; border-radius: 3px; white-space: nowrap; z-index: 3; }
+.line.editing { outline: 2px solid var(--accent); background: #fff8f5; user-select: text; cursor: text; }
+.line.edited { box-shadow: inset 3px 0 0 var(--server); }
+.sheet.m-redact, .sheet.m-text, .sheet.m-image, .sheet.m-sign { cursor: crosshair; }
+.obj { touch-action: none; }
+.redact { position: absolute; background: #000; border-radius: 1px; }
+.redact::after { content: "Removed on export"; position: absolute; left: 0; top: 100%; margin-top: 3px; font: 500 9px/1 var(--mono); color: #fff; background: #000; padding: 2px 4px; white-space: nowrap; opacity: .0; }
+.redact:hover::after { opacity: 1; }
+.added { position: absolute; padding: 2px 4px; outline: 1.5px dashed var(--accent); font: 400 12px Arial, "Liberation Sans", sans-serif; }
+.added .txt { display: block; min-width: 56px; outline: none; user-select: text; cursor: text; white-space: pre-wrap; }
+.imgbox { position: absolute; width: 96px; height: 64px; border: 1.5px dashed var(--accent); background: linear-gradient(135deg, #cfe3f7, #a9c9ea); display: grid; place-items: center; }
+.imgbox svg { width: 30px; height: 30px; stroke: #2d5f99; fill: none; stroke-width: 1.6; }
+.sig { position: absolute; font: italic 26px var(--display); color: #1d3d8f; outline: 1.5px dashed var(--accent); padding: 0 6px; }
+.grip { position: absolute; left: -9px; top: -23px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--surface); color: var(--accent); display: grid; place-items: center; cursor: grab; padding: 0; opacity: 0; transition: opacity .12s; z-index: 4; touch-action: none; }
+.grip::before { content: ""; width: 10px; height: 10px; background: radial-gradient(circle, currentColor 1.1px, transparent 1.5px) 0 0 / 5px 5px; }
+.rz { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: var(--accent); border: 2px solid #fff; border-radius: 3px; cursor: nwse-resize; opacity: 0; transition: opacity .12s; z-index: 4; touch-action: none; }
+.obj:hover > .grip, .obj:focus-within > .grip, .grip:focus-visible, .obj.moving > .grip,
+.obj:hover > .rz, .obj:focus-within > .rz, .obj.moving > .rz { opacity: 1; }
+@media (hover: none) { .grip, .rz { opacity: 1; } }
+.obj.moving { box-shadow: 0 8px 20px -8px rgba(0,0,0,.45); }
+.obj.moving > .grip { cursor: grabbing; }
+.field { display: grid; grid-template-columns: 120px 1fr; gap: 8px; margin: 0 -8px; padding: 6px 8px; border-bottom: 1px solid #ececec; }
+.field .k { color: #666; }
+
+.side { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
+.panel { padding: 14px; border-bottom: 1px solid var(--line); min-width: 0; }
+.panel h3 { margin: 0 0 8px; font: 700 15px var(--ui); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.badge { font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 3px 6px; border-radius: 3px; background: var(--server-soft); color: var(--server); }
+.badge.dev { background: var(--paper); color: var(--dim); border: 1px solid var(--line); }
+.panel p { margin: 6px 0; color: var(--dim); }
+.kv { display: grid; grid-template-columns: 76px 1fr; gap: 6px 10px; margin: 10px 0; align-items: center; }
+.kv .v { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sw { width: 14px; height: 14px; border-radius: 3px; background: #1a1a1a; border: 1px solid var(--line); display: inline-block; }
+.chip { border: 1px solid var(--line); background: transparent; border-radius: 5px; padding: 3px 9px; font: 500 12px var(--ui); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.note { background: var(--paper); border-left: 3px solid var(--server); padding: 8px 10px; border-radius: 3px; color: var(--ink) !important; }
+.ctl { display: grid; gap: 12px; margin: 12px 0; }
+.ctl .row { display: grid; grid-template-columns: 54px 1fr; gap: 10px; align-items: center; }
+.ctl select, .step { border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 6px; font: inherit; padding: 6px 8px; width: 100%; min-width: 0; }
+.step { display: inline-flex; width: auto; padding: 0; overflow: hidden; align-items: stretch; }
+.step button { border: 0; background: transparent; width: 32px; font-size: 16px; }
+.step button:hover { background: var(--line); }
+.step input { width: 52px; text-align: center; border: 0; border-inline: 1px solid var(--line); background: transparent; color: inherit; font: inherit; }
+.step input.auto { color: var(--dim); }
+.swatches { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); padding: 0; }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.linkbtn { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0; font-size: 12px; }
+.hint { font-size: 12px; color: var(--dim); }
+.tray { flex: 1; overflow: auto; max-height: 300px; }
+.tray ol { list-style: none; margin: 0; padding: 0; }
+.grp { margin-top: 10px; }
+.grp > .mono { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.item { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; padding: 6px 0; border-top: 1px solid var(--line); }
+.item .t { overflow-wrap: anywhere; }
+.item small { display: block; color: var(--dim); }
+.item button { border: 0; background: transparent; color: var(--dim); font-size: 16px; line-height: 1; padding: 2px 6px; }
+.empty { color: var(--dim); margin: 6px 0 0; }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(18px, env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--paper); padding: 9px 14px; border-radius: 6px; z-index: 30; max-width: calc(100vw - 32px); }
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 16px; z-index: 20; }
+.modal { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; max-width: 460px; width: 100%; box-shadow: var(--shadow); }
+.modal h2 { margin: 0 0 4px; font: 400 26px var(--display); }
+.steps { margin: 12px 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.steps li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: start; }
+.steps .num { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; font: 500 11px var(--mono); }
+.modal .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px; }
+.modal .row button { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 8px 14px; }
+
+@media (max-width: 980px) {
+  .work { grid-template-columns: 64px minmax(0, 1fr); }
+  .thumbs { display: none; }
+  .side { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+  .tray { max-height: none; }
+}
+@media (max-width: 560px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .tools { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .tool { flex: 0 0 62px; }
+  .canvas { padding: 10px; }
+  .sheet { padding: 22px 18px; --pt: 1px; }
+}
+@media (prefers-reduced-motion: no-preference) { .toast { animation: rise .2s ease-out; } @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } } }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 7V4h12v3M10 4v12M7 16h6"/><path d="M15 20l1-3 5-5 2 2-5 5z"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></symbol>
+  <symbol id="i-redact" viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="6" rx="1" fill="currentColor"/><path d="M3 5h8M3 19h12"/></symbol>
+  <symbol id="i-sign" viewBox="0 0 24 24"><path d="M3 17c3-8 5-9 5-5s2 4 4-2 3 3 5 1 2 0 4-1M3 21h18"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M4 16l9-9 4 4-9 9H4z"/><path d="M13 7l2-2 4 4-2 2"/></symbol>
+</svg>
+
+<div class="banner"><b>Mockup</b><span>A clickable idea of the Edit PDF workspace. Nothing is saved or sent. Try the tools on the left. Drag the round handle on anything you place to move it. Added text copies the font and size of the page. Then press Download.</span></div>
+
+<main class="app" id="app">
+  <header class="top">
+    <span class="brand">PDF <i>Studio</i></span>
+    <div class="file"><strong>Plant_shutdown_schedule.pdf</strong><span class="mono">3 of 32 pages shown</span></div>
+    <button class="btn" id="undo" disabled>Undo</button>
+    <button class="btn primary" id="download">Download PDF <span class="count" id="count">0</span></button>
+  </header>
+  <div class="work">
+    <nav class="tools" aria-label="Tools" id="tools"></nav>
+    <div class="thumbs" id="thumbs" aria-label="Pages"></div>
+    <section class="canvas" id="canvas" aria-label="Document"></section>
+    <aside class="side">
+      <div class="panel" id="inspector" aria-live="polite"></div>
+      <div class="panel tray"><h3>Changes <span class="mono" id="trayCount"></span></h3><div id="tray"></div></div>
+    </aside>
+  </div>
+</main>
+<div id="toast" class="toast" role="status" hidden></div>
+<div class="scrim" id="scrim" hidden>
+  <div class="modal" role="dialog" aria-labelledby="mt">
+    <h2 id="mt">Ready to download</h2>
+    <p id="mtSub" style="margin:0;color:var(--dim)"></p>
+    <ol class="steps" id="steps"></ol>
+    <p class="note" style="margin:0;padding:8px 10px;border-left:3px solid var(--server);background:var(--paper);border-radius:3px">Text edits are made on our server, so the file is sent over HTTPS and deleted as soon as it comes back. Everything else happens on this device.</p>
+    <div class="row"><button id="cancel">Keep editing</button><button class="primary" id="go" style="background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700">Download PDF</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var tools = [
+    { id: 'select',   label: 'Select',   icon: 'select' },
+    { id: 'edit',     label: 'Edit text', icon: 'edit', server: true },
+    { id: 'text',     label: 'Add text', icon: 'text' },
+    { id: 'image',    label: 'Image',    icon: 'image' },
+    { id: 'redact',   label: 'Redact',   icon: 'redact' },
+    { id: 'sign',     label: 'Sign',     icon: 'sign' },
+    { id: 'annotate', label: 'Mark up',  icon: 'mark' }
+  ];
+  var FONTS = { 'Arial': "'Arial','Liberation Sans',Helvetica,sans-serif", 'Times New Roman': "'Times New Roman','Liberation Serif',Times,serif", 'Courier New': "'Courier New','Liberation Mono',monospace" };
+  var pages = [
+    { title: 'Main treatment plant', html:
+      '<h4>Plant shutdown schedule</h4><div class="band">MAIN TREATMENT PLANT</div>' +
+      L('Pre-shut activities','i1') + L('Empty and clean bin, clean structure','i2') + L('Lower bins to 90%, clean structure and rail','i2') +
+      L('Process west','i1') + L('Scrubbing and crushing','i1') + L('Remove spillages under and along conveyor CX0218','i2') +
+      L('Remove spillages under and along conveyor CX0518','i2') + L('Clean CX218 floor','i2') + L('Clean spillage from DX218 tower floors','i2') +
+      L('Clean primary stockpile dust scrubber ducting','i2') },
+    { title: 'Contractor sign-off', html:
+      '<h4>Contractor sign-off</h4>' +
+      F('Contractor','Northgate Maintenance Pty Ltd') + F('Supervisor','Dana Whitfield') + F('Phone','0412 555 019') +
+      F('Account','4821 9930 1127') + F('Permit','HW-2291, valid to 14 Dec') + F('Declaration','All work completed to the agreed scope.') },
+    { title: 'Site map', html:
+      '<h4>Site map and access</h4>' + L('Gate 2 is the only entry during the shutdown','i0','Times New Roman',12) + L('Muster point is behind the workshop','i0','Times New Roman',12) + L('Visitors must be escorted at all times','i0','Times New Roman',12) }
+  ];
+  function L(t, c, f, pt) {
+    f = f || 'Arial'; pt = pt || 11;
+    return '<div class="line ' + c + '" data-font="' + f + ' · ' + pt + ' pt" data-size="' + pt + ' pt" data-pt="' + pt + '" data-color="#1b1b1b" data-font-name="' + f + '" data-orig="' + t + '"' +
+      (f === 'Arial' ? '' : ' style="font-family:' + FONTS[f] + ';font-size:calc(' + pt + ' * var(--pt))"') + '>' + t + '</div>';
+  }
+  function F(k, v) { return '<div class="field"><span class="k">' + k + '</span><span class="line" style="margin:0;padding:0;border:0" data-font="Arial · 11 pt" data-size="11 pt" data-pt="11" data-color="#1b1b1b" data-font-name="Arial" data-orig="' + v + '">' + v + '</span></div>'; }
+
+  var state = { tool: 'select', page: 0, changes: [], seq: 0, selected: null, selText: null, lastRef: { font: 'Arial', size: 11, color: '#1b1b1b' }, defaults: { font: 'match', size: 'match', color: 'match', bold: false, italic: false } };
+  var sheets = [];
+
+  /* ---------- build ---------- */
+  var toolsEl = $('#tools');
+  tools.forEach(function (t) {
+    var b = document.createElement('button');
+    b.className = 'tool'; b.dataset.tool = t.id; b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = '<svg><use href="#i-' + t.icon + '"/></svg><span>' + t.label + '</span>' + (t.server ? '<i class="dot" title="Uses our server"></i>' : '');
+    toolsEl.appendChild(b);
+  });
+  var canvas = $('#canvas');
+  pages.forEach(function (p, i) {
+    var s = document.createElement('div'); s.className = 'sheet'; s.innerHTML = p.html; s.hidden = i !== 0; s.dataset.page = i; canvas.appendChild(s); sheets.push(s);
+  });
+  var thumbs = $('#thumbs');
+  pages.forEach(function (p, i) {
+    var t = document.createElement('button'); t.className = 'thumb'; t.dataset.page = i;
+    t.innerHTML = '<span class="mini"></span><span class="n">' + (i + 1) + '</span><span class="flag"></span>'; thumbs.appendChild(t);
+  });
+
+  /* ---------- helpers ---------- */
+  function toast(msg) { var t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(function () { t.hidden = true; }, 2600); }
+  function stage(kind) { return kind === 'edit' ? 1 : kind === 'redact' ? 2 : 3; }
+  function addChange(c) { c.id = ++state.seq; state.changes.push(c); render(); return c; }
+  function removeChange(id) {
+    var i = state.changes.findIndex(function (c) { return c.id === id; }); if (i < 0) return;
+    var c = state.changes.splice(i, 1)[0]; if (c.undo) c.undo(); render();
+  }
+
+  /* ---------- rendering ---------- */
+  function render() {
+    document.querySelectorAll('.tool').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.tool === state.tool)); });
+    document.querySelectorAll('.thumb').forEach(function (b) {
+      var i = +b.dataset.page; b.setAttribute('aria-current', String(i === state.page));
+      var n = state.changes.filter(function (c) { return c.page === i; }).length; var f = $('.flag', b); f.textContent = n; f.className = 'flag' + (n ? ' on' : '');
+    });
+    sheets.forEach(function (s, i) { s.hidden = i !== state.page; s.className = 'sheet m-' + state.tool; });
+    $('#count').textContent = state.changes.length; $('#trayCount').textContent = state.changes.length ? state.changes.length + ' pending' : '';
+    $('#undo').disabled = !state.changes.length;
+    renderTray(); renderInspector();
+  }
+  function renderTray() {
+    var el = $('#tray');
+    if (!state.changes.length) { el.innerHTML = '<p class="empty">Nothing yet. Every edit you make on any page lands here, and you can remove any of them.</p>'; return; }
+    var names = { 1: 'Text edits', 2: 'Redactions', 3: 'Added items' }, html = '';
+    [1, 2, 3].forEach(function (s) {
+      var items = state.changes.filter(function (c) { return stage(c.kind) === s; }); if (!items.length) return;
+      html += '<div class="grp"><div class="mono"><span>' + s + ' ' + names[s] + '</span>' + (s === 1 ? '<span class="badge">Server</span>' : '') + '</div>' +
+        items.map(function (c) { return '<div class="item"><div class="t">' + c.text + '<small>Page ' + (c.page + 1) + (c.meta ? ' · ' + esc(c.meta) : '') + '</small></div><button data-rm="' + c.id + '" aria-label="Remove this change">×</button></div>'; }).join('') + '</div>';
+    });
+    el.innerHTML = html;
+  }
+  function renderInspector() {
+    var el = $('#inspector'), t = state.tool, sel = state.selected;
+    var html = '';
+    var tb = state.selText && state.selText.isConnected ? state.selText : null;
+    if (t === 'text' || (t === 'select' && tb)) html = textPanel(tb);
+    else if (t === 'select') html = '<h3>Select</h3><p>Pick a tool on the left. All of them work on this same document, so you can edit text, redact and add a signature without leaving.</p>';
+    else if (t === 'edit') {
+      html = '<h3>Edit text <span class="badge">Server</span></h3>';
+      if (!sel) html += '<p>Click any line on the page to edit it in place. The new text uses the font already on the page.</p>';
+      else html += '<p>Editing: <strong>' + esc(sel.textContent) + '</strong></p>' +
+        '<div class="kv"><span class="mono">Font</span><span class="v">' + sel.dataset.fontName + ' <span class="badge dev">from this page</span></span>' +
+        '<span class="mono">Size</span><span class="v">' + sel.dataset.size + '</span>' +
+        '<span class="mono">Colour</span><span class="v"><i class="sw"></i> #1B1B1B</span>' +
+        '<span class="mono">Style</span><span class="v"><button class="chip" aria-pressed="false">Bold</button><button class="chip" aria-pressed="false">Italic</button></span></div>' +
+        '<p class="note">Letters already used on this page keep the original letter shapes. A new letter the file does not contain uses Liberation Sans, the closest match, and we tell you when that happens.</p>';
+    }
+    else if (t === 'image') html = '<h3>Image <span class="badge dev">On this device</span></h3><p>Click the page to place a picture. Drag the round handle to move it and the square corner to resize. Logos, stamps and photos all work.</p>';
+    else if (t === 'redact') html = '<h3>Redact</h3><p>Drag over anything private. On export the text under each black box is removed from the file, not just covered. You can move a box afterwards with its handle.</p><p class="note">Try it on the account number or phone on page 2.</p>';
+    else if (t === 'sign') html = '<h3>Sign <span class="badge dev">On this device</span></h3><p>Click where the signature should go, then drag its handle to fine tune the position.</p>';
+    else if (t === 'annotate') html = '<h3>Mark up <span class="badge dev">On this device</span></h3><p>Click a line to highlight it. Click again to remove the highlight.</p>';
+    el.innerHTML = html;
+  }
+  function clip(s, n) { return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; }
+  function textPanel(tb) {
+    var spec = tb ? tb._spec : state.defaults, ref = tb ? tb._ref : state.lastRef;
+    var fontOpts = [['match', 'Same as page (' + ref.font + ')']].concat(Object.keys(FONTS).map(function (f) { return [f, f]; }))
+      .map(function (o) { return '<option value="' + o[0] + '"' + (spec.font === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
+    var sizeAuto = spec.size === 'match', size = sizeAuto ? ref.size : spec.size;
+    var cols = ['#1b1b1b', '#1d3d8f', '#c0262d', '#1e6a47', '#6b6b6b'];
+    var sw = '<button class="chip" data-color="match" aria-pressed="' + (spec.color === 'match') + '">Page</button>' + cols.map(function (c) {
+      return '<button class="swatch" style="background:' + c + '" data-color="' + c + '" aria-label="Colour ' + c + '" aria-pressed="' + (spec.color === c) + '"></button>'; }).join('');
+    return '<h3>' + (tb ? 'Text style <span class="badge dev">This box</span>' : 'Add text <span class="badge dev">On this device</span>') + '</h3>' +
+      '<p>' + (tb ? 'Change anything and this box updates.' : 'Click the page to place a box. It copies the text nearest to where you click, so it fits in.') + '</p>' +
+      '<div class="ctl">' +
+      '<div class="row"><span class="mono">Font</span><select data-k="font" aria-label="Font">' + fontOpts + '</select></div>' +
+      '<div class="row"><span class="mono">Size</span><span style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="step"><button data-step="-1" aria-label="Smaller">−</button><input data-k="size" type="number" min="6" max="96" value="' + size + '" class="' + (sizeAuto ? 'auto' : '') + '" aria-label="Size in points"><button data-step="1" aria-label="Larger">+</button></span>' +
+        '<span data-size-note>' + (sizeAuto ? '<span class="hint">same as page</span>' : '<button class="linkbtn" data-reset="size">Same as page (' + ref.size + ' pt)</button>') + '</span></span></div>' +
+      '<div class="row"><span class="mono">Colour</span><span class="swatches">' + sw + '</span></div>' +
+      '<div class="row"><span class="mono">Style</span><span class="swatches"><button class="chip" data-style="bold" aria-pressed="' + spec.bold + '">Bold</button><button class="chip" data-style="italic" aria-pressed="' + spec.italic + '">Italic</button></span></div>' +
+      '</div>' + (tb ? '<button class="linkbtn" data-usedefault>Use this style for new boxes</button>' : '<p class="hint">New boxes use ' + (state.defaults.font === 'match' && state.defaults.size === 'match' ? "the page's own font and size" : 'the style set here') + '. In the real tool, fonts found in your PDF are reused where possible and the closest match is used otherwise, and we tell you.</p>');
+  }
+  function esc(s) { return s.replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+
+  /* ---------- tool behaviour ---------- */
+  var drag = null;
+  // Text style. 'match' means: take it from the text nearest to where the box was placed.
+  function nearestRef(sheet, y) {
+    var best = null, bd = 1e9, sr = sheet.getBoundingClientRect();
+    sheet.querySelectorAll('.line').forEach(function (l) { var r = l.getBoundingClientRect(), d = Math.abs(r.top + r.height / 2 - sr.top - y); if (d < bd) { bd = d; best = l; } });
+    return best ? { font: best.dataset.fontName, size: +best.dataset.pt, color: best.dataset.color } : { font: 'Arial', size: 11, color: '#1b1b1b' };
+  }
+  function resolve(spec, ref) {
+    return { font: spec.font === 'match' ? ref.font : spec.font, size: spec.size === 'match' ? ref.size : +spec.size, color: spec.color === 'match' ? ref.color : spec.color, bold: !!spec.bold, italic: !!spec.italic };
+  }
+  function metaOf(r) { return r.font + ' ' + r.size + ' pt' + (r.bold ? ', bold' : '') + (r.italic ? ', italic' : ''); }
+  function styleEl(el) {
+    var r = resolve(el._spec, el._ref), t = el.querySelector('.txt');
+    t.style.fontFamily = FONTS[r.font] || FONTS.Arial; t.style.fontSize = 'calc(' + r.size + ' * var(--pt))'; t.style.color = r.color;
+    t.style.fontWeight = r.bold ? '700' : '400'; t.style.fontStyle = r.italic ? 'italic' : 'normal'; return r;
+  }
+  function pct(v, total) { return (v / total * 100) + '%'; }
+  function setPos(el, sheet, x, y) {
+    var maxX = Math.max(0, sheet.clientWidth - el.offsetWidth), maxY = Math.max(0, sheet.clientHeight - el.offsetHeight);
+    el.style.left = pct(Math.min(Math.max(0, x), maxX), sheet.clientWidth); el.style.top = pct(Math.min(Math.max(0, y), maxY), sheet.clientHeight);
+  }
+  // A round handle on a placed item: drag it, or focus it and use the arrow keys (Shift for bigger steps)
+  function addGrip(el, label) {
+    var g = document.createElement('button'); g.className = 'grip'; g.type = 'button'; g.title = 'Drag to move';
+    g.setAttribute('aria-label', 'Move ' + label + '. Drag, or use the arrow keys.');
+    var mv = null;
+    g.addEventListener('pointerdown', function (e) {
+      e.stopPropagation(); e.preventDefault();
+      var r = el.closest('.sheet').getBoundingClientRect(); mv = { dx: e.clientX - (r.left + el.offsetLeft), dy: e.clientY - (r.top + el.offsetTop) };
+      g.setPointerCapture(e.pointerId); el.classList.add('moving');
+    });
+    g.addEventListener('pointermove', function (e) {
+      if (!mv) return; var s = el.closest('.sheet'), r = s.getBoundingClientRect();
+      setPos(el, s, e.clientX - r.left - mv.dx, e.clientY - r.top - mv.dy);
+    });
+    var done = function () { mv = null; el.classList.remove('moving'); };
+    g.addEventListener('pointerup', done); g.addEventListener('pointercancel', done);
+    g.addEventListener('keydown', function (e) {
+      var st = e.shiftKey ? 16 : 4, k = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key]; if (!k) return;
+      e.preventDefault(); setPos(el, el.closest('.sheet'), el.offsetLeft + k[0], el.offsetTop + k[1]);
+    });
+    el.appendChild(g);
+  }
+  function addResizer(el) {
+    var h = document.createElement('div'); h.className = 'rz'; h.title = 'Drag to resize'; var st = null;
+    h.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); st = { x: e.clientX, y: e.clientY, w: el.offsetWidth, h: el.offsetHeight }; h.setPointerCapture(e.pointerId); el.classList.add('moving'); });
+    h.addEventListener('pointermove', function (e) {
+      if (!st) return; var s = el.closest('.sheet');
+      var w = Math.min(Math.max(40, st.w + e.clientX - st.x), s.clientWidth - el.offsetLeft), ht = Math.min(Math.max(30, st.h + e.clientY - st.y), s.clientHeight - el.offsetTop);
+      el.style.width = pct(w, s.clientWidth); el.style.height = pct(ht, s.clientHeight);
+    });
+    var done = function () { st = null; el.classList.remove('moving'); }; h.addEventListener('pointerup', done); h.addEventListener('pointercancel', done);
+    el.appendChild(h);
+  }
+  function sheetPoint(sheet, e) { var r = sheet.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    var sheet = e.target.closest('.sheet'); if (!sheet) return;
+    var pg = +sheet.dataset.page, t = state.tool, pt = sheetPoint(sheet, e);
+    if (e.target.closest('.obj') && t !== 'annotate') return;
+    if (t === 'select' && state.selText) { state.selText = null; renderInspector(); }
+    if (t === 'redact') {
+      var box = document.createElement('div'); box.className = 'obj redact'; box.style.left = pt.x + 'px'; box.style.top = pt.y + 'px'; sheet.appendChild(box);
+      drag = { box: box, x: pt.x, y: pt.y, sheet: sheet, pg: pg }; sheet.setPointerCapture(e.pointerId); e.preventDefault();
+    } else if (t === 'text') {
+      var ref = nearestRef(sheet, pt.y); state.lastRef = ref;
+      var a = document.createElement('div'); a.className = 'obj added'; a.innerHTML = '<span class="txt" contenteditable="true">New text</span>';
+      a._spec = Object.assign({}, state.defaults); a._ref = ref;
+      a.style.left = pct(pt.x, sheet.clientWidth); a.style.top = pct(pt.y, sheet.clientHeight); sheet.appendChild(a); addGrip(a, 'this text box');
+      var tx = a.querySelector('.txt'), r0 = styleEl(a);
+      var c = addChange({ kind: 'text', page: pg, text: 'Text box added', meta: metaOf(r0), undo: function () { a.remove(); if (state.selText === a) state.selText = null; } });
+      a._c = c;
+      tx.addEventListener('focus', function () { state.selText = a; renderInspector(); });
+      tx.addEventListener('blur', function () { c.text = 'Text box: “' + esc(clip(tx.textContent.trim() || 'empty', 34)) + '”'; renderTray(); });
+      tx.focus(); document.getSelection().selectAllChildren(tx); e.preventDefault();
+    } else if (t === 'image') {
+      var im = document.createElement('div'); im.className = 'obj imgbox'; im.style.left = pct(Math.max(0, pt.x - 48), sheet.clientWidth); im.style.top = pct(Math.max(0, pt.y - 32), sheet.clientHeight);
+      im.style.width = pct(96, sheet.clientWidth); im.style.height = pct(64, sheet.clientHeight);
+      im.innerHTML = '<svg><use href="#i-image"/></svg>'; sheet.appendChild(im); addGrip(im, 'this image'); addResizer(im);
+      addChange({ kind: 'image', page: pg, text: 'Image placed', undo: function () { im.remove(); } });
+    } else if (t === 'sign') {
+      var sg = document.createElement('div'); sg.className = 'obj sig'; sg.style.left = pct(Math.max(0, pt.x - 40), sheet.clientWidth); sg.style.top = pct(Math.max(0, pt.y - 18), sheet.clientHeight);
+      sg.appendChild(document.createTextNode('A. Sample')); sheet.appendChild(sg); addGrip(sg, 'this signature');
+      addChange({ kind: 'sign', page: pg, text: 'Signature placed', undo: function () { sg.remove(); } });
+    } else if (t === 'annotate') {
+      var ln = e.target.closest('.line'); if (!ln) return;
+      var on = ln.classList.toggle('hl');
+      if (on) { var h = addChange({ kind: 'mark', page: pg, text: 'Highlight: “' + esc(clip(ln.textContent, 34)) + '”', undo: function () { ln.classList.remove('hl'); } }); ln._h = h.id; }
+      else if (ln._h) { var i = state.changes.findIndex(function (c) { return c.id === ln._h; }); if (i > -1) { state.changes.splice(i, 1); render(); } }
+    }
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!drag) return; var pt = sheetPoint(drag.sheet, e);
+    drag.box.style.left = Math.min(pt.x, drag.x) + 'px'; drag.box.style.top = Math.min(pt.y, drag.y) + 'px';
+    drag.box.style.width = Math.abs(pt.x - drag.x) + 'px'; drag.box.style.height = Math.abs(pt.y - drag.y) + 'px';
+  });
+  function endDrag() {
+    if (!drag) return; var d = drag; drag = null;
+    if (d.box.offsetWidth < 8 || d.box.offsetHeight < 6) { d.box.remove(); return; }
+    var w = d.box.offsetWidth, ht = d.box.offsetHeight, bx = d.box.offsetLeft, by = d.box.offsetTop;
+    d.box.style.left = pct(bx, d.sheet.clientWidth); d.box.style.top = pct(by, d.sheet.clientHeight);
+    d.box.style.width = pct(w, d.sheet.clientWidth); d.box.style.height = pct(ht, d.sheet.clientHeight); addGrip(d.box, 'this redaction');
+    addChange({ kind: 'redact', page: d.pg, text: 'Redaction, ' + Math.round(d.box.offsetWidth) + ' × ' + Math.round(d.box.offsetHeight) + ' pt', undo: function () { d.box.remove(); } });
+  }
+  canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+
+  canvas.addEventListener('click', function (e) {
+    var ln = e.target.closest('.line'); if (state.tool !== 'edit' || !ln) return;
+    document.querySelectorAll('.line.editing').forEach(function (x) { x.classList.remove('editing'); x.contentEditable = 'false'; });
+    ln.classList.add('editing'); ln.contentEditable = 'true'; ln.focus(); state.selected = ln; renderInspector();
+    if (!ln._bound) {
+      ln._bound = true;
+      ln.addEventListener('keydown', function (k) { if (k.key === 'Enter') { k.preventDefault(); ln.blur(); } });
+      ln.addEventListener('blur', function () {
+        ln.classList.remove('editing'); ln.contentEditable = 'false';
+        var now = ln.textContent.trim(), orig = ln.dataset.orig, pg = +ln.closest('.sheet').dataset.page;
+        var existing = state.changes.find(function (c) { return c.el === ln; });
+        if (now !== orig && now) {
+          ln.classList.add('edited');
+          var txt = '“' + esc(clip(orig, 34)) + '” to “' + esc(clip(now, 34)) + '”';
+          if (existing) { existing.text = txt; renderTray(); }
+          else addChange({ kind: 'edit', page: pg, el: ln, text: txt, undo: function () { ln.textContent = orig; ln.classList.remove('edited'); } });
+        } else if (existing) { ln.textContent = orig; ln.classList.remove('edited'); removeChange(existing.id); }
+        else { ln.textContent = orig; }
+      });
+    }
+  });
+
+  /* ---------- text style controls ---------- */
+  function styleTarget() { var tb = state.selText && state.selText.isConnected ? state.selText : null; return { tb: tb, spec: tb ? tb._spec : state.defaults }; }
+  function applyStyle(tb) { if (!tb) return; var r = styleEl(tb); tb._c.meta = metaOf(r); renderTray(); }
+  var insp = document.querySelector('#inspector');
+  insp.addEventListener('click', function (e) {
+    var t = styleTarget(), b;
+    if ((b = e.target.closest('[data-color]'))) { t.spec.color = b.dataset.color; applyStyle(t.tb); renderInspector(); }
+    else if ((b = e.target.closest('[data-style]'))) { t.spec[b.dataset.style] = !t.spec[b.dataset.style]; applyStyle(t.tb); renderInspector(); }
+    else if ((b = e.target.closest('[data-step]'))) {
+      var ref = t.tb ? t.tb._ref : state.lastRef, cur = t.spec.size === 'match' ? ref.size : +t.spec.size;
+      t.spec.size = Math.min(96, Math.max(6, cur + (+b.dataset.step))); applyStyle(t.tb); renderInspector();
+    }
+    else if (e.target.closest('[data-reset]')) { t.spec.size = 'match'; applyStyle(t.tb); renderInspector(); }
+    else if (e.target.closest('[data-usedefault]')) { state.defaults = Object.assign({}, t.spec); toast('New text boxes will use this style.'); }
+  });
+  // Typing a size updates the box and the hint in place. Redrawing the panel here would swallow the next click.
+  function refreshSizeNote(t) {
+    var ref = t.tb ? t.tb._ref : state.lastRef, auto = t.spec.size === 'match', note = insp.querySelector('[data-size-note]'), inp = insp.querySelector('input[data-k=size]');
+    if (!note || !inp) return; inp.classList.toggle('auto', auto);
+    note.innerHTML = auto ? '<span class="hint">same as page</span>' : '<button class="linkbtn" data-reset="size">Same as page (' + ref.size + ' pt)</button>';
+  }
+  insp.addEventListener('change', function (e) {
+    var t = styleTarget(), k = e.target.dataset && e.target.dataset.k;
+    if (k === 'font') { t.spec.font = e.target.value; applyStyle(t.tb); renderInspector(); }
+    else if (k === 'size') { t.spec.size = Math.min(96, Math.max(6, +e.target.value || 11)); e.target.value = t.spec.size; applyStyle(t.tb); refreshSizeNote(t); }
+  });
+  insp.addEventListener('input', function (e) {
+    if (!(e.target.dataset && e.target.dataset.k === 'size')) return;
+    var v = +e.target.value; if (v >= 6 && v <= 96) { var t = styleTarget(); t.spec.size = v; applyStyle(t.tb); refreshSizeNote(t); }
+  });
+
+  /* ---------- chrome ---------- */
+  toolsEl.addEventListener('click', function (e) { var b = e.target.closest('.tool'); if (!b) return; state.tool = b.dataset.tool; state.selected = null; render(); });
+  thumbs.addEventListener('click', function (e) { var b = e.target.closest('.thumb'); if (!b) return; state.page = +b.dataset.page; render(); });
+  $('#tray').addEventListener('click', function (e) { var b = e.target.closest('[data-rm]'); if (b) removeChange(+b.dataset.rm); });
+  $('#undo').addEventListener('click', function () { var l = state.changes[state.changes.length - 1]; if (l) removeChange(l.id); });
+  $('#download').addEventListener('click', function () {
+    var n = state.changes.length; if (!n) { toast('Make a change first. Try Edit text or Redact.'); return; }
+    var by = { 1: 0, 2: 0, 3: 0 }; state.changes.forEach(function (c) { by[stage(c.kind)]++; });
+    $('#mtSub').textContent = n + (n === 1 ? ' change' : ' changes') + ' across ' + new Set(state.changes.map(function (c) { return c.page; })).size + ' page(s), applied in this order:';
+    $('#steps').innerHTML = [
+      ['Text edits (' + by[1] + ')', 'Old words are removed from the file and the new words are drawn in the same font.'],
+      ['Redactions (' + by[2] + ')', 'Covered text and the pixels under it are removed for good.'],
+      ['Added items (' + by[3] + ')', 'Text boxes, images, signatures and highlights go on top, still as real text where possible.']
+    ].map(function (s, i) { return '<li style="' + (by[i + 1] ? '' : 'opacity:.45') + '"><span class="num">' + (i + 1) + '</span><span><strong>' + s[0] + '</strong><br><span style="color:var(--dim)">' + s[1] + '</span></span></li>'; }).join('');
+    $('#scrim').hidden = false; $('#go').focus();
+  });
+  $('#cancel').addEventListener('click', function () { $('#scrim').hidden = true; });
+  $('#go').addEventListener('click', function () { $('#scrim').hidden = true; toast('This is a mockup, so nothing was downloaded.'); });
+  $('#scrim').addEventListener('click', function (e) { if (e.target.id === 'scrim') $('#scrim').hidden = true; });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') $('#scrim').hidden = true; });
+
+  render();
+})();
+</script>
