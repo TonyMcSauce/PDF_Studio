@@ -1531,3 +1531,65 @@ test('a failing build keeps the work', async ({ page }) => {
   await expect(page.locator('#toast')).toContainText('Could not build the PDF: boom');
   expect(await page.evaluate(() => WS.items.length)).toBe(1);
 });
+
+/* ── Workspace: keyboard and phone ── */
+test('undo and redo shortcuts work inside the workspace only', async ({ page }) => {
+  await wsWith(page, await makePdf('keys', 1));
+  await wsAddRedact(page);
+  await page.keyboard.press('Control+z');
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+  await page.keyboard.press('Control+Shift+z');
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+y');
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);
+  await page.click('#homeBtn');
+  await page.keyboard.press('Control+z');                                  // on the home page this must do nothing at all
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);
+});
+
+test('shortcuts do not fire while typing in a text box', async ({ page }) => {
+  await wsWith(page, await makePdf('keys', 1));
+  await wsPlaceText(page);
+  await page.keyboard.type('abc');
+  await page.keyboard.press('Control+z');                                  // the browser undoes the typing; the workspace stack is untouched
+  expect(await page.evaluate(() => [WS.items.length, WS.undo.length])).toEqual([1, 1]);
+  await page.keyboard.press('PageDown');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '0');
+});
+
+test('Ctrl+S opens the download dialog, even from a text box, and Escape closes it', async ({ page }) => {
+  await wsWith(page, await makePdf('keys', 1));
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#wsDialog')).toBeHidden();                    // nothing to download yet
+  await wsPlaceText(page);
+  await page.keyboard.type('Saved text');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#wsDialog')).toBeVisible();
+  expect(await page.evaluate(() => WS.items[0].text)).toBe('Saved text'); // the box was saved first
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wsDialog')).toBeHidden();
+});
+
+test('Page Down and Page Up change the page, and Escape deselects', async ({ page }) => {
+  await wsWith(page, await makePdf('keys', 3));
+  await page.keyboard.press('PageDown');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '1');
+  await page.keyboard.press('PageUp');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '0');
+  const id = await wsAddRedact(page);
+  await page.evaluate(i => wsSelect(i), id);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => WS.selId)).toBeNull();
+});
+
+test('the workspace fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wsWith(page, await makePdf('phone', 2));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.locator('[data-ws-tool="mark"]').scrollIntoViewIfNeeded();   // the tool strip scrolls sideways
+  await page.locator('[data-ws-tool="mark"]').click();
+  await expect(page.locator('[data-ws-tool="mark"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#wsPageCanvas')).toBeVisible();
+  const w = await page.locator('#wsPageCanvas').evaluate(c => c.getBoundingClientRect().width);
+  expect(w).toBeLessThanOrEqual(390);
+});

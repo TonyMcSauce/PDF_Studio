@@ -127,9 +127,21 @@ Drawing, redacting, signing, dragging watermarks and moving text boxes use Point
 | Arrow keys (image selected) | Nudge the image. Add Shift to resize |
 | Delete (image selected) | Discard the image before placing it |
 
+In the Edit PDF workspace:
+
+| Keys | Action |
+|---|---|
+| Ctrl/Cmd + Z | Undo |
+| Ctrl/Cmd + Shift + Z, or Ctrl + Y | Redo |
+| Ctrl/Cmd + S | Open the Download dialog |
+| Page Up / Page Down | Previous / next page |
+| Delete | Remove the selected item |
+| Escape | Deselect, or close a dialog |
+| Arrow keys (move handle focused) | Nudge the item. Add Shift for bigger steps |
+
 ## Tests
 
-A Playwright suite in `tests/` checks the main tools end to end (merge, page numbers, watermark, redact, compress, add image, shortcuts, every photo tool with real HEIC and JPG fixtures, PDF to Images, Split page lists, Crop PDF including rotated pages, TXT to PDF, and Unlock against a mocked server), that added text is real text, and that nothing contacts a third party. It runs on every push and pull request through GitHub Actions.
+A Playwright suite in `tests/` checks the main tools end to end (merge, page numbers, watermark, redact, compress, add image, shortcuts, every photo tool with real HEIC and JPG fixtures, PDF to Images, the Edit PDF workspace (text matching, move and resize, undo, export positions on rotated and mixed size pages, redaction), Split page lists, Crop PDF including rotated pages, TXT to PDF, and Unlock against a mocked server), that added text is real text, and that nothing contacts a third party. It runs on every push and pull request through GitHub Actions.
 
 ```bash
 cd tests && npm install && npx playwright install chromium && npx playwright test

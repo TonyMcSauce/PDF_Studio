@@ -744,11 +744,27 @@ $('wsChanges').addEventListener('click', e => {
   wsSelect(it.id); if (it.page !== WS.cur) wsGoto(it.page);
 });
 
-// Delete removes the selected item, unless the person is typing somewhere
+// Keyboard: undo and redo, Ctrl+S, Delete, Escape and Page Up/Down. Only while the workspace is shown,
+// and never while typing in a box or field (Ctrl+S is the one exception, so the browser's save dialog stays away).
 document.addEventListener('keydown', e => {
   if ($('workspaceScreen').classList.contains('hidden')) return;
-  if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  const dialogOpen = !$('wsSignDialog').classList.contains('hidden') || !$('wsDialog').classList.contains('hidden');
+  const typing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+  if (mod && key === 's') {
+    e.preventDefault();
+    if (dialogOpen || $('wsDownload').disabled) return;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // saves a text box first
+    wsOpenDialog(); return;
+  }
+  if (typing || dialogOpen) return;
+  if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) wsRedo(); else wsUndo(); return; }
+  if (mod && key === 'y') { e.preventDefault(); wsRedo(); return; }
+  if (mod || e.altKey) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && WS.selId !== null) { e.preventDefault(); wsRemove(WS.selId); }
+  else if (e.key === 'Escape' && WS.selId !== null) { wsPick(null); }
+  else if (e.key === 'PageDown' && WS.pages.length) { e.preventDefault(); wsGoto(WS.cur + 1); }
+  else if (e.key === 'PageUp' && WS.pages.length) { e.preventDefault(); wsGoto(WS.cur - 1); }
 });
 // Redraw the page when the window changes size; items are stored as fractions so they follow
 let wsResizeTimer = 0;
