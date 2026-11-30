@@ -85,7 +85,7 @@ const openTool = async (page, tool) => {
 };
 
 test('home shows every tool', async ({ page }) => {
-  await expect(page.locator('.tool-card')).toHaveCount(21);
+  await expect(page.locator('.tool-card')).toHaveCount(22);
 });
 
 test('merge combines PDFs and keeps text selectable', async ({ page }) => {
@@ -365,4 +365,62 @@ test('split explains an invalid page list', async ({ page }) => {
   await page.fill('#splitPages', '9');
   await page.click('#splitBtn');
   await expect(page.locator('#toast')).toContainText('Invalid page list');
+});
+
+/* ── Unlock PDF (server tool, server is mocked) ── */
+const SERVER = 'https://pdf-studio-server-1.onrender.com';
+async function mockServer(page, onDecrypt) {
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (route.request().url().endsWith('/ping')) return route.fulfill({ status: 200, headers, body: 'ok' });
+    return onDecrypt(route, headers);
+  });
+}
+// Server traffic is expected in these tests; anything else must still stay on this machine
+const allowServerOnly = () => { expect(external.every(u => u.startsWith(SERVER + '/'))).toBe(true); external.length = 0; };
+// Looks like a PDF but PDF.js could never open it, which proves Unlock does not try
+const fakeLocked = () => { const f = path.join(tmp, 'locked.pdf'); fs.writeFileSync(f, '%PDF-1.7\n%placeholder for an encrypted file\n'); return f; };
+
+test('unlock sends the file and password and downloads the result', async ({ page }) => {
+  let sent = '';
+  const clean = fs.readFileSync(await makePdf('opened', 1));
+  await mockServer(page, (route, headers) => {
+    sent = route.request().postDataBuffer().toString('latin1');
+    route.fulfill({ status: 200, headers, contentType: 'application/json',
+      body: '  ' + JSON.stringify({ ok: true, data: clean.toString('base64'), filename: 'unlocked.pdf' }) });
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.fill('#unlockPassword', 'secret');
+  const out = await download(page, '#unlockBtn');
+  expect(out).toContain('locked-unlocked.pdf');
+  expect(sent).toContain('name="password"');
+  expect(sent).toContain('secret');
+  expect((await pageTexts(out))[0]).toContain('opened page 1');
+  await expect(page.locator('#unlockPassword')).toHaveValue('');
+  allowServerOnly();
+});
+
+test('unlock reports a wrong password', async ({ page }) => {
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, contentType: 'application/json',
+    body: JSON.stringify({ ok: false, error: 'Incorrect password.' }) }));
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.fill('#unlockPassword', 'nope');
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('Incorrect password');
+  await expect(page.locator('#unlockBtn')).toBeEnabled();
+  allowServerOnly();
+});
+
+test('unlock survives an unreachable server', async ({ page }) => {
+  await mockServer(page, route => route.abort());
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('Unlock failed');
+  await expect(page.locator('#unlockBtn')).toBeEnabled();
+  expect(errors).toEqual(['Failed to load resource: net::ERR_FAILED']);   // the browser's own note about the aborted request
+  errors.length = 0;
+  allowServerOnly();
 });

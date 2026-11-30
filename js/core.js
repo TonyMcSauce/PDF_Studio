@@ -73,7 +73,7 @@ function mkTimeout(ms) {
 
 /* Render's free tier sleeps when idle. Nudge it awake as soon as a
    server-backed tool is opened so the real request doesn't stall. */
-const SERVER_TOOLS = new Set(['security', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
+const SERVER_TOOLS = new Set(['security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
 let _lastWake = 0;
 function wakeServer() {
   if (Date.now() - _lastWake < 5 * 60 * 1000) return;

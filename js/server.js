@@ -57,6 +57,67 @@ $('applyPwdBtn').addEventListener('click', async () => {
   }
 });
 
+/* ── UNLOCK, server-side password removal via pikepdf (/decrypt) ──
+   The file is never opened in the browser: PDF.js cannot read a locked PDF. */
+
+async function unlockPdf(file, password) {
+  const formData = new FormData();
+  formData.append('file', file, file.name);
+  formData.append('password', password);
+  const res = await fetch(`${CFG.SERVER_URL}/decrypt`, { method: 'POST', body: formData, mode: 'cors', signal: mkTimeout(90000) });
+  const raw = await res.text();                       // the server sends heartbeat spaces before the JSON
+  let json;
+  try { json = JSON.parse(raw.trim()); }
+  catch (_) { throw new Error(`Server error (${res.status}): ${raw.slice(0, 200)}`); }
+  if (!json.ok) throw new Error(json.error || 'The server could not unlock this file');
+  const bin = atob(json.data), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const UL = { file: null };
+function ulReset() {
+  UL.file = null;
+  $('unlockFileInput').value = '';
+  show($('unlockUploadZone')); hide($('unlockFileInfo')); hide($('unlockControls'));
+}
+function ulSetFile(file) {
+  if (!file || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name))) { toast('Please select a valid PDF.', 'error'); return; }
+  if (!okSize(file)) return;
+  UL.file = file;
+  $('unlockFileInfo').innerHTML = `
+    <i class="fa-solid fa-file-pdf fi-icon"></i>
+    <div style="flex:1;min-width:0">
+      <div class="fi-name">${escHtml(file.name)}</div>
+      <div class="fi-size">${fmtSize(file.size)}</div>
+    </div>
+    <button class="fi-change" type="button">Change</button>`;
+  $('unlockFileInfo').querySelector('.fi-change').addEventListener('click', ulReset);
+  hide($('unlockUploadZone')); show($('unlockFileInfo')); show($('unlockControls'));
+}
+$('unlockFileInput').addEventListener('change', e => { ulSetFile(e.target.files[0]); e.target.value = ''; });
+const ulZone = $('unlockUploadZone');
+ulZone.addEventListener('dragover',  e => { e.preventDefault(); ulZone.classList.add('drag-over'); });
+ulZone.addEventListener('dragleave', () => ulZone.classList.remove('drag-over'));
+ulZone.addEventListener('drop', e => { e.preventDefault(); ulZone.classList.remove('drag-over'); ulSetFile(e.dataTransfer.files[0]); });
+
+$('unlockBtn').addEventListener('click', async () => {
+  if (!UL.file) return;
+  const btn = $('unlockBtn');
+  btn.disabled = true;
+  loading(true, 'Unlocking… (server may take 15s to wake)');
+  try {
+    dlBytes(await unlockPdf(UL.file, $('unlockPassword').value.trim()), `${IK.baseName(UL.file.name)}-unlocked.pdf`);
+    $('unlockPassword').value = '';
+    toast('✓ Unlocked PDF downloaded!', 'success');
+  } catch (e) {
+    console.warn(e);                                  // expected failures (wrong password, server asleep) are not bugs
+    toast(`Unlock failed: ${e.message}`, 'error');
+  } finally {
+    loading(false); btn.disabled = false;
+  }
+});
+
 /* ══════════════════════════════════════════════════
    SERVER-SIDE CONVERSIONS
    PDF → Word / Excel / PowerPoint via Render server

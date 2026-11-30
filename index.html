@@ -212,6 +212,12 @@
         <span class="tool-card-text"><span class="card-title">Protect PDF<span class="server-badge">Server</span></span><span class="card-desc">Add a password with AES-256</span></span>
         <span class="card-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right-long"></i></span>
       </button>
+      <button class="tool-card tool-card-server" data-tool="unlock" style="--i:22">
+        <span class="card-no">22</span>
+        <span class="tool-card-icon" aria-hidden="true"><i class="fa-solid fa-lock-open"></i></span>
+        <span class="tool-card-text"><span class="card-title">Unlock PDF<span class="server-badge">Server</span></span><span class="card-desc">Remove a password you already know</span></span>
+        <span class="card-arrow" aria-hidden="true"><i class="fa-solid fa-arrow-right-long"></i></span>
+      </button>
       </div>
     </section>
     <section class="tool-group g-convert" aria-labelledby="grp-04">
@@ -289,7 +295,7 @@
     </div>
     <div class="privacy-col">
       <span class="privacy-icon is-server" aria-hidden="true"><i class="fa-solid fa-server"></i></span>
-      <div><h3>Uses our conversion server</h3><p>Protect, Word, Excel and PowerPoint need a server. The file travels over HTTPS, is processed in memory and is deleted as soon as you get it back.</p></div>
+      <div><h3>Uses our conversion server</h3><p>Protect, Unlock, Word, Excel and PowerPoint need a server. The file travels over HTTPS, is processed in memory and is deleted as soon as you get it back.</p></div>
     </div>
   </section>
 
@@ -321,6 +327,7 @@
       <button class="tool-btn" data-panel="redact"><i class="fa-solid fa-eraser"></i><span>Redact</span></button>
       <button class="tool-btn" data-panel="signature"><i class="fa-solid fa-signature"></i><span>Sign</span></button>
       <button class="tool-btn" data-panel="security"><i class="fa-solid fa-lock"></i><span>Protect</span></button>
+      <button class="tool-btn tool-btn-server" data-panel="unlock"><i class="fa-solid fa-lock-open"></i><span>Unlock</span></button>
       <div class="sidebar-divider"></div>
       <button class="tool-btn tool-btn-server" data-panel="pdftoword"><i class="fa-solid fa-file-word"></i><span>→ Word</span></button>
       <button class="tool-btn tool-btn-server" data-panel="pdftoexcel"><i class="fa-solid fa-file-excel"></i><span>→ Excel</span></button>
@@ -850,6 +857,36 @@
           <button id="sigUndoBtn"  class="btn-secondary" disabled><i class="fa-solid fa-rotate-left"></i> Undo last</button>
           <button id="sigClearBtn" class="btn-secondary" disabled><i class="fa-solid fa-trash"></i> Remove all</button>
         </div>
+      </div>
+    </div>
+
+    <!-- ── UNLOCK ── -->
+    <div id="panel-unlock" class="panel">
+      <h2 class="panel-title"><i class="fa-solid fa-lock-open"></i> Unlock PDF</h2>
+      <p class="panel-desc">Remove the password from a PDF you own, so it opens without one.</p>
+
+      <div class="tool-upload-zone" id="unlockUploadZone" data-accepts="pdf">
+        <i class="fa-solid fa-file-arrow-up"></i>
+        <p>Drop your locked PDF here or click to upload</p>
+        <input type="file" id="unlockFileInput" accept="application/pdf" hidden/>
+        <button class="btn-primary" onclick="document.getElementById('unlockFileInput').click()">
+          <i class="fa-solid fa-upload"></i> Choose PDF
+        </button>
+      </div>
+      <div id="unlockFileInfo" class="tool-file-info hidden"></div>
+
+      <div id="unlockControls" class="tool-controls hidden">
+        <div class="server-notice">
+          <i class="fa-solid fa-server" aria-hidden="true"></i>
+          <span>Unlocking runs on our conversion server. Your PDF and password are sent over HTTPS and deleted straight away.</span>
+        </div>
+        <div class="form-group"><label for="unlockPassword">Password <span class="hint">(leave empty if the file only has editing restrictions)</span></label>
+          <div class="input-eye">
+            <input type="password" id="unlockPassword" class="input" placeholder="Password to open…" autocomplete="off"/>
+            <button class="icon-btn" onclick="togglePwd('unlockPassword')" aria-label="Show or hide password"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+          </div>
+        </div>
+        <button id="unlockBtn" class="btn-action"><i class="fa-solid fa-lock-open"></i> Unlock &amp; Download</button>
       </div>
     </div>
 

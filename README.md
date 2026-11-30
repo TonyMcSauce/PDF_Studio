@@ -29,6 +29,7 @@
 | 19 | Resize & Compress (by size, percentage or target file size) | Your device |
 | 20 | Remove Photo Details (GPS location, camera, dates) | Your device |
 | 21 | PDF to Images (JPG or PNG, 72 to 300 DPI) | Your device |
+| 22 | Unlock PDF (remove a password you already know) | Conversion server |
 
 Images to PDF also accepts HEIC and WebP photos. Several results download together as a ZIP.
 
@@ -37,7 +38,7 @@ Files up to 100 MB are supported.
 ## Privacy
 
 - **Tools 01 to 12 and 17 to 21** never send your file anywhere. Once the page has loaded, they also work offline thanks to a service worker (the HEIC decoder joins the offline cache the first time it is used).
-- **Tools 13 to 16** send the file to the companion server ([pdf-studio-server](https://github.com/TonyMcSauce/pdf-studio-server)) over HTTPS. It is processed in memory and deleted once the result is returned. For Protect, the password is sent along with the file.
+- **Tools 13 to 16 and 22** send the file to the companion server ([pdf-studio-server](https://github.com/TonyMcSauce/pdf-studio-server)) over HTTPS. It is processed in memory and deleted once the result is returned. For Protect and Unlock, the password is sent along with the file.
 - No analytics, no ads and no cookies. Only your theme choice is saved, in local storage.
 - Every library and font is bundled in `vendor/`, so the page makes no requests to third parties. A Content Security Policy enforces that, and only allows connections to the page itself and the companion server.
 
