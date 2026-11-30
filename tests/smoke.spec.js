@@ -708,7 +708,7 @@ test('crop refuses to remove the whole page', async ({ page }) => {
 });
 
 /* ── TXT to PDF ── */
-test('wrapText table', async ({ page }) => {
+test('wrapPlainText table', async ({ page }) => {
   const rows = [
     [['hello world', 50], ['hello', 'world']],
     [['abcdefghij', 50], ['abcde', 'fghij']],
@@ -717,14 +717,14 @@ test('wrapText table', async ({ page }) => {
     [['a\tb', 500], ['a    b']],
   ];
   for (const [[text, width], want] of rows) {
-    expect(await page.evaluate(([t, w]) => wrapText(t, s => s.length * 10, w), [text, width]), JSON.stringify(text)).toEqual(want);
+    expect(await page.evaluate(([t, w]) => wrapPlainText(t, s => s.length * 10, w), [text, width]), JSON.stringify(text)).toEqual(want);
   }
 });
 
-test('wrapText splits a very long word in linear time', async ({ page }) => {
+test('wrapPlainText splits a very long word in linear time', async ({ page }) => {
   const r = await page.evaluate(() => {
     let work = 0;
-    const lines = wrapText('x'.repeat(2000), s => { work += s.length; return s.length * 10; }, 50);
+    const lines = wrapPlainText('x'.repeat(2000), s => { work += s.length; return s.length * 10; }, 50);
     return { work, lines: lines.length };
   });
   expect(r.lines).toBe(400);
@@ -883,4 +883,36 @@ test('Unlock explains that locked files have no preview, and other tools go back
   await openTool(page, 'split');
   await expect(page.locator('#previewPlaceholderText')).toHaveText('Your pages will appear here');
   allowServerOnly();
+});
+
+/* ── Add Text, and shared global names ── */
+test('Add Text puts typed text on the page as real text', async ({ page }) => {
+  await openTool(page, 'text');
+  await page.setInputFiles('#textFileInput', await makePdf('typed', 1));
+  await expect(page.locator('#textBoxLayer')).toHaveClass(/active/);
+  await page.locator('#textBoxLayer').click({ position: { x: 60, y: 200 } });
+  await page.keyboard.type('Hello typed text');
+  await expect(page.locator('#addTextBtn')).toBeEnabled();
+  const out = await download(page, '#addTextBtn');
+  expect((await pageTexts(out))[0]).toContain('Hello typed text');
+});
+
+// Every script shares one global scope, so a second definition of a name silently replaces the first
+test('no two scripts define the same global name', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m => m[1]);
+  expect(scripts.length).toBeGreaterThan(10);
+  const seen = new Map(), clashes = [];
+  for (const file of scripts) {
+    const names = new Set();
+    for (const line of fs.readFileSync(path.join(__dirname, '..', file), 'utf8').split('\n')) {
+      const m = /^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(|^(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)\b/.exec(line);
+      if (m) names.add(m[1] || m[2]);
+    }
+    for (const name of names) {
+      if (seen.has(name)) clashes.push(`${name} is defined in both ${seen.get(name)} and ${file}`);
+      else seen.set(name, file);
+    }
+  }
+  expect(clashes).toEqual([]);
 });

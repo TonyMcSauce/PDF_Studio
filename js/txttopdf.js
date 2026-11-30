@@ -6,7 +6,7 @@
 
 /* Breaks text into lines no wider than maxWidth. measure(str) gives a width.
    Blank lines stay, tabs become four spaces, and a word too long for a line is cut into pieces that fit. */
-function wrapText(text, measure, maxWidth) {
+function wrapPlainText(text, measure, maxWidth) {
   const lines = [];
   const paragraphs = String(text).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
   for (const para of paragraphs) {
@@ -66,7 +66,7 @@ async function buildTextPdf(text, opts) {
   const perPage = Math.max(1, Math.floor((ph - 2 * margin) / lineHeight));
   let pages = 0;
   for (const section of sections) {
-    const lines = wrapText(drawable(section), s => font.widthOfTextAtSize(s, fontSize), pw - 2 * margin);
+    const lines = wrapPlainText(drawable(section), s => font.widthOfTextAtSize(s, fontSize), pw - 2 * margin);
     const count = Math.max(1, Math.ceil(lines.length / perPage));
     for (let p = 0; p < count; p++) {
       const page = doc.addPage([pw, ph]);
