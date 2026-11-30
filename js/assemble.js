@@ -80,12 +80,13 @@ function updateSplitHint() {
   $('splitPageCount').textContent = n ? `Document has ${n} pages` : '';
   if (n) { $('splitTo').value=n; $('splitFrom').max=$('splitTo').max=n; }
 }
-/* "1, 3, 5-8" -> [1,3,5,6,7,8]. Blank gives [] (field not used), anything invalid gives null. */
+/* "1, 3, 5-8" -> [1,3,5,6,7,8]. Blank gives [] (field not used), anything invalid gives null.
+   Pages can be separated by commas, semicolons or spaces, and ranges may have spaces around the dash. */
 function parsePageList(text, max) {
-  const parts = String(text || '').replace(/[–—]/g, '-').split(',').map(p => p.replace(/\s+/g, '')).filter(Boolean);
+  const tokens = String(text || '').replace(/[–—−]/g, '-').replace(/\s*-\s*/g, '-').split(/[,;\s]+/).filter(Boolean);
   const pages = new Set();
-  for (const part of parts) {
-    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+  for (const token of tokens) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(token);
     if (!m) return null;
     const a = +m[1], b = m[2] === undefined ? a : +m[2];
     if (a < 1 || b > max || a > b) return null;

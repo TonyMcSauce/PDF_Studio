@@ -64,11 +64,15 @@ async function unlockPdf(file, password) {
   const formData = new FormData();
   formData.append('file', file, file.name);
   formData.append('password', password);
-  const res = await fetch(`${CFG.SERVER_URL}/decrypt`, { method: 'POST', body: formData, mode: 'cors', signal: mkTimeout(90000) });
-  const raw = await res.text();                       // the server sends heartbeat spaces before the JSON
+  const asleep = 'Could not reach the conversion server. It may be waking up, so please try again in a minute.';
+  let raw;
+  try {
+    const res = await fetch(`${CFG.SERVER_URL}/decrypt`, { method: 'POST', body: formData, mode: 'cors', signal: mkTimeout(90000) });
+    raw = await res.text();                           // the server sends heartbeat spaces before the JSON
+  } catch (_) { throw new Error(asleep); }            // offline, timed out or the server is still starting
   let json;
   try { json = JSON.parse(raw.trim()); }
-  catch (_) { throw new Error(`Server error (${res.status}): ${raw.slice(0, 200)}`); }
+  catch (_) { throw new Error(asleep); }              // an error page instead of our JSON
   if (!json.ok) throw new Error(json.error || 'The server could not unlock this file');
   const bin = atob(json.data), out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);

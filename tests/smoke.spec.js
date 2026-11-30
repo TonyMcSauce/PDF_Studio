@@ -89,6 +89,13 @@ test('home shows every tool', async ({ page }) => {
   await expect(page.locator('.tool-card')).toHaveCount(26);
 });
 
+test('home counts match the tools shown', async ({ page }) => {
+  const n = await page.locator('.tool-card').count();
+  await expect(page.locator('.hero-facts b').first()).toHaveText(String(n));
+  await expect(page.locator('a.btn-ghost[href="#tools"]')).toContainText(`all ${n} tools`);
+  await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', new RegExp(`^${n} tools`));
+});
+
 test('merge combines PDFs and keeps text selectable', async ({ page }) => {
   const a = await makePdf('alpha', 2), b = await makePdf('beta', 1);
   await openTool(page, 'merge');
@@ -343,10 +350,15 @@ test('parsePageList table', async ({ page }) => {
     ['1, 3, 5-8', [1, 3, 5, 6, 7, 8]], ['8,1,1', [1, 8]], ['5–8', [5, 6, 7, 8]], ['1,,3,', [1, 3]], ['2-2', [2]],
     ['', []], [' ', []],
     ['0', null], ['11', null], ['5-3', null], ['a', null], ['1-', null],
+    ['1 3 5', [1, 3, 5]], ['1;3', [1, 3]], ['5−8', [5, 6, 7, 8]], ['1 - 3', [1, 2, 3]],
   ];
   for (const [text, want] of rows) {
     expect(await page.evaluate(t => parsePageList(t, 10), text), JSON.stringify(text)).toEqual(want);
   }
+});
+
+test('parsePageList never joins digits across a space', async ({ page }) => {
+  expect(await page.evaluate(() => parsePageList('1 2', 12))).toEqual([1, 2]);
 });
 
 test('split picks separate pages in page order', async ({ page }) => {
@@ -416,12 +428,26 @@ test('unlock reports a wrong password', async ({ page }) => {
   allowServerOnly();
 });
 
+test('unlock explains a server error page in plain words', async ({ page }) => {
+  await mockServer(page, (route, headers) => route.fulfill({ status: 502, headers, contentType: 'text/html', body: '<!DOCTYPE html><html><body>Bad gateway</body></html>' }));
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('try again in a minute');
+  await expect(page.locator('#toast')).not.toContainText('DOCTYPE');
+  await expect(page.locator('#unlockBtn')).toBeEnabled();
+  expect(errors.every(e => /Failed to load resource/.test(e))).toBe(true);   // the browser's own note about the 502
+  errors.length = 0;
+  allowServerOnly();
+});
+
 test('unlock survives an unreachable server', async ({ page }) => {
   await mockServer(page, route => route.abort());
   await openTool(page, 'unlock');
   await page.setInputFiles('#unlockFileInput', fakeLocked());
   await page.click('#unlockBtn');
-  await expect(page.locator('#toast')).toContainText('Unlock failed');
+  await expect(page.locator('#toast')).toContainText('Could not reach the conversion server');
+  await expect(page.locator('#toast')).not.toContainText('Failed to fetch');
   await expect(page.locator('#unlockBtn')).toBeEnabled();
   expect(errors).toEqual(['Failed to load resource: net::ERR_FAILED']);   // the browser's own note about the aborted request
   errors.length = 0;
@@ -603,6 +629,16 @@ test('wrapText table', async ({ page }) => {
   }
 });
 
+test('wrapText splits a very long word in linear time', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    let work = 0;
+    const lines = wrapText('x'.repeat(2000), s => { work += s.length; return s.length * 10; }, 50);
+    return { work, lines: lines.length };
+  });
+  expect(r.lines).toBe(400);
+  expect(r.work).toBeLessThan(40000);
+});
+
 const makeText = async (page, text) => { await openTool(page, 'txttopdf'); await page.fill('#txtInput', text); };
 
 test('TXT to PDF makes real text across pages', async ({ page }) => {
@@ -618,6 +654,13 @@ test('TXT to PDF keeps a very long word inside the page', async ({ page }) => {
   await makeText(page, `start ${word} end`);
   const joined = (await pageTexts(await download(page, '#txtBtn'))).join('').replace(/\s+/g, '');
   expect(joined).toContain(word);
+});
+
+test('TXT to PDF handles a 20,000 character word without freezing', async ({ page }) => {
+  const word = 'abcdefghij'.repeat(2000);
+  await makeText(page, word);
+  const joined = (await pageTexts(await download(page, '#txtBtn'))).join('').replace(/\s+/g, '');
+  expect(joined).toBe(word);
 });
 
 test('TXT to PDF replaces characters it cannot draw and says so', async ({ page }) => {

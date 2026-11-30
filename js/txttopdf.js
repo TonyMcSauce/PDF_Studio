@@ -16,13 +16,16 @@ function wrapText(text, measure, maxWidth) {
       const candidate = line === null ? word : line + ' ' + word;
       if (measure(candidate) <= maxWidth) { line = candidate; continue; }
       if (line !== null) lines.push(line);
+      // The word does not fit on the current line. Cut it into pieces that do, measuring each character once.
       let rest = word;
-      while (rest && measure(rest) > maxWidth) {
-        let n = rest.length;
-        while (n > 1 && measure(rest.slice(0, n)) > maxWidth) n--;
+      while (rest) {
+        let n = 0, w = 0;
+        while (n < rest.length) { const cw = measure(rest[n]); if (n > 0 && w + cw > maxWidth) break; w += cw; n++; }
+        if (n === rest.length && measure(rest) <= maxWidth) break;           // what is left fits on one line
+        while (n > 1 && measure(rest.slice(0, n)) > maxWidth) n--;           // kerning can make a piece slightly wider
         lines.push(rest.slice(0, n)); rest = rest.slice(n);
       }
-      line = rest;
+      line = rest === '' ? null : rest;
     }
     if (line !== null) lines.push(line);
   }
