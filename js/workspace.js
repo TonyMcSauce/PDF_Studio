@@ -609,7 +609,11 @@ $('wsSignUse').addEventListener('click', () => {
   const pt = WS.signPoint; wsCloseSign();
   if (pt) wsPlaceSign(pt.fx, pt.fy);
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); } });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); }
+  else if (!$('wsDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseDialog(); }
+});
 
 /* ── Redact and Mark up ── */
 // Text lines of a page as boxes in fractions of the page
@@ -651,6 +655,71 @@ function wsEndRedact() {
                      label: `Redaction, ${Math.round(w * WS.vp.width)} by ${Math.round(h * WS.vp.height)} pt` });
   WS.selId = id; wsChanged();
 }
+
+/* ── Export ──
+   Items become the overlays buildPdf already understands. With no redactions it is one buildPdf call.
+   With redactions it is two: the first flattens only the pages that have them, the second opens that result
+   and draws everything else on top, so text and pictures you added stay real instead of turning into pixels. */
+function wsToOverlay(it, vp, imgEl) {
+  const x = it.x * vp.width, y = it.y * vp.height, w = (it.w || 0) * vp.width, h = (it.h || 0) * vp.height;
+  if (it.kind === 'text') {
+    const r = wsResolveStyle(it.spec, it.ref);
+    return { type: 'text', text: it.text, size: r.size, x, y, padX: WS_PAD_X, padY: WS_PAD_Y, lineHeight: WS_LINE, color: r.color, font: r.font, bold: r.bold, italic: r.italic };
+  }
+  if (it.kind === 'image')  return { type: 'image', imgEl, opacity: 1, x, y, w, h };
+  if (it.kind === 'sign')   return { type: 'signature', imgEl, x, y, w, h };
+  if (it.kind === 'redact') return { type: 'redact', x, y, w, h, color: '#000000' };
+  return { type: 'annotation', tool: 'highlight', color: '#ffe94d', size: 1, x, y, w, h };       // mark
+}
+async function wsExport() {
+  const pics = new Map();
+  const picture = src => {
+    if (!pics.has(src)) pics.set(src, new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('A picture could not be read.')); im.src = src; }));
+    return pics.get(src);
+  };
+  const isRedact = it => it.kind === 'redact';
+  const usable = it => !(it.kind === 'text' && !String(it.text || '').trim());       // an empty text box adds nothing
+  const overlaysFor = async (pageIdx, desc, pick) => {
+    const vp = (await desc.pdfJsDoc.getPage(desc.pageNum)).getViewport({ scale: 1 }), out = [];
+    for (const it of wsItemsOf(pageIdx)) if (pick(it) && usable(it)) out.push(wsToOverlay(it, vp, it.src ? await picture(it.src) : null));
+    return out;
+  };
+  const withOverlays = (pages, pick) => Promise.all(pages.map(async (d, i) => ({ ...d, overlays: await overlaysFor(i, d, pick) })));
+
+  if (!WS.items.some(isRedact)) return buildPdf(await withOverlays(WS.pages, () => true));
+  const first = await buildPdf(await withOverlays(WS.pages, isRedact));              // pass 1: redactions only
+  if (!WS.items.some(it => !isRedact(it) && usable(it))) return first;
+  const doc2 = await pdfjsLib.getDocument({ data: first.slice() }).promise;          // pass 2: everything else, on top
+  const pages2 = Array.from({ length: doc2.numPages }, (_, i) => ({ pdfJsDoc: doc2, pageNum: i + 1, rotation: 0, overlays: [] }));
+  return buildPdf(await withOverlays(pages2, it => !isRedact(it)));
+}
+
+function wsOpenDialog() {
+  const count = st => WS.items.filter(i => wsStage(i.kind) === st).length;
+  const steps = [
+    [2, 'Redactions', 'Content under each black box is removed. Pages with redactions become pictures.'],
+    [3, 'Added items', 'Text boxes, images, signatures and highlights go on top, as real text where possible.'],
+  ];
+  const pages = new Set(WS.items.map(i => i.page)).size, n = WS.items.length;
+  $('wsDialogSub').textContent = `${n} change${n === 1 ? '' : 's'} across ${pages} page${pages === 1 ? '' : 's'}, applied in this order:`;
+  $('wsSteps').innerHTML = steps.map(([st, name, desc], i) =>
+    `<li class="${count(st) ? '' : 'off'}"><span class="ws-num">${i + 1}</span><span><strong>${name} (${count(st)})</strong><br><span class="ws-hint">${desc}</span></span></li>`).join('');
+  show($('wsDialog')); $('wsDialogGo').focus();
+}
+function wsCloseDialog() { hide($('wsDialog')); }
+async function wsRunDownload() {
+  wsCloseDialog();
+  loading(true, 'Building PDF…');
+  try {
+    dlBytes(await wsExport(), WS.name.replace(/\.pdf$/i, '') + '-edited.pdf');
+    toast('Downloaded. Your changes are still here if you want to keep editing.', 'success');
+  } catch (e) { console.warn(e); toast(`Could not build the PDF: ${e.message || e}`, 'error', 7000); }
+  finally { loading(false); }
+}
+$('wsDownload').addEventListener('click', wsOpenDialog);
+$('wsDialogCancel').addEventListener('click', wsCloseDialog);
+$('wsDialogGo').addEventListener('click', wsRunDownload);
+$('wsDialog').addEventListener('click', e => { if (e.target.id === 'wsDialog') wsCloseDialog(); });
 
 /* ── Wiring ── */
 $('openWorkspace').addEventListener('click', wsOpen);

@@ -1090,3 +1090,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-modal h2 { margin: 0 0 4px; font: 400 28px var(--display) }
 .ws-modal-row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px }
 #wsSignPad { width: 100%; aspect-ratio: 8 / 3; background: #fff; border: 1.5px dashed var(--rule-strong); border-radius: 6px; margin-top: 10px; touch-action: none; cursor: crosshair; display: block }
+.ws-steps { margin: 12px 0; padding: 0; list-style: none; display: grid; gap: 10px }
+.ws-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start }
+.ws-steps li.off { opacity: .45 }
+.ws-num { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; font: 500 11px var(--mono) }

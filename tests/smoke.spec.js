@@ -1402,3 +1402,132 @@ test('mark up on empty space does nothing', async ({ page }) => {
   await page.waitForTimeout(400);                                      // give the text lookup time to finish
   expect(await page.evaluate(() => WS.items.length)).toBe(0);
 });
+
+/* ── Workspace: export ── */
+// Where PDF.js puts each text item once the page is shown (view coordinates, y down), per page
+async function viewItems(file) {
+  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(file)) }).promise, out = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const pg = await doc.getPage(i), vp = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent();
+    out.push({ w: vp.width, h: vp.height, items: tc.items.filter(t => t.str.trim()).map(t => { const [vx, vy] = vp.convertToViewportPoint(t.transform[4], t.transform[5]); return { str: t.str, vx, vy }; }) });
+  }
+  return out;
+}
+// Draws the exported page in the browser and reports pixels
+async function renderStats(page, file, rect, n = 1) {
+  return page.evaluate(async ([b64, rect, n]) => {
+    const doc = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) }).promise, pg = await doc.getPage(n), vp = pg.getViewport({ scale: 1 });
+    const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    const ctx = cv.getContext('2d'); await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+    const [x, y, w, h] = rect, d = ctx.getImageData(x, y, w, h).data;
+    let dark = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 110 && d[i + 1] < 110 && d[i + 2] < 110) dark++;
+    const mid = ctx.getImageData(Math.round(x + w / 2), Math.round(y + h / 2), 1, 1).data;
+    return { dark, mid: [mid[0], mid[1], mid[2]], pageW: vp.width, pageH: vp.height };
+  }, [fs.readFileSync(file).toString('base64'), rect, n]);
+}
+const wsExportFile = async page => { await page.click('#wsDownload'); return download(page, '#wsDialogGo'); };
+const wsTextItem = (page, o) => page.evaluate(o => wsAdd({ kind: 'text', page: 0, x: 0.2, y: 0.3, w: 0, h: 0, text: 'POS', spec: { font: 'match', size: 12, color: 'match', bold: false, italic: false },
+  ref: { font: 'Arial', size: 11, color: '#000000' }, label: 'Text box', ...o }), o);
+const leadFor = size => (size * 1.25 - 1.117 * size) / 2 + 0.905 * size;      // where the first baseline sits inside a text box
+
+test('wsToOverlay maps each kind into the overlays buildPdf understands', async ({ page }) => {
+  const vp = { width: 600, height: 800 };
+  const run = it => page.evaluate(([it, vp]) => wsToOverlay(it, vp, null), [it, vp]);
+  const text = await run({ kind: 'text', x: 0.1, y: 0.2, w: 0, h: 0, text: 'Hi', spec: { font: 'match', size: 'match', color: 'match', bold: true, italic: false }, ref: { font: 'Times New Roman', size: 12, color: '#112233' } });
+  expect(text).toMatchObject({ type: 'text', text: 'Hi', x: 60, y: 160, size: 12, font: 'Times New Roman', color: '#112233', bold: true, italic: false, padX: 3, padY: 2, lineHeight: 1.25 });
+  expect(await run({ kind: 'image', x: 0.1, y: 0.2, w: 0.25, h: 0.1 })).toMatchObject({ type: 'image', x: 60, y: 160, w: 150, h: 80 });
+  expect(await run({ kind: 'sign', x: 0.5, y: 0.5, w: 0.2, h: 0.05 })).toMatchObject({ type: 'signature', x: 300, y: 400, w: 120, h: 40 });
+  expect(await run({ kind: 'redact', x: 0.1, y: 0.1, w: 0.5, h: 0.1 })).toMatchObject({ type: 'redact', x: 60, y: 80, w: 300, h: 80 });
+  expect(await run({ kind: 'mark', x: 0.1, y: 0.1, w: 0.5, h: 0.02 })).toMatchObject({ type: 'annotation', tool: 'highlight', x: 60, y: 80, w: 300, h: 16 });
+});
+
+test('export keeps typed text as real text', async ({ page }) => {
+  await wsWith(page, await makePdf('typed', 1));
+  await wsPlaceText(page);
+  await page.keyboard.type('Typed in the workspace'); await page.keyboard.press('Escape');
+  const out = await wsExportFile(page);
+  expect((await pageTexts(out))[0]).toContain('Typed in the workspace');
+  expect((await pageTexts(out))[0]).toContain('typed page 1 selectable');         // the original page text is still there
+});
+
+test('export places text where it was drawn, on a normal and a rotated page', async ({ page }) => {
+  for (const turn of [0, 90]) {
+    const doc = await PDFDocument.create(), pg = doc.addPage([595, 842]); if (turn) pg.setRotation(degrees(turn));
+    const file = path.join(tmp, `pos${turn}.pdf`); fs.writeFileSync(file, await doc.save());
+    await page.goto('/'); await wsWith(page, file);
+    await wsTextItem(page, {});
+    const [{ w, h, items }] = await viewItems(await wsExportFile(page));
+    const it = items.find(t => t.str === 'POS');
+    expect(Math.abs(it.vx - (0.2 * w + 3)), `x on a ${turn} degree page`).toBeLessThan(3);
+    expect(Math.abs(it.vy - (0.3 * h + 2 + leadFor(12))), `y on a ${turn} degree page`).toBeLessThan(3);
+  }
+});
+
+test('export uses each page\'s own size', async ({ page }) => {
+  const doc = await PDFDocument.create(); doc.addPage([595, 842]); doc.addPage([300, 400]);
+  const file = path.join(tmp, 'mixed.pdf'); fs.writeFileSync(file, await doc.save());
+  await wsWith(page, file);
+  await page.evaluate(() => { for (const [pg, text] of [[0, 'ONE'], [1, 'TWO']]) wsAdd({ kind: 'text', page: pg, x: 0.5, y: 0.5, w: 0, h: 0, text, spec: { font: 'match', size: 10, color: 'match', bold: false, italic: false }, ref: { font: 'Arial', size: 11, color: '#000000' }, label: text }); });
+  const pages = await viewItems(await wsExportFile(page));
+  for (const [i, str] of [[0, 'ONE'], [1, 'TWO']]) {
+    const it = pages[i].items.find(t => t.str === str);
+    expect(Math.abs(it.vx - (pages[i].w / 2 + 3))).toBeLessThan(3);
+    expect(Math.abs(it.vy - (pages[i].h / 2 + 2 + leadFor(10)))).toBeLessThan(3);
+  }
+  expect([pages[0].w, pages[1].w]).toEqual([595, 300]);
+});
+
+test('export keeps non-Latin text visible', async ({ page }) => {
+  await wsWith(page, await makePdf('ru', 1));
+  await wsTextItem(page, { text: 'ЖЖЖЖ', x: 0.3, y: 0.5, spec: { font: 'match', size: 28, color: 'match', bold: false, italic: false } });
+  const out = await wsExportFile(page);                                              // completes, with the letters drawn as a picture
+  const stats = await renderStats(page, out, [170, 405, 160, 50]);
+  expect(stats.dark).toBeGreaterThan(80);
+});
+
+test('redaction removes the text under it and added text stays real', async ({ page }) => {
+  await wsWith(page, await makePdf('secret', 1));                                    // "secret page 1 selectable" at 50, 780
+  await page.evaluate(() => wsAdd({ kind: 'redact', page: 0, x: 0.05, y: 0.04, w: 0.7, h: 0.05, label: 'Redaction' }));
+  await wsTextItem(page, { text: 'Visible note', y: 0.5 });
+  const out = await wsExportFile(page);
+  const text = (await pageTexts(out))[0];
+  expect(text).toContain('Visible note');
+  expect(text).not.toContain('selectable'); expect(text).not.toContain('secret');
+});
+
+test('images, signatures and highlights appear in the export', async ({ page }) => {
+  await wsWith(page, await makeFontPdf('look', 'Helvetica', 11));
+  const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 20; const x = c.getContext('2d'); x.fillStyle = '#c81e1e'; x.fillRect(0, 0, 20, 20); return c.toDataURL('image/png'); });
+  await page.evaluate(src => {
+    wsAdd({ kind: 'image', page: 0, x: 0.5, y: 0.5, w: 0.2, h: 0.14, src, label: 'Image' });
+    wsAdd({ kind: 'mark', page: 0, x: 60 / 595, y: 62 / 842, w: 200 / 595, h: 14 / 842, label: 'Highlight' });
+  }, png);
+  const out = await wsExportFile(page);
+  const img = await renderStats(page, out, [300, 430, 80, 80]);
+  expect(img.mid[0]).toBeGreaterThan(150); expect(img.mid[1]).toBeLessThan(90);       // the red picture is there
+  const hl = await renderStats(page, out, [62, 63, 4, 2]);
+  expect(hl.mid[0]).toBeGreaterThan(235); expect(hl.mid[2]).toBeLessThan(215); expect(hl.mid[1]).toBeGreaterThan(hl.mid[2]);   // yellow, not white
+});
+
+test('the download dialog lists the counts and closes with Escape', async ({ page }) => {
+  await wsWith(page, await makePdf('dlg', 1));
+  await page.evaluate(() => { wsAdd({ kind: 'redact', page: 0, x: 0.1, y: 0.1, w: 0.2, h: 0.05, label: 'Redaction' }); wsAdd({ kind: 'redact', page: 0, x: 0.1, y: 0.3, w: 0.2, h: 0.05, label: 'Redaction' }); });
+  await wsTextItem(page, {});
+  await page.click('#wsDownload');
+  await expect(page.locator('#wsDialog')).toBeVisible();
+  await expect(page.locator('#wsSteps')).toContainText('Redactions (2)');
+  await expect(page.locator('#wsSteps')).toContainText('Added items (1)');
+  await expect(page.locator('#wsDialog')).toContainText('on this device');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wsDialog')).toBeHidden();
+});
+
+test('a failing build keeps the work', async ({ page }) => {
+  await wsWith(page, await makePdf('boom', 1));
+  await wsTextItem(page, {});
+  await page.evaluate(() => { window.buildPdf = () => { throw new Error('boom'); }; });
+  await page.click('#wsDownload'); await page.click('#wsDialogGo');
+  await expect(page.locator('#toast')).toContainText('Could not build the PDF: boom');
+  expect(await page.evaluate(() => WS.items.length)).toBe(1);
+});
