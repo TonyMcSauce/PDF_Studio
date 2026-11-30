@@ -39,6 +39,10 @@ Images to PDF also accepts HEIC and WebP photos. Several results download togeth
 
 Files up to 100 MB are supported.
 
+## Edit PDF workspace
+
+Open it from the top of the home page. One PDF, several tools, one list of changes and one download. It works on your device and sends nothing anywhere.
+
 ## Privacy
 
 - **Tools 01 to 12, 17 to 21 and 23 to 26** never send your file anywhere. Once the page has loaded, they also work offline thanks to a service worker (the HEIC decoder joins the offline cache the first time it is used).
@@ -80,6 +84,7 @@ js/redact.js          Redact
 js/signature.js       Sign
 js/croppdf.js         Crop PDF
 js/txttopdf.js        TXT to PDF
+js/workspace.js       Edit PDF workspace
 js/server.js          Protect, Unlock and Office conversions (server-backed)
 js/imagekit.js        Photo decoding, encoding, metadata and ZIP helpers
 js/heic-worker.js     HEIC decoder (runs libheif in a Web Worker)

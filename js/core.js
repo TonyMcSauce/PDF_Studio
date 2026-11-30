@@ -150,6 +150,7 @@ function showHome() {
   if (typeof tbExit === 'function') tbExit();
   if (typeof imDeactivate === 'function') imDeactivate();
   if (typeof cpDeactivate === 'function') cpDeactivate();
+  if (typeof wsExit === 'function') wsExit();
 }
 function showEditor(tool) {
   hide($('homeScreen')); show($('editorScreen'));

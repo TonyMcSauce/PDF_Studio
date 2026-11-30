@@ -916,3 +916,49 @@ test('no two scripts define the same global name', async () => {
   }
   expect(clashes).toEqual([]);
 });
+
+/* ── Edit PDF workspace ── */
+async function wsWith(page, pdf) {
+  await page.click('#openWorkspace');
+  await page.setInputFiles('#wsFileInput', pdf);
+  await expect(page.locator('#wsPageCanvas')).toBeVisible();
+}
+
+test('workspace opens from the home page and returns home', async ({ page }) => {
+  await page.click('#openWorkspace');
+  await expect(page.locator('#workspaceScreen')).toBeVisible();
+  await expect(page.locator('#homeScreen')).toBeHidden();
+  await expect(page.locator('#homeBtn')).toBeVisible();
+  await page.click('#homeBtn');
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  await expect(page.locator('#workspaceScreen')).toBeHidden();
+});
+
+test('workspace loads a PDF and shows its pages', async ({ page }) => {
+  await wsWith(page, await makePdf('ws', 3));
+  await expect(page.locator('#wsThumbs .ws-thumb')).toHaveCount(3);
+  await expect(page.locator('#wsFileName')).toContainText('ws.pdf');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '0');
+  await page.locator('#wsThumbs .ws-thumb').nth(1).click();
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '1');
+  await expect(page.locator('#wsThumbs .ws-thumb').nth(1)).toHaveAttribute('aria-current', 'true');
+});
+
+test('workspace thumbnails render lazily', async ({ page }) => {
+  await wsWith(page, await makePdf('big', 60));
+  await expect(page.locator('.ws-thumb canvas[data-drawn]').first()).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await page.locator('.ws-thumb canvas[data-drawn]').count()).toBeLessThan(25);
+});
+
+test('workspace refuses a locked PDF', async ({ page }) => {
+  await page.click('#openWorkspace');
+  await page.setInputFiles('#wsFileInput', fixture('locked.pdf'));
+  await expect(page.locator('#toast')).toContainText('locked');
+  await expect(page.locator('#wsDrop')).toBeVisible();
+});
+
+test('the home page keeps all of its tools', async ({ page }) => {
+  await expect(page.locator('.tool-card')).toHaveCount(26);
+  await expect(page.locator('#openWorkspace')).toBeVisible();
+});

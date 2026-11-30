@@ -108,6 +108,15 @@
     </div>
   </section>
 
+  <section class="ws-feature" aria-label="Edit PDF workspace">
+    <button id="openWorkspace" class="ws-feature-btn" type="button">
+      <span class="ws-feature-kicker">New</span>
+      <span class="ws-feature-title">Edit PDF</span>
+      <span class="ws-feature-desc">Add text, place images, sign, mark up and redact on one document, then download once.</span>
+      <span class="ws-feature-go">Open the workspace <i class="fa-solid fa-arrow-right-long" aria-hidden="true"></i></span>
+    </button>
+  </section>
+
   <div id="tools" class="tool-sections">
     <section class="tool-group g-assemble" aria-labelledby="grp-01">
       <header class="group-head">
@@ -1196,6 +1205,43 @@
 </main>
 </div><!-- /editorScreen -->
 
+<!-- ═══════════════════════════════════════════════ -->
+<!-- EDIT PDF WORKSPACE                             -->
+<!-- ═══════════════════════════════════════════════ -->
+<div id="workspaceScreen" class="ws-screen hidden">
+  <header class="ws-bar">
+    <span id="wsFileName" class="ws-name">No PDF open</span>
+    <button id="wsUndo" class="ws-btn" type="button" disabled>Undo</button>
+    <button id="wsRedo" class="ws-btn" type="button" disabled>Redo</button>
+    <button id="wsDownload" class="ws-btn ws-primary" type="button" disabled>Download PDF <span class="ws-count" id="wsCount">0</span></button>
+  </header>
+  <nav id="wsTools" class="ws-tools" aria-label="Workspace tools">
+    <button class="ws-tool" type="button" data-ws-tool="select" aria-pressed="true"><i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i><span>Select</span></button>
+    <button class="ws-tool" type="button" data-ws-tool="text" aria-pressed="false"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Add text</span></button>
+    <button class="ws-tool" type="button" data-ws-tool="image" aria-pressed="false"><i class="fa-solid fa-image" aria-hidden="true"></i><span>Image</span></button>
+    <button class="ws-tool" type="button" data-ws-tool="redact" aria-pressed="false"><i class="fa-solid fa-eraser" aria-hidden="true"></i><span>Redact</span></button>
+    <button class="ws-tool" type="button" data-ws-tool="sign" aria-pressed="false"><i class="fa-solid fa-signature" aria-hidden="true"></i><span>Sign</span></button>
+    <button class="ws-tool" type="button" data-ws-tool="mark" aria-pressed="false"><i class="fa-solid fa-highlighter" aria-hidden="true"></i><span>Mark up</span></button>
+  </nav>
+  <div id="wsThumbs" class="ws-thumbs" aria-label="Pages"></div>
+  <section class="ws-stage-wrap" aria-label="Document">
+    <div id="wsDrop" class="ws-drop">
+      <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
+      <h2>Open a PDF to edit</h2>
+      <p>Drop it here or choose a file. Everything stays on this device.</p>
+      <input type="file" id="wsFileInput" accept="application/pdf" hidden/>
+      <button class="btn-primary" type="button" onclick="document.getElementById('wsFileInput').click()"><i class="fa-solid fa-upload"></i> Choose PDF</button>
+    </div>
+    <div id="wsStage" class="ws-stage hidden">
+      <div class="ws-page"><canvas id="wsPageCanvas"></canvas><div id="wsLayer" class="ws-layer"></div></div>
+    </div>
+  </section>
+  <aside class="ws-side">
+    <div id="wsInspector" class="ws-panel" aria-live="polite"></div>
+    <div class="ws-panel"><h3>Changes</h3><div id="wsChanges"></div></div>
+  </aside>
+</div>
+
 <script src="js/core.js" defer></script>
 <script src="js/imagekit.js" defer></script>
 <script src="js/assemble.js" defer></script>
@@ -1208,6 +1254,7 @@
 <script src="js/image.js" defer></script>
 <script src="js/croppdf.js" defer></script>
 <script src="js/txttopdf.js" defer></script>
+<script src="js/workspace.js" defer></script>
 <script src="js/server.js" defer></script>
 <script src="js/photo.js" defer></script>
 <script src="js/pdftoimages.js" defer></script>
