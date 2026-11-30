@@ -32,6 +32,14 @@ function wrapText(text, measure, maxWidth) {
   return lines;
 }
 
+/* Reads a text file's bytes: UTF-16 with a byte order mark, UTF-8 (with or without one), else Windows-1252 */
+function decodeText(bytes) {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }          // also drops a UTF-8 byte order mark
+  catch (_) { return new TextDecoder('windows-1252').decode(bytes); }
+}
+
 /* opts: { size: 'a4' | 'letter', fontSize: number, margin: number }  (points)
    Resolves { bytes, pages, replaced }: replaced counts characters Helvetica cannot draw, shown as "?". */
 async function buildTextPdf(text, opts) {
@@ -43,22 +51,30 @@ async function buildTextPdf(text, opts) {
 
   const known = new Map();
   let replaced = 0;
-  const clean = Array.from(String(text).replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\t/g, '    ')).map(ch => {
+  const drawable = str => Array.from(str.replace(/\r\n?/g, '\n').replace(/\t/g, '    ')).map(ch => {
     if (ch === '\n') return ch;
     if (!known.has(ch)) { try { font.encodeText(ch); known.set(ch, true); } catch { known.set(ch, false); } }
     if (known.get(ch)) return ch;
     replaced++; return '?';
   }).join('');
 
-  const lines = wrapText(clean, s => font.widthOfTextAtSize(s, fontSize), pw - 2 * margin);
+  // A form feed starts a new page; one at the very end does not add an empty page
+  const sections = String(text).replace(/^\uFEFF/, '').split('\f');
+  while (sections.length > 1 && !sections[sections.length - 1].trim()) sections.pop();
+
   const lineHeight = fontSize * 1.3;
   const perPage = Math.max(1, Math.floor((ph - 2 * margin) / lineHeight));
-  const pages = Math.max(1, Math.ceil(lines.length / perPage));
-  for (let p = 0; p < pages; p++) {
-    const page = doc.addPage([pw, ph]);
-    lines.slice(p * perPage, (p + 1) * perPage).forEach((line, i) => {
-      if (line) page.drawText(line, { x: margin, y: ph - margin - fontSize - i * lineHeight, size: fontSize, font, color: rgb(0, 0, 0) });
-    });
+  let pages = 0;
+  for (const section of sections) {
+    const lines = wrapText(drawable(section), s => font.widthOfTextAtSize(s, fontSize), pw - 2 * margin);
+    const count = Math.max(1, Math.ceil(lines.length / perPage));
+    for (let p = 0; p < count; p++) {
+      const page = doc.addPage([pw, ph]);
+      lines.slice(p * perPage, (p + 1) * perPage).forEach((line, i) => {
+        if (line) page.drawText(line, { x: margin, y: ph - margin - fontSize - i * lineHeight, size: fontSize, font, color: rgb(0, 0, 0) });
+      });
+    }
+    pages += count;
   }
   return { bytes: await doc.save(), pages, replaced };
 }
@@ -66,13 +82,13 @@ async function buildTextPdf(text, opts) {
 /* ── Panel ── */
 const TX = { name: '' };
 const txRefresh = () => { $('txtBtn').disabled = !$('txtInput').value.trim(); };
-$('txtInput').addEventListener('input', txRefresh);
+$('txtInput').addEventListener('input', () => { if (!$('txtInput').value.trim()) TX.name = ''; txRefresh(); });
 
 $('txtFileInput').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file || !okSize(file)) return;
   try {
-    $('txtInput').value = await file.text();
+    $('txtInput').value = decodeText(new Uint8Array(await file.arrayBuffer()));
     TX.name = IK.baseName(file.name);
     txRefresh();
   } catch (err) { console.warn(err); toast('That file could not be read as text.', 'error'); }

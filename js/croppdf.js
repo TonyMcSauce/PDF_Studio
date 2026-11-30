@@ -4,11 +4,12 @@
    page's crop box and media box, so text stays real and selectable.
    Shares globals (S, $, show, hide, toast, loading, dlBytes, buildPdf, cropBoxFor) from core.js. */
 
-const CP = { active: false, drag: null };
+const CP = { active: false, drag: null, exact: null };   // exact: margins in percent from the last drag, kept unrounded
 
-// The four margins in percent, kept inside 0 to 90
+// The four margins in percent: exact from a drag, otherwise as typed (kept inside 0 to 95)
 function cpMargins() {
-  const n = id => Math.min(90, Math.max(0, +$(id).value || 0));
+  if (CP.exact) return CP.exact;
+  const n = id => Math.min(95, Math.max(0, +$(id).value || 0));
   return { l: n('cropLeft'), t: n('cropTop'), r: n('cropRight'), b: n('cropBottom') };
 }
 
@@ -48,7 +49,7 @@ function cpActivate() {
   cpSync();
 }
 function cpDeactivate() {
-  CP.active = false; CP.drag = null;
+  CP.active = false; CP.drag = null; CP.exact = null;
   const layer = $('cropLayer'); if (!layer) return;
   layer.classList.remove('active'); layer.innerHTML = '';
 }
@@ -67,16 +68,20 @@ $('cropLayer').addEventListener('pointerdown', e => {
 $('cropLayer').addEventListener('pointermove', e => {
   if (!CP.drag) return;
   const a = CP.drag, b = cpPoint(e);
-  const pct = v => Math.min(90, Math.max(0, Math.round(v * 100)));
-  $('cropLeft').value = pct(Math.min(a.x, b.x));  $('cropRight').value  = pct(1 - Math.max(a.x, b.x));
-  $('cropTop').value  = pct(Math.min(a.y, b.y));  $('cropBottom').value = pct(1 - Math.max(a.y, b.y));
+  const pct = v => Math.min(100, Math.max(0, v * 100));
+  const m = { l: pct(Math.min(a.x, b.x)), r: pct(1 - Math.max(a.x, b.x)), t: pct(Math.min(a.y, b.y)), b: pct(1 - Math.max(a.y, b.y)) };
+  CP.exact = m;                                       // the crop uses these; the boxes only show them to one decimal
+  const shown = v => Math.round(v * 10) / 10;
+  $('cropLeft').value = shown(m.l); $('cropRight').value = shown(m.r);
+  $('cropTop').value  = shown(m.t); $('cropBottom').value = shown(m.b);
   cpDraw();
 });
 ['pointerup', 'pointercancel'].forEach(t => $('cropLayer').addEventListener(t, () => { CP.drag = null; }));
 
-['cropLeft', 'cropTop', 'cropRight', 'cropBottom'].forEach(id => $(id).addEventListener('input', cpDraw));
+['cropLeft', 'cropTop', 'cropRight', 'cropBottom'].forEach(id => $(id).addEventListener('input', () => { CP.exact = null; cpDraw(); }));
 $('cropResetBtn').addEventListener('click', () => {
   ['cropLeft', 'cropTop', 'cropRight', 'cropBottom'].forEach(id => { $(id).value = 0; });
+  CP.exact = null;
   cpDraw();
 });
 

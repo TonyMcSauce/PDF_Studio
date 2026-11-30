@@ -80,7 +80,7 @@ js/redact.js          Redact
 js/signature.js       Sign
 js/croppdf.js         Crop PDF
 js/txttopdf.js        TXT to PDF
-js/server.js          Protect and Office conversions (server-backed)
+js/server.js          Protect, Unlock and Office conversions (server-backed)
 js/imagekit.js        Photo decoding, encoding, metadata and ZIP helpers
 js/heic-worker.js     HEIC decoder (runs libheif in a Web Worker)
 js/photo.js           HEIC to JPG, Convert, Resize & Compress, Remove Photo Details
@@ -124,7 +124,7 @@ Drawing, redacting, signing, dragging watermarks and moving text boxes use Point
 
 ## Tests
 
-A Playwright suite in `tests/` checks the main tools end to end (merge, page numbers, watermark, redact, compress, add image, shortcuts, every photo tool with real HEIC and JPG fixtures, PDF to Images), that added text is real text, and that nothing contacts a third party. It runs on every push and pull request through GitHub Actions.
+A Playwright suite in `tests/` checks the main tools end to end (merge, page numbers, watermark, redact, compress, add image, shortcuts, every photo tool with real HEIC and JPG fixtures, PDF to Images, Split page lists, Crop PDF including rotated pages, TXT to PDF, and Unlock against a mocked server), that added text is real text, and that nothing contacts a third party. It runs on every push and pull request through GitHub Actions.
 
 ```bash
 cd tests && npm install && npx playwright install chromium && npx playwright test

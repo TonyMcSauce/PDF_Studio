@@ -61,18 +61,24 @@ $('applyPwdBtn').addEventListener('click', async () => {
    The file is never opened in the browser: PDF.js cannot read a locked PDF. */
 
 async function unlockPdf(file, password) {
-  const formData = new FormData();
-  formData.append('file', file, file.name);
-  formData.append('password', password);
   const asleep = 'Could not reach the conversion server. It may be waking up, so please try again in a minute.';
-  let raw;
-  try {
-    const res = await fetch(`${CFG.SERVER_URL}/decrypt`, { method: 'POST', body: formData, mode: 'cors', signal: mkTimeout(90000) });
-    raw = await res.text();                           // the server sends heartbeat spaces before the JSON
-  } catch (_) { throw new Error(asleep); }            // offline, timed out or the server is still starting
-  let json;
-  try { json = JSON.parse(raw.trim()); }
-  catch (_) { throw new Error(asleep); }              // an error page instead of our JSON
+  // One attempt: resolves the parsed reply, or null when the server was unreachable or answered with an error page
+  const attempt = async () => {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    formData.append('password', password);            // sent exactly as typed
+    try {
+      const res = await fetch(`${CFG.SERVER_URL}/decrypt`, { method: 'POST', body: formData, mode: 'cors', signal: mkTimeout(90000) });
+      return JSON.parse((await res.text()).trim());   // the server sends heartbeat spaces before the JSON
+    } catch (_) { return null; }                      // offline, timed out, still starting, or an error page
+  };
+  let json = await attempt();
+  if (!json) {                                        // Render's free tier sleeps: wake it, then try once more
+    try { await fetch(`${CFG.SERVER_URL}/ping`, { method: 'GET', mode: 'cors', signal: mkTimeout(60000) }); }
+    catch (_) { await new Promise(r => setTimeout(r, 4000)); }
+    json = await attempt();
+  }
+  if (!json) throw new Error(asleep);
   if (!json.ok) throw new Error(json.error || 'The server could not unlock this file');
   const bin = atob(json.data), out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -105,13 +111,16 @@ ulZone.addEventListener('dragover',  e => { e.preventDefault(); ulZone.classList
 ulZone.addEventListener('dragleave', () => ulZone.classList.remove('drag-over'));
 ulZone.addEventListener('drop', e => { e.preventDefault(); ulZone.classList.remove('drag-over'); ulSetFile(e.dataTransfer.files[0]); });
 
+$('unlockPassword').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !$('unlockBtn').disabled) { e.preventDefault(); $('unlockBtn').click(); }
+});
 $('unlockBtn').addEventListener('click', async () => {
   if (!UL.file) return;
   const btn = $('unlockBtn');
   btn.disabled = true;
   loading(true, 'Unlocking… (server may take 15s to wake)');
   try {
-    dlBytes(await unlockPdf(UL.file, $('unlockPassword').value.trim()), `${IK.baseName(UL.file.name)}-unlocked.pdf`);
+    dlBytes(await unlockPdf(UL.file, $('unlockPassword').value), `${IK.baseName(UL.file.name)}-unlocked.pdf`);
     $('unlockPassword').value = '';
     toast('✓ Unlocked PDF downloaded!', 'success');
   } catch (e) {

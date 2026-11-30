@@ -406,11 +406,11 @@ test('unlock sends the file and password and downloads the result', async ({ pag
   });
   await openTool(page, 'unlock');
   await page.setInputFiles('#unlockFileInput', fakeLocked());
-  await page.fill('#unlockPassword', 'secret');
+  await page.fill('#unlockPassword', ' secret ');                  // spaces at the edges are part of the password
   const out = await download(page, '#unlockBtn');
   expect(out).toContain('locked-unlocked.pdf');
   expect(sent).toContain('name="password"');
-  expect(sent).toContain('secret');
+  expect(sent).toContain('\r\n\r\n secret \r\n');
   expect((await pageTexts(out))[0]).toContain('opened page 1');
   await expect(page.locator('#unlockPassword')).toHaveValue('');
   allowServerOnly();
@@ -441,6 +441,37 @@ test('unlock explains a server error page in plain words', async ({ page }) => {
   allowServerOnly();
 });
 
+test('unlock wakes the server and retries once', async ({ page }) => {
+  let calls = 0;
+  const clean = fs.readFileSync(await makePdf('retried', 1));
+  await mockServer(page, (route, headers) => {
+    calls++;
+    if (calls === 1) return route.abort();
+    return route.fulfill({ status: 200, headers, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, data: clean.toString('base64'), filename: 'unlocked.pdf' }) });
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  const out = await download(page, '#unlockBtn');
+  expect(calls).toBe(2);
+  expect((await pageTexts(out))[0]).toContain('retried page 1');
+  expect(errors).toEqual(['Failed to load resource: net::ERR_FAILED']);   // the browser's note about the first attempt
+  errors.length = 0;
+  allowServerOnly();
+});
+
+test('unlock submits when Enter is pressed in the password box', async ({ page }) => {
+  const clean = fs.readFileSync(await makePdf('entered', 1));
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, contentType: 'application/json',
+    body: JSON.stringify({ ok: true, data: clean.toString('base64'), filename: 'unlocked.pdf' }) }));
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.fill('#unlockPassword', 'secret');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.press('#unlockPassword', 'Enter')]);
+  expect(dl.suggestedFilename()).toBe('locked-unlocked.pdf');
+  allowServerOnly();
+});
+
 test('unlock survives an unreachable server', async ({ page }) => {
   await mockServer(page, route => route.abort());
   await openTool(page, 'unlock');
@@ -449,7 +480,8 @@ test('unlock survives an unreachable server', async ({ page }) => {
   await expect(page.locator('#toast')).toContainText('Could not reach the conversion server');
   await expect(page.locator('#toast')).not.toContainText('Failed to fetch');
   await expect(page.locator('#unlockBtn')).toBeEnabled();
-  expect(errors).toEqual(['Failed to load resource: net::ERR_FAILED']);   // the browser's own note about the aborted request
+  expect(errors.length).toBeGreaterThan(0);                                // the browser's own notes about the aborted attempts
+  expect(errors.every(e => /Failed to load resource/.test(e))).toBe(true);
   errors.length = 0;
   allowServerOnly();
 });
@@ -607,6 +639,66 @@ test('dragging on the page draws the crop box', async ({ page }) => {
   }
 });
 
+test('pageViewBox is the crop box inside the media box, whichever way round', async ({ page }) => {
+  const media = { x: 0, y: 0, width: 612, height: 792 };
+  const rows = [
+    [{ x: -10, y: 0, width: 700, height: 900 }, media, [0, 0, 612, 792]],              // crop box sticks out past the page
+    [{ x: 612, y: 792, width: -612, height: -792 }, media, [0, 0, 612, 792]],          // reversed corners
+    [{ x: 100, y: 100, width: 200, height: 300 }, media, [100, 100, 200, 300]],        // ordinary smaller crop box
+    [{ x: 900, y: 900, width: 50, height: 50 }, media, [0, 0, 612, 792]],              // nowhere near the page
+  ];
+  for (const [crop, med, want] of rows) {
+    const r = await page.evaluate(a => pageViewBox(...a), [crop, med]);
+    expect([r.x, r.y, r.width, r.height], JSON.stringify(crop)).toEqual(want);
+  }
+});
+
+test('crop uses the visible page when the crop box sticks out past it', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  const pg = doc.addPage([595, 842]); pg.setCropBox(-50, -50, 700, 950); pg.drawText('wide crop box', { x: 100, y: 700, size: 18 });
+  const file = path.join(tmp, 'sticks-out.pdf'); fs.writeFileSync(file, await doc.save());
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', file);
+  await expect(page.locator('#cropPdfBtn')).toBeEnabled();
+  await setMargins(page, { Left: 10 });
+  const [b] = await boxesOf(await download(page, '#cropPdfBtn'));
+  near(b.crop, [59.5, 0, 535.5, 842]);
+});
+
+test('crop keeps trim, bleed and art boxes inside the new page', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  const pg = doc.addPage([595, 842]); pg.setTrimBox(0, 0, 595, 842); pg.setBleedBox(0, 0, 595, 842); pg.setArtBox(0, 0, 595, 842);
+  pg.drawText('print boxes', { x: 200, y: 400, size: 18 });
+  const file = path.join(tmp, 'print-boxes.pdf'); fs.writeFileSync(file, await doc.save());
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', file);
+  await expect(page.locator('#cropPdfBtn')).toBeEnabled();
+  await setMargins(page, { Left: 10, Right: 10 });
+  const out = await PDFDocument.load(fs.readFileSync(await download(page, '#cropPdfBtn')));
+  const p = out.getPages()[0];
+  for (const box of [p.getTrimBox(), p.getBleedBox(), p.getArtBox()]) near(box, [59.5, 0, 476, 842]);
+});
+
+test('a narrow box dragged near the edge keeps its exact width', async ({ page }) => {
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', await makePdf('narrow', 1));
+  await expect(page.locator('#cropLayer')).toHaveClass(/active/);
+  const box = await page.locator('#cropLayer').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.02, box.y + box.height * 0.1);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.08, box.y + box.height * 0.9, { steps: 5 });
+  await page.mouse.up();
+  expect(Math.abs(+(await page.inputValue('#cropRight')) - 92)).toBeLessThanOrEqual(1);   // used to be squeezed to 90
+  expect(Math.abs(+(await page.inputValue('#cropLeft')) - 2)).toBeLessThanOrEqual(1);
+  await expect(page.locator('#cropPdfBtn')).toBeEnabled();
+});
+
+test('crop radio buttons are grouped and labelled', async ({ page }) => {
+  await openTool(page, 'croppdf');
+  await page.setInputFiles('#cropPdfFileInput', await makePdf('labels', 1));
+  await expect(page.locator('#cropPdfControls fieldset legend')).toContainText('Apply to');
+});
+
 test('crop refuses to remove the whole page', async ({ page }) => {
   await openTool(page, 'croppdf');
   await page.setInputFiles('#cropPdfFileInput', await makePdf('gone', 1));
@@ -685,4 +777,39 @@ test('TXT to PDF loads a text file', async ({ page }) => {
   await page.setInputFiles('#txtFileInput', f);
   await expect(page.locator('#txtInput')).toHaveValue('from a file');
   expect(await download(page, '#txtBtn')).toContain('notes.pdf');
+});
+
+test('decodeText reads UTF-8, UTF-16 and Windows-1252 files', async ({ page }) => {
+  const rows = [
+    [[0xc3, 0xa9], 'é'], [[0xef, 0xbb, 0xbf, 0x41], 'A'], [[0xe9], 'é'],
+    [[0xff, 0xfe, 0x41, 0x00, 0x42, 0x00], 'AB'], [[0xfe, 0xff, 0x00, 0x41, 0x00, 0x42], 'AB'],
+  ];
+  for (const [bytes, want] of rows) {
+    expect(await page.evaluate(b => decodeText(new Uint8Array(b)), bytes), JSON.stringify(bytes)).toBe(want);
+  }
+});
+
+test('TXT to PDF opens an older Windows text file', async ({ page }) => {
+  await openTool(page, 'txttopdf');
+  await page.setInputFiles('#txtFileInput', { name: 'latin.txt', mimeType: 'text/plain', buffer: Buffer.from([0x63, 0x61, 0x66, 0xe9]) });
+  await expect(page.locator('#txtInput')).toHaveValue('café');
+});
+
+test('TXT to PDF starts a new page at a form feed', async ({ page }) => {
+  await makeText(page, 'first part\fsecond part');
+  const texts = await pageTexts(await download(page, '#txtBtn'));
+  expect(texts).toHaveLength(2);
+  expect(texts[0]).toContain('first part');
+  expect(texts[1]).toContain('second part');
+  await expect(page.locator('#toast')).not.toContainText('could not be drawn');
+});
+
+test('TXT to PDF forgets the old file name once the box is cleared', async ({ page }) => {
+  const f = path.join(tmp, 'oldname.txt'); fs.writeFileSync(f, 'from a file');
+  await openTool(page, 'txttopdf');
+  await page.setInputFiles('#txtFileInput', f);
+  await expect(page.locator('#txtInput')).toHaveValue('from a file');
+  await page.fill('#txtInput', '');
+  await page.fill('#txtInput', 'something new');
+  expect(await download(page, '#txtBtn')).toContain('text.pdf');
 });

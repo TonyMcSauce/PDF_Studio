@@ -270,7 +270,9 @@ async function phTransform(m, item, o) {
     const size = IK.fitSize(d.width, d.height, null);
     cv = IK.toCanvas(d, size.width, size.height, fmt === 'jpeg' ? '#ffffff' : null);
   } finally { IK.release(d); }
-  cv = m === 'rotateimg' ? IK.rotateCanvas(cv, o.rotate) : IK.cropCanvas(cv, IK.cropRect(cv.width, cv.height, o.ratio, o.align));
+  const full = cv;
+  cv = m === 'rotateimg' ? IK.rotateCanvas(full, o.rotate) : IK.cropCanvas(full, IK.cropRect(full.width, full.height, o.ratio, o.align));
+  full.width = full.height = 0;                       // give the big canvas's memory back right away (matters on phones)
   const blob = await IK.encode(cv, mime, fmt === 'png' ? undefined : o.quality);
   return { blob, name: `${IK.baseName(item.name)}-${m === 'rotateimg' ? 'rotated' : 'cropped'}.${IK.EXT[fmt]}`, width: cv.width, height: cv.height, format: fmt };
 }

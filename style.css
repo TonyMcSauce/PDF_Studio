@@ -960,3 +960,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .photo-body { padding: 9px 10px 10px }
 }
 @media (max-width: 380px) { .photo-gallery { grid-template-columns: 1fr } }
+
+/* crop pdf: the "Apply to" group looks like the other field labels */
+.crop-scope { border: 0; padding: 0; margin: 0; min-width: 0 }
+.crop-scope legend { padding: 0; margin-bottom: .4rem; font-family: var(--mono); font-size: .64rem; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--dim) }

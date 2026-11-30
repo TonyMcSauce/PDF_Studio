@@ -680,6 +680,16 @@ async function addRasterPage(doc, desc, quality) {
   page.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
 }
 
+/* The part of the page a viewer actually shows: the crop box inside the media box, whichever way round
+   their corners are written. Falls back to the media box when the two do not overlap. */
+function pageViewBox(cropBox, mediaBox) {
+  const norm = b => ({ x: Math.min(b.x, b.x + b.width), y: Math.min(b.y, b.y + b.height), width: Math.abs(b.width), height: Math.abs(b.height) });
+  const c = norm(cropBox), m = norm(mediaBox);
+  const x0 = Math.max(c.x, m.x), y0 = Math.max(c.y, m.y);
+  const x1 = Math.min(c.x + c.width, m.x + m.width), y1 = Math.min(c.y + c.height, m.y + m.height);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : m;
+}
+
 /* Where a crop drawn on the displayed page lands in the page's own (unrotated) PDF space.
    frac: { fx, fy, fw, fh } as fractions of the displayed page, origin top left.
    rotation: total clockwise turn of the page as displayed (0, 90, 180 or 270). */
@@ -729,9 +739,14 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false } = {}) {
       });
     }
     if (d.crop) {                                            // Crop PDF: hide everything outside the box
-      const b = cropBoxFor(page.getCropBox(), total, d.crop);
+      const b = cropBoxFor(pageViewBox(page.getCropBox(), page.getMediaBox()), total, d.crop);
       page.setCropBox(b.x, b.y, b.width, b.height);
       page.setMediaBox(b.x, b.y, b.width, b.height);
+      // Print boxes the file already had must not stay larger than the new page
+      const has = k => page.node.has(PDFLib.PDFName.of(k));
+      if (has('TrimBox'))  page.setTrimBox(b.x, b.y, b.width, b.height);
+      if (has('BleedBox')) page.setBleedBox(b.x, b.y, b.width, b.height);
+      if (has('ArtBox'))   page.setArtBox(b.x, b.y, b.width, b.height);
     }
   }
   return doc.save();
