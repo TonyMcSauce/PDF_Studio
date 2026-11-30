@@ -1716,3 +1716,75 @@ test('separate style clicks are separate undo steps', async ({ page }) => {
   await page.click('[data-ws-style="italic"]'); await page.click('[data-ws-style="bold"]');
   expect(await page.evaluate(() => WS.undo.length)).toBe(before + 2);
 });
+
+/* ── Workspace server client (server is mocked) ── */
+const wsJson = (route, headers, obj, pad = '') => route.fulfill({ status: 200, headers, contentType: 'application/json', body: pad + JSON.stringify(obj) });
+const wsCall = (page, expr) => page.evaluate(async code => {
+  try { return { ok: true, value: await (0, eval)(code) }; }
+  catch (e) { return { ok: false, code: e.code, message: e.message, isWsError: e instanceof WsServerError }; }
+}, expr);
+const BYTES = '[37, 80, 68, 70]';
+
+test('server client returns lines', async ({ page }) => {
+  await mockServer(page, (route, headers) => wsJson(route, headers, { ok: true, result: { pages: [{ pageIndex: 0, lines: [{ id: 'p0l0', text: 'Hello' }] }] } }));
+  const r = await wsCall(page, `wsServerLines(new Uint8Array(${BYTES}), 'a.pdf').then(x => x.pages[0].lines[0].id)`);
+  expect(r).toEqual({ ok: true, value: 'p0l0' });
+  allowServerOnly();
+});
+
+test('server client ignores the heartbeat spaces before the JSON', async ({ page }) => {
+  await mockServer(page, (route, headers) => wsJson(route, headers, { ok: true, result: { pages: [] } }, '     '));
+  expect(await wsCall(page, `wsServerLines(new Uint8Array(${BYTES}), 'a.pdf').then(x => x.pages.length)`)).toEqual({ ok: true, value: 0 });
+  allowServerOnly();
+});
+
+test('server client wakes a sleeping server and retries once', async ({ page }) => {
+  let tries = 0, pings = 0;
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (route.request().url().endsWith('/ping')) { pings++; return route.fulfill({ status: 200, headers, body: 'ok' }); }
+    if (++tries === 1) return route.abort();
+    return wsJson(route, headers, { ok: true, result: { pages: [] } });
+  });
+  expect(await wsCall(page, `wsServerLines(new Uint8Array(${BYTES}), 'a.pdf').then(x => x.pages.length)`)).toEqual({ ok: true, value: 0 });
+  expect(tries).toBe(2);
+  expect(pings).toBeGreaterThanOrEqual(1);
+  expect(errors.length).toBeGreaterThan(0);                                // the browser's own notes about the aborted attempts
+  expect(errors.every(e => /Failed to load resource/.test(e))).toBe(true);
+  errors.length = 0;
+  allowServerOnly();
+});
+
+test('server client throws unreachable after two failed attempts', async ({ page }) => {
+  await page.route(`${SERVER}/**`, route => route.request().url().endsWith('/ping')
+    ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: 'ok' }) : route.abort());
+  const r = await wsCall(page, `wsServerLines(new Uint8Array(${BYTES}), 'a.pdf')`);
+  expect(r.ok).toBe(false);
+  expect(r.isWsError).toBe(true);
+  expect(r.code).toBe('unreachable');
+  expect(errors.length).toBeGreaterThan(0);                                // the browser's own notes about the aborted attempts
+  expect(errors.every(e => /Failed to load resource/.test(e))).toBe(true);
+  errors.length = 0;
+  allowServerOnly();
+});
+
+test('server client throws a server error with the server message when ok is false', async ({ page }) => {
+  await mockServer(page, (route, headers) => wsJson(route, headers, { ok: false, error: 'This PDF is locked.' }));
+  const r = await wsCall(page, `wsServerLines(new Uint8Array(${BYTES}), 'a.pdf')`);
+  expect(r).toMatchObject({ ok: false, code: 'server', message: 'This PDF is locked.', isWsError: true });
+  allowServerOnly();
+});
+
+test('server client sends the edits and gives back the file and the report', async ({ page }) => {
+  let sent = '';
+  await mockServer(page, (route, headers) => {
+    sent = route.request().postDataBuffer().toString('latin1');
+    wsJson(route, headers, { ok: true, data: Buffer.from('%PDF-out').toString('base64'), report: [{ id: 'p0l0', status: 'applied' }] });
+  });
+  const r = await wsCall(page, `wsServerApply(new Uint8Array(${BYTES}), 'a.pdf', [{ id: 'p0l0', page: 0, newText: 'X' }], []).then(x => ({ text: new TextDecoder().decode(x.bytes), report: x.report }))`);
+  expect(r).toEqual({ ok: true, value: { text: '%PDF-out', report: [{ id: 'p0l0', status: 'applied' }] } });
+  expect(sent).toContain('name="edits"');
+  expect(sent).toContain('"newText":"X"');
+  expect(sent).toContain('name="redactions"');
+  allowServerOnly();
+});
