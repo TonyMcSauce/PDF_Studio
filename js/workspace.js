@@ -20,6 +20,9 @@ const WS = {
   textCache: {},      // page index -> text lines found by PDF.js
   defaults: { font: 'match', size: 'match', color: 'match', bold: false, italic: false },   // style for new text boxes
   lastRef: { font: 'Arial', size: 11, color: '#1b1b1b', name: '', note: '' },
+  pendingImage: null, // { src, ratio, name } chosen for the Image tool
+  sig: null,          // the drawn signature as a PNG data URL
+  signPoint: null,    // where the click was that opened the signature dialog
   hold: false,        // true while a control is being typed in, so the panel is not redrawn under the cursor
 };
 
@@ -34,9 +37,9 @@ const WS_FONTS = {
 const WS_HELP = {
   select: ['Select', 'Pick a tool on the left. All of them work on this same document, so you can add text, place images and redact without leaving.'],
   text:   ['Add text', 'Click the page to place a text box, then type.'],
-  image:  ['Image', 'Choose a picture, then click the page to place it.'],
+  image:  ['Image', 'Choose a picture, then click the page to place it. Drag the round handle to move it and the square corner to resize.'],
   redact: ['Redact', 'Drag over anything private to cover it.'],
-  sign:   ['Sign', 'Click where the signature should go.'],
+  sign:   ['Sign', 'Click where the signature should go. Draw it once and place it as often as you like.'],
   mark:   ['Mark up', 'Click a line of text to highlight it.'],
 };
 
@@ -178,7 +181,7 @@ function wsRenderChanges() {
   el.innerHTML = [2, 3].map(stage => {
     const rows = WS.items.filter(i => wsStage(i.kind) === stage); if (!rows.length) return '';
     return `<div class="ws-grp"><div class="ws-grp-h">${stage} ${names[stage]}</div>` + rows.map(i =>
-      `<div class="ws-row${i.id === WS.selId ? ' sel' : ''}" data-id="${i.id}"><div class="ws-row-t">${escHtml(i.label || i.kind)}` +
+      `<div class="ws-row${i.id === WS.selId ? ' sel' : ''}" data-id="${i.id}"><div class="ws-row-t">${i.src ? `<img class="ws-th" alt="" src="${escHtml(i.src)}">` : ''}${escHtml(i.label || i.kind)}` +
       `<small>Page ${i.page + 1}${i.meta ? ' · ' + escHtml(i.meta) : ''}</small></div>` +
       `<button class="ws-rm" type="button" data-ws-rm="${i.id}" aria-label="Remove this change">×</button></div>`).join('') + '</div>';
   }).join('');
@@ -208,7 +211,12 @@ function wsRenderInspector() {
   const sel = WS.selId !== null ? wsFind(WS.selId) : null, textSel = sel && sel.kind === 'text' ? sel : null;
   if (WS.tool === 'text' || (WS.tool === 'select' && textSel)) { $('wsInspector').innerHTML = wsTextPanel(textSel); return; }
   const [title, help] = WS_HELP[WS.tool] || WS_HELP.select;
-  $('wsInspector').innerHTML = `<h3>${title} <span class="ws-badge">On this device</span></h3><p>${help}</p>`;
+  let extra = '';
+  if (WS.tool === 'image') extra = WS.pendingImage
+    ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
+    : '<button class="ws-btn" type="button" data-ws-choose>Choose a picture</button>';
+  if (WS.tool === 'sign' && WS.sig) extra = '<button class="ws-link" type="button" data-ws-newsig>Draw a new signature</button>';
+  $('wsInspector').innerHTML = `<h3>${title} <span class="ws-badge">On this device</span></h3><p>${help}</p>${extra}`;
 }
 function wsRenderPanels() {
   document.querySelectorAll('#wsTools .ws-tool').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wsTool === WS.tool)));
@@ -488,6 +496,8 @@ $('wsInspector').addEventListener('click', e => {
   }
   else if (e.target.closest('[data-ws-reset]')) { wsSetSpec({ size: 'match' }); wsRefocusText(); }
   else if (e.target.closest('[data-ws-usedefault]')) { WS.defaults = { ...spec }; toast('New text boxes will use this style.'); }
+  else if (e.target.closest('[data-ws-choose]')) { $('wsImageInput').click(); }
+  else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Click the page to draw a new signature.', 'info'); }
 });
 $('wsInspector').addEventListener('change', e => {
   const k = e.target.dataset && e.target.dataset.wsK;
@@ -511,12 +521,88 @@ async function wsPlaceText(x, y) {
 document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e => {
   if (e.button !== 0 || e.target.closest('.ws-obj')) return;
   if (WS.tool === 'select') { wsPick(null); return; }
+  const lr0 = wsLayerRect(), fx = Math.min(1, Math.max(0, (e.clientX - lr0.left) / lr0.width)), fy = Math.min(1, Math.max(0, (e.clientY - lr0.top) / lr0.height));
+  if (WS.tool === 'image') { e.preventDefault(); wsPlaceImage(fx, fy); return; }
+  if (WS.tool === 'sign') { e.preventDefault(); wsPlaceSign(fx, fy); return; }
   if (WS.tool !== 'text') return;
   e.preventDefault();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // commits (or discards) the box being edited
   const lr = wsLayerRect();
   wsPlaceText(Math.min(0.96, Math.max(0, (e.clientX - lr.left) / lr.width)), Math.min(0.97, Math.max(0, (e.clientY - lr.top) / lr.height)));
 });
+
+/* ── Image and Sign ── */
+function wsPlacePicture(kind, src, ratio, label, wFrac, cx, cy) {
+  const lr = wsLayerRect();
+  let w = wFrac, h = w * lr.width * ratio / lr.height;
+  if (h > 0.9) { w = w * 0.9 / h; h = 0.9; }                          // never taller than the page
+  const x = Math.min(Math.max(0, cx - w / 2), 1 - w), y = Math.min(Math.max(0, cy - h / 2), Math.max(0, 1 - h));
+  const id = wsAdd({ kind, page: WS.cur, x, y, w, h, src, label });
+  WS.selId = id; wsChanged();
+  return id;
+}
+function wsPlaceImage(fx, fy) {
+  if (!WS.pendingImage) { toast('Choose a picture first.', 'error'); return; }
+  const im = WS.pendingImage;
+  wsPlacePicture('image', im.src, im.ratio, 'Image: ' + wsClip(im.name, 30), 0.25, fx, fy);
+  WS.pendingImage = null; WS.tool = 'select'; wsRenderPanels();       // placed: back to Select so the picture can be moved straight away
+}
+function wsPlaceSign(fx, fy) {
+  if (!WS.sig) { WS.signPoint = { fx, fy }; wsOpenSign(); return; }
+  wsPlacePicture('sign', WS.sig.src, WS.sig.ratio, 'Signature', 0.24, fx, fy);
+}
+$('wsImageInput').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { toast('Please choose a picture file.', 'error'); return; }
+  if (!okSize(file)) return;
+  try {
+    const src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
+    const dims = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => rej(new Error('This picture could not be opened.')); im.src = src; });
+    WS.pendingImage = { src, ratio: dims.h / dims.w, name: file.name };
+    wsRenderInspector(); toast('Click the page to place it.', 'info');
+  } catch (err) { toast(err.message || 'This picture could not be opened.', 'error'); }
+});
+
+// The signature pad. The finished signature is cropped to its ink and saved as a transparent PNG.
+const WS_PAD = { drawing: false, ink: false };
+function wsPadCtx() { return $('wsSignPad').getContext('2d'); }
+function wsPadClear() { const cv = $('wsSignPad'); wsPadCtx().clearRect(0, 0, cv.width, cv.height); WS_PAD.ink = false; }
+function wsOpenSign() { wsPadClear(); show($('wsSignDialog')); $('wsSignPad').focus(); }
+function wsCloseSign() { hide($('wsSignDialog')); WS.signPoint = null; }
+function wsCropInk(cv) {
+  const w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < x0) return null;
+  const pad = 8; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return out;
+}
+(function wsInitPad() {
+  const cv = $('wsSignPad'), ctx = wsPadCtx();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = '#1d3d8f';
+  const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.addEventListener('pointerdown', e => {
+    e.preventDefault(); cv.setPointerCapture(e.pointerId); WS_PAD.drawing = true; WS_PAD.ink = true;
+    const [x, y] = at(e); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 0.01, y); ctx.stroke();
+  });
+  cv.addEventListener('pointermove', e => { if (!WS_PAD.drawing) return; const [x, y] = at(e); ctx.lineTo(x, y); ctx.stroke(); });
+  const end = () => { WS_PAD.drawing = false; };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+})();
+$('wsSignClear').addEventListener('click', wsPadClear);
+$('wsSignCancel').addEventListener('click', wsCloseSign);
+$('wsSignDialog').addEventListener('click', e => { if (e.target.id === 'wsSignDialog') wsCloseSign(); });
+$('wsSignUse').addEventListener('click', () => {
+  const cropped = WS_PAD.ink ? wsCropInk($('wsSignPad')) : null;
+  if (!cropped) { toast('Draw your signature first.', 'error'); return; }
+  WS.sig = { src: cropped.toDataURL('image/png'), ratio: cropped.height / cropped.width };
+  const pt = WS.signPoint; wsCloseSign();
+  if (pt) wsPlaceSign(pt.fx, pt.fy);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); } });
 
 /* ── Wiring ── */
 $('openWorkspace').addEventListener('click', wsOpen);
@@ -526,7 +612,11 @@ wsDropEl.addEventListener('dragover',  e => { e.preventDefault(); wsDropEl.class
 wsDropEl.addEventListener('dragleave', () => wsDropEl.classList.remove('drag-over'));
 wsDropEl.addEventListener('drop', e => { e.preventDefault(); wsDropEl.classList.remove('drag-over'); wsLoad(e.dataTransfer.files[0]); });
 $('wsThumbs').addEventListener('click', e => { const t = e.target.closest('.ws-thumb'); if (t) wsGoto(+t.dataset.page); });
-$('wsTools').addEventListener('click', e => { const b = e.target.closest('.ws-tool'); if (!b) return; WS.tool = b.dataset.wsTool; wsRenderPanels(); });
+$('wsTools').addEventListener('click', e => {
+  const b = e.target.closest('.ws-tool'); if (!b) return;
+  WS.tool = b.dataset.wsTool; wsRenderPanels();
+  if (WS.tool === 'image' && !WS.pendingImage) $('wsImageInput').click();          // opens the file chooser right away
+});
 $('wsUndo').addEventListener('click', wsUndo);
 $('wsRedo').addEventListener('click', wsRedo);
 $('wsChanges').addEventListener('click', e => {

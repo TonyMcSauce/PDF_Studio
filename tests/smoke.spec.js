@@ -1280,3 +1280,70 @@ test('the font menu names the page font briefly', async ({ page }) => {
   await wsPlaceText(page);
   await expect(page.locator('#wsInspector select[data-ws-k="font"] option').first()).toHaveText('Same as page (Times)');
 });
+
+/* ── Workspace: Image and Sign ── */
+const wsClickPage = async (page, fx, fy) => {
+  const b = await page.locator('.ws-page').boundingBox();
+  await page.locator('.ws-page').click({ position: { x: b.width * fx, y: b.height * fy } });
+};
+
+test('image tool places a chosen picture', async ({ page }) => {
+  await wsWith(page, await makePdf('img', 1));
+  await page.click('[data-ws-tool="image"]');
+  await page.setInputFiles('#wsImageInput', fixture('gps.jpg'));
+  await page.waitForFunction(() => WS.pendingImage);
+  await wsClickPage(page, 0.4, 0.5);
+  const item = await page.evaluate(() => WS.items[0]);
+  expect(item.kind).toBe('image');
+  const lb = await page.locator('#wsLayer').boundingBox();
+  expect(Math.abs(item.w - 0.25)).toBeLessThan(0.01);
+  expect(Math.abs((item.h * lb.height) / (item.w * lb.width) - 160 / 240)).toBeLessThan(0.02);   // keeps the photo's shape
+  expect(item.src).toMatch(/^data:image\/jpeg/);
+  await expect(page.locator('#wsChanges .ws-th')).toHaveCount(1);
+  await expect(page.locator('.ws-image img')).toBeVisible();
+});
+
+test('image tool without a file asks for one', async ({ page }) => {
+  await wsWith(page, await makePdf('img', 1));
+  await page.click('[data-ws-tool="image"]');
+  await wsClickPage(page, 0.4, 0.5);
+  await expect(page.locator('#toast')).toContainText('Choose a picture first.');
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});
+
+const wsDraw = async page => {
+  const b = await page.locator('#wsSignPad').boundingBox();
+  await page.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.6);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.3, { steps: 6 });
+  await page.mouse.move(b.x + b.width * 0.8, b.y + b.height * 0.7, { steps: 6 });
+  await page.mouse.up();
+};
+
+test('sign tool draws once and places the same signature again', async ({ page }) => {
+  await wsWith(page, await makePdf('sig', 1));
+  await page.click('[data-ws-tool="sign"]');
+  await wsClickPage(page, 0.3, 0.5);
+  await expect(page.locator('#wsSignDialog')).toBeVisible();
+  await wsDraw(page);
+  await page.click('#wsSignUse');
+  await expect(page.locator('#wsSignDialog')).toBeHidden();
+  const items = await page.evaluate(() => WS.items.map(i => [i.kind, i.src.startsWith('data:image/png')]));
+  expect(items).toEqual([['sign', true]]);
+  await wsClickPage(page, 0.6, 0.7);
+  await expect(page.locator('#wsSignDialog')).toBeHidden();
+  const srcs = await page.evaluate(() => WS.items.map(i => i.src));
+  expect(srcs).toHaveLength(2); expect(srcs[0]).toBe(srcs[1]);
+});
+
+test('an empty signature is refused and Escape closes the dialog', async ({ page }) => {
+  await wsWith(page, await makePdf('sig', 1));
+  await page.click('[data-ws-tool="sign"]');
+  await wsClickPage(page, 0.3, 0.5);
+  await page.click('#wsSignUse');
+  await expect(page.locator('#toast')).toContainText('Draw your signature first.');
+  await expect(page.locator('#wsSignDialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#wsSignDialog')).toBeHidden();
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+});

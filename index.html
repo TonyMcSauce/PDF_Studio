@@ -1232,6 +1232,7 @@
       <input type="file" id="wsFileInput" accept="application/pdf" hidden/>
       <button class="btn-primary" type="button" onclick="document.getElementById('wsFileInput').click()"><i class="fa-solid fa-upload"></i> Choose PDF</button>
     </div>
+    <input type="file" id="wsImageInput" accept="image/*" hidden/>
     <div id="wsStage" class="ws-stage hidden">
       <div class="ws-page"><canvas id="wsPageCanvas"></canvas><div id="wsLayer" class="ws-layer"></div></div>
     </div>
@@ -1240,6 +1241,18 @@
     <div id="wsInspector" class="ws-panel" aria-live="polite"></div>
     <div class="ws-panel"><h3>Changes</h3><div id="wsChanges"></div></div>
   </aside>
+</div>
+<div id="wsSignDialog" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsSignTitle">
+  <div class="ws-modal">
+    <h2 id="wsSignTitle">Draw your signature</h2>
+    <p class="ws-hint">Use your mouse, finger or pen. It stays on this device.</p>
+    <canvas id="wsSignPad" width="960" height="360" aria-label="Signature pad"></canvas>
+    <div class="ws-modal-row">
+      <button id="wsSignClear" class="ws-btn" type="button">Clear</button>
+      <button id="wsSignCancel" class="ws-btn" type="button">Cancel</button>
+      <button id="wsSignUse" class="ws-btn ws-primary" type="button">Use signature</button>
+    </div>
+  </div>
 </div>
 
 <script src="js/core.js" defer></script>
