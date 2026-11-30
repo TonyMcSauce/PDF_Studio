@@ -44,7 +44,7 @@ const WS_HELP = {
   select: ['Select', 'Pick a tool on the left. All of them work on this same document, so you can add text, place images and redact without leaving.'],
   text:   ['Add text', 'Click the page to place a text box, then type.'],
   image:  ['Image', 'Choose a picture, then click the page to place it. Drag the round handle to move it and the square corner to resize.'],
-  redact: ['Redact', 'Drag over anything private. On export the text under each box is removed. In this version, pages with redactions become pictures; text you add stays real text.'],
+  redact: ['Redact', 'Drag over anything private. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
   sign:   ['Sign', 'Click where the signature should go. Draw it once and place it as often as you like.'],
   mark:   ['Mark up', 'Click a line of text to highlight it. Click the highlight again to take it away.'],
 };
@@ -255,7 +255,7 @@ function wsRenderInspector() {
     ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
     : '<button class="ws-btn" type="button" data-ws-choose>Choose a picture</button>';
   if (WS.tool === 'sign' && WS.sig) extra = '<button class="ws-link" type="button" data-ws-newsig>Draw a new signature</button>';
-  const badge = WS.tool === 'edit' ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>';
+  const badge = WS.tool === 'edit' || WS.tool === 'redact' ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>';
   $('wsInspector').innerHTML = `<h3>${title} ${badge}</h3><p>${help}</p>${extra}`;
 }
 function wsRenderPanels() {

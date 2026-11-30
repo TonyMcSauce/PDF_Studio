@@ -66,7 +66,7 @@ Compress never makes a file bigger: if the result would not be smaller, nothing 
 
 A page is flattened to an image in only two cases:
 
-- **Redact.** Pages with redactions are flattened so the hidden text is actually removed rather than just covered.
+- **Redact.** On Download the text and pictures under each box are removed for real on the server, and the page stays selectable. If the server cannot be reached you can download without the server steps, and the pages with redactions become pictures instead.
 - **Compress.** This tool re-renders pages at the quality you pick.
 
 ## Project structure

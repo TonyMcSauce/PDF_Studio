@@ -2171,3 +2171,38 @@ test('nothing is uploaded when there are no text edits or redactions', async ({ 
   expect(calls.apply).toBe(0);
   expect(out).toContain('-edited.pdf');
 });
+
+/* ── Workspace: redaction through the server (server is mocked) ── */
+test('redaction in the workspace goes to the server and the page stays selectable', async ({ page }) => {
+  const calls = await wsMockApply(page);
+  await wsWith(page, await makePdf('red', 1));
+  await wsAddRedact(page);
+  await page.click('#wsDownload');
+  const out = await download(page, '#wsDialogGo');
+  expect(calls.apply).toBe(1);
+  expect(calls.body).toContain('name="redactions"');
+  expect(calls.body).toContain('"color":"#000000"');
+  expect((await pageTexts(out))[0]).toContain('served page 1 selectable');          // real text, not a picture
+  allowServerOnly();
+});
+
+test('redact needs no notice but the download dialog says it uses the server', async ({ page }) => {
+  await wsMockApply(page);
+  await wsWith(page, await makePdf('red', 1));
+  await wsAddRedact(page);
+  await page.click('[data-ws-tool="redact"]');
+  await expect(page.locator('#wsNotice')).toBeHidden();
+  await expect(page.locator('#wsInspector .ws-badge')).toHaveText('Server');
+  await expect(page.locator('[data-ws-tool="redact"] .ws-srv-tag')).toHaveText('Server');
+  await page.click('#wsDownload');
+  await expect(page.locator('#wsDialog')).toContainText('send your PDF to our server');
+  await expect(page.locator('#wsSteps li', { hasText: 'Redactions (1)' })).toContainText('Server');
+  await expect(page.locator('#wsSteps li', { hasText: 'Added items' })).toContainText('On this device');
+});
+
+test('help text for Redact no longer says pages become pictures', async ({ page }) => {
+  await wsWith(page, await makePdf('red', 1));
+  await page.click('[data-ws-tool="redact"]');
+  await expect(page.locator('#wsInspector')).not.toContainText('become pictures');
+  await expect(page.locator('#wsInspector')).toContainText('removed for real');
+});
