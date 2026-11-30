@@ -40,6 +40,7 @@ const WS_FONTS = {
 };
 
 const WS_HELP = {
+  edit:   ['Edit text', 'Click a line of text to change its words. The server keeps the page\'s font when it can, otherwise a close match, and tells you what it used at Download.'],
   select: ['Select', 'Pick a tool on the left. All of them work on this same document, so you can add text, place images and redact without leaving.'],
   text:   ['Add text', 'Click the page to place a text box, then type.'],
   image:  ['Image', 'Choose a picture, then click the page to place it. Drag the round handle to move it and the square corner to resize.'],
@@ -65,7 +66,7 @@ async function wsLoad(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
     const old = WS.pages.length ? WS.pages[0].pdfJsDoc : null;
-    wsCloseDialog(false); wsCloseSign();
+    wsCloseDialog(false); wsCloseSign(); wsCloseNotice(false, false);
     WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
     wsDisarmChange();
     WS.pages = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
@@ -244,7 +245,8 @@ function wsRenderInspector() {
     ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
     : '<button class="ws-btn" type="button" data-ws-choose>Choose a picture</button>';
   if (WS.tool === 'sign' && WS.sig) extra = '<button class="ws-link" type="button" data-ws-newsig>Draw a new signature</button>';
-  $('wsInspector').innerHTML = `<h3>${title} <span class="ws-badge">On this device</span></h3><p>${help}</p>${extra}`;
+  const badge = WS.tool === 'edit' ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>';
+  $('wsInspector').innerHTML = `<h3>${title} ${badge}</h3><p>${help}</p>${extra}`;
 }
 function wsRenderPanels() {
   document.querySelectorAll('#wsTools .ws-tool').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wsTool === WS.tool)));
@@ -666,9 +668,55 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); }
+  if (!$('wsNotice').classList.contains('hidden')) { e.preventDefault(); wsCloseNotice(false); }
+  else if (!$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); }
   else if (!$('wsDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseDialog(); }
 });
+
+/* ── Edit text: the server notice and line detection ── */
+let wsNoticeAnswer = null;                       // resolves true or false when the notice is answered
+function wsAskNotice() {
+  return new Promise(resolve => {
+    wsNoticeAnswer = resolve;
+    WS.opener = document.activeElement; show($('wsNotice')); $('wsNoticeGo').focus();
+  });
+}
+function wsCloseNotice(answer, giveBack = true) {
+  const was = !$('wsNotice').classList.contains('hidden');
+  hide($('wsNotice'));
+  const done = wsNoticeAnswer; wsNoticeAnswer = null;
+  if (done) done(answer);
+  if (was && giveBack) wsFocusBack();
+}
+$('wsNoticeGo').addEventListener('click', () => wsCloseNotice(true));
+$('wsNoticeCancel').addEventListener('click', () => wsCloseNotice(false));
+$('wsNotice').addEventListener('click', e => { if (e.target.id === 'wsNotice') wsCloseNotice(false); });
+
+// True when the text lines of every page are in WS.lineCache. Asks first, once per document, and uploads only after a yes.
+async function wsEnsureLines() {
+  if (!WS.pages.length) return false;
+  if (Object.keys(WS.lineCache).length === WS.pages.length) return true;
+  const bytes = WS.bytes;
+  if (!WS.serverOk) {
+    if (!(await wsAskNotice()) || WS.bytes !== bytes) return false;
+    WS.serverOk = true;
+  }
+  loading(true, 'Finding the text on every page…');
+  try {
+    const found = await wsServerLines(bytes, WS.name);
+    if (WS.bytes !== bytes) return false;                              // another PDF was opened meanwhile
+    found.pages.forEach(pg => { WS.lineCache[pg.pageIndex] = pg; });
+    return true;
+  } catch (e) {
+    if (WS.bytes === bytes) toast(e.message || 'The server could not read this file.', 'error', 7000);
+    return false;
+  } finally { loading(false); }
+}
+async function wsStartEditTool() {
+  WS.tool = 'select'; wsRenderPanels();
+  const bytes = WS.bytes;
+  if (await wsEnsureLines() && WS.bytes === bytes) { WS.tool = 'edit'; wsRenderPanels(); }
+}
 
 /* ── Redact and Mark up ── */
 // Text lines of a page as boxes in fractions of the page
@@ -805,6 +853,7 @@ wsDropEl.addEventListener('drop', e => { e.preventDefault(); wsDropEl.classList.
 $('wsThumbs').addEventListener('click', e => { const t = e.target.closest('.ws-thumb'); if (t) wsGoto(+t.dataset.page); });
 $('wsTools').addEventListener('click', e => {
   const b = e.target.closest('.ws-tool'); if (!b) return;
+  if (b.dataset.wsTool === 'edit') { wsStartEditTool(); return; }
   WS.tool = b.dataset.wsTool; wsRenderPanels();
   if (WS.tool === 'image' && !WS.pendingImage) $('wsImageInput').click();          // opens the file chooser right away
 });
@@ -825,7 +874,7 @@ $('wsChanges').addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if ($('workspaceScreen').classList.contains('hidden')) return;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-  const dialogOpen = !$('wsSignDialog').classList.contains('hidden') || !$('wsDialog').classList.contains('hidden');
+  const dialogOpen = !$('wsSignDialog').classList.contains('hidden') || !$('wsDialog').classList.contains('hidden') || !$('wsNotice').classList.contains('hidden');
   const typing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
   if (mod && key === 's') {
     e.preventDefault();

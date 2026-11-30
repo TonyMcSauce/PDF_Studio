@@ -1094,3 +1094,9 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start }
 .ws-steps li.off { opacity: .45 }
 .ws-num { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; font: 500 11px var(--mono) }
+
+/* Edit text: the Server label on the tool and in the panel */
+.ws-srv-tag { font: 600 8px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #0f766e !important; background: rgba(13, 148, 136, .14); border-radius: 4px; padding: 2px 4px }
+.ws-badge.ws-srv { color: #0f766e; background: rgba(13, 148, 136, .14) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ws-srv-tag, :root:not([data-theme="light"]) .ws-badge.ws-srv { color: #5eead4 !important } }
+:root[data-theme="dark"] .ws-srv-tag, :root[data-theme="dark"] .ws-badge.ws-srv { color: #5eead4 !important }

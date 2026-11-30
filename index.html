@@ -1218,6 +1218,7 @@
   </header>
   <nav id="wsTools" class="ws-tools" aria-label="Workspace tools">
     <button class="ws-tool" type="button" data-ws-tool="select" aria-pressed="true"><i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i><span>Select</span></button>
+    <button class="ws-tool" type="button" data-ws-tool="edit" aria-pressed="false"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>Edit text</span><span class="ws-srv-tag">Server</span></button>
     <button class="ws-tool" type="button" data-ws-tool="text" aria-pressed="false"><i class="fa-solid fa-font" aria-hidden="true"></i><span>Add text</span></button>
     <button class="ws-tool" type="button" data-ws-tool="image" aria-pressed="false"><i class="fa-solid fa-image" aria-hidden="true"></i><span>Image</span></button>
     <button class="ws-tool" type="button" data-ws-tool="redact" aria-pressed="false"><i class="fa-solid fa-eraser" aria-hidden="true"></i><span>Redact</span></button>
@@ -1252,6 +1253,16 @@
       <button id="wsSignClear" class="ws-btn" type="button">Clear</button>
       <button id="wsSignCancel" class="ws-btn" type="button">Cancel</button>
       <button id="wsSignUse" class="ws-btn ws-primary" type="button">Use signature</button>
+    </div>
+  </div>
+</div>
+<div id="wsNotice" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsNoticeTitle">
+  <div class="ws-modal">
+    <h2 id="wsNoticeTitle">Edit text works on our server</h2>
+    <p class="ws-hint">To change words that are already on the page, your PDF is sent to our conversion server over HTTPS and deleted as soon as the answer is back. Everything else in this workspace stays on this device.</p>
+    <div class="ws-modal-row">
+      <button id="wsNoticeCancel" class="ws-btn" type="button">Not now</button>
+      <button id="wsNoticeGo" class="ws-btn ws-primary" type="button">Continue</button>
     </div>
   </div>
 </div>

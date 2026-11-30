@@ -1843,3 +1843,93 @@ test('loading another PDF forgets text edits and line detection', async ({ page 
   const r = await page.evaluate(() => ({ n: WS.items.length, cache: Object.keys(WS.lineCache).length, ok: WS.serverOk, len: WS.bytes.length }));
   expect(r).toEqual({ n: 0, cache: 0, ok: false, len: fs.statSync(next).size });
 });
+
+/* ── Workspace: Edit text notice and line detection (server is mocked) ── */
+const wsLinePage = (i, lines = []) => ({ pageIndex: i, width: 595, height: 842, rotation: 0, lines });
+// Answers /ping and /edit-pdf/lines; `calls.lines` counts the line requests
+async function wsMockLines(page, pagesFor = n => Array.from({ length: n }, (_, i) => wsLinePage(i))) {
+  const calls = { lines: 0 };
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    const url = route.request().url();
+    if (url.endsWith('/ping')) return route.fulfill({ status: 200, headers, body: 'ok' });
+    if (url.endsWith('/edit-pdf/lines')) { calls.lines++; return wsJson(route, headers, { ok: true, result: { pages: pagesFor(2) } }); }
+    return route.fulfill({ status: 404, headers, body: '' });
+  });
+  return calls;
+}
+
+test('Edit text asks once before anything is uploaded', async ({ page }) => {
+  const calls = await wsMockLines(page);
+  await wsWith(page, await makePdf('notice', 2));
+  await page.click('[data-ws-tool="edit"]');
+  await expect(page.locator('#wsNotice')).toBeVisible();
+  expect(await page.evaluate(() => !!document.activeElement.closest('#wsNotice'))).toBe(true);
+  expect(calls.lines).toBe(0);
+  await page.click('#wsNoticeGo');
+  await expect(page.locator('#wsNotice')).toBeHidden();
+  await expect(page.locator('[data-ws-tool="edit"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(calls.lines).toBe(1);
+  await page.click('[data-ws-tool="select"]');
+  await page.click('[data-ws-tool="edit"]');                                  // the second use on this document needs no notice
+  await expect(page.locator('#wsNotice')).toBeHidden();
+  await expect(page.locator('[data-ws-tool="edit"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(calls.lines).toBe(1);
+  allowServerOnly();
+});
+
+test('declining the notice leaves the tool on Select and uploads nothing', async ({ page }) => {
+  const calls = await wsMockLines(page);
+  await wsWith(page, await makePdf('notice', 2));
+  await page.click('[data-ws-tool="edit"]');
+  await page.click('#wsNoticeCancel');
+  await expect(page.locator('#wsNotice')).toBeHidden();
+  expect(await page.evaluate(() => WS.tool)).toBe('select');
+  expect(calls.lines).toBe(0);
+  expect(await page.evaluate(() => document.activeElement.dataset.wsTool)).toBe('edit');     // focus went back to where it was
+});
+
+test('lines are fetched once for the whole document and cached', async ({ page }) => {
+  const calls = await wsMockLines(page);
+  await wsWith(page, await makePdf('cache', 2));
+  await page.click('[data-ws-tool="edit"]'); await page.click('#wsNoticeGo');
+  await expect(page.locator('[data-ws-tool="edit"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#wsThumbs .ws-thumb[data-page="1"]');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '1');
+  expect(await page.evaluate(() => Object.keys(WS.lineCache).length)).toBe(2);
+  expect(calls.lines).toBe(1);
+  allowServerOnly();
+});
+
+test('server down during line detection shows a message and loses nothing', async ({ page }) => {
+  await page.route(`${SERVER}/**`, route => route.request().url().endsWith('/ping')
+    ? route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: 'ok' }) : route.abort());
+  await wsWith(page, await makePdf('down', 1));
+  await wsAddRedact(page);
+  await page.click('[data-ws-tool="edit"]'); await page.click('#wsNoticeGo');
+  await expect(page.locator('#toast')).toContainText('Could not reach the conversion server');
+  expect(await page.evaluate(() => ({ tool: WS.tool, items: WS.items.length, ok: WS.serverOk }))).toEqual({ tool: 'select', items: 1, ok: true });
+  expect(errors.every(e => /Failed to load resource/.test(e))).toBe(true);
+  errors.length = 0;
+  allowServerOnly();
+});
+
+test('loading another PDF closes the notice and ignores a late answer', async ({ page }) => {
+  let release;
+  const gate = new Promise(r => { release = r; });
+  await page.route(`${SERVER}/**`, async route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (route.request().url().endsWith('/ping')) return route.fulfill({ status: 200, headers, body: 'ok' });
+    await gate;
+    return wsJson(route, headers, { ok: true, result: { pages: [wsLinePage(0)] } });
+  });
+  await wsWith(page, await makePdf('late', 1));
+  await page.click('[data-ws-tool="edit"]');
+  await expect(page.locator('#wsNotice')).toBeVisible();
+  await page.setInputFiles('#wsFileInput', await makePdf('other', 1));          // the notice is open: loading closes it
+  await expect(page.locator('#wsFileName')).toContainText('other.pdf');
+  await expect(page.locator('#wsNotice')).toBeHidden();
+  expect(await page.evaluate(() => ({ tool: WS.tool, ok: WS.serverOk }))).toEqual({ tool: 'select', ok: false });
+  release();
+  allowServerOnly();
+});
