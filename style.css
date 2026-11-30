@@ -1113,3 +1113,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-warn { color: #b45309; font-size: 12px; margin: 8px 0 }
 .ws-style-row { display: flex; gap: 6px; margin: 8px 0 }
 .ws-style-row .ws-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent) }
+
+/* Redact: the Find text box */
+.ws-find { display: grid; gap: 4px; margin: 10px 0 8px; font: 500 11px/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--dim) }
+.ws-find input { font: 400 14px/1.3 var(--sans, inherit); text-transform: none; letter-spacing: 0; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; width: 100% }
+.ws-find input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }

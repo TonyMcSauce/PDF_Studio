@@ -2304,3 +2304,111 @@ test('a row in the report is marked when letters could not be drawn', async ({ p
   await expect(page.locator('#wsReport')).toContainText('could not be drawn');
   allowServerOnly();
 });
+
+/* ── Workspace: click a line to redact it, and Find text ── */
+const wsClickAt = async (page, fx, fy) => {
+  const b = await page.locator('#wsLayer').boundingBox();
+  await page.mouse.click(b.x + b.width * fx, b.y + b.height * fy);
+};
+const wsRedactions = page => page.evaluate(() => WS.items.filter(i => i.kind === 'redact').map(i => ({ id: i.id, page: i.page, x: i.x, y: i.y, w: i.w, h: i.h, label: i.label, pw: i.pw })));
+const wsFind = async (page, q) => { await page.fill('#wsFindText', q); await page.click('[data-ws-find]'); };
+
+test('clicking a line with the Redact tool redacts that whole line', async ({ page }) => {
+  await wsWith(page, await makePdf('click', 1));                                      // "click page 1 selectable" at 50, 780 (size 18)
+  await page.click('[data-ws-tool="redact"]');
+  await wsClickAt(page, 120 / 595, 58 / 842);
+  await expect(page.locator('#wsChanges .ws-row')).toHaveCount(1);
+  const [r] = await wsRedactions(page);
+  expect(r.label).toContain('click page 1 selectable');
+  expect(r.x * 595).toBeLessThan(50); expect(r.x * 595).toBeGreaterThan(44);          // starts at the line, with a little room
+  expect((r.x + r.w) * 595).toBeGreaterThan(190);
+  expect(await page.evaluate(() => WS.undo.length)).toBe(1);
+});
+
+test('clicking where there is no text explains how to draw a box instead', async ({ page }) => {
+  await wsWith(page, await makePdf('click', 1));
+  await page.click('[data-ws-tool="redact"]');
+  await wsClickAt(page, 0.5, 0.3);                                                    // empty page, inside the visible area
+  await expect(page.locator('#toast')).toContainText('Drag to draw a box');
+  expect((await wsRedactions(page)).length).toBe(0);
+});
+
+test('dragging a box still works and clicking a line does not add two', async ({ page }) => {
+  await wsWith(page, await makePdf('drag', 1));
+  await wsAddRedact(page);
+  expect((await wsRedactions(page)).length).toBe(1);
+});
+
+test('Find text marks every match on every page as one undo step, case blind', async ({ page }) => {
+  await wsWith(page, await makePdf('find', 2));                                       // "find page N selectable" on each page
+  await page.click('[data-ws-tool="redact"]');
+  await wsFind(page, 'PAGE');
+  await expect(page.locator('#wsFindNote')).toContainText('Marked 2 matches on 2 pages');
+  const reds = await wsRedactions(page);
+  expect(reds.map(r => r.page)).toEqual([0, 1]);
+  const full = 190;                                                                    // the line is about 230 pt wide; the word "page" is about 40
+  for (const r of reds) {
+    expect(r.w * 595).toBeGreaterThan(30); expect(r.w * 595).toBeLessThan(60);
+    expect(r.x * 595).toBeGreaterThan(50 + 25); expect(r.x * 595).toBeLessThan(50 + 55);
+  }
+  void full;
+  expect(await page.evaluate(() => WS.undo.length)).toBe(1);
+  await page.click('#wsUndo');
+  expect((await wsRedactions(page)).length).toBe(0);
+});
+
+test('Find text reports no matches and empty searches, and Enter starts it', async ({ page }) => {
+  await wsWith(page, await makePdf('none', 1));
+  await page.click('[data-ws-tool="redact"]');
+  await page.click('[data-ws-find]');
+  await expect(page.locator('#wsFindNote')).toContainText('Type something to find');
+  await page.fill('#wsFindText', 'zebra'); await page.press('#wsFindText', 'Enter');
+  await expect(page.locator('#wsFindNote')).toContainText('No matches');
+  await page.fill('#wsFindText', 'selectable'); await page.press('#wsFindText', 'Enter');
+  await expect(page.locator('#wsFindNote')).toContainText('Marked 1 match on 1 page');
+  await expect(page.locator('#wsFindText')).toHaveValue('selectable');               // the box keeps what was typed
+});
+
+test('Find text is ignored when another PDF is opened while it runs', async ({ page }) => {
+  await wsWith(page, await makePdf('first', 1));
+  await page.click('[data-ws-tool="redact"]');
+  await page.evaluate(() => { const f = wsPageText; window.wsPageText = async i => { await new Promise(r => setTimeout(r, 400)); return f(i); }; });
+  await wsFind(page, 'page');
+  await page.setInputFiles('#wsFileInput', await makePdf('second', 1));
+  await expect(page.locator('#wsFileName')).toContainText('second.pdf');
+  await page.waitForTimeout(900);
+  expect((await wsRedactions(page)).length).toBe(0);
+});
+
+test('a redaction made by Find text goes to the server in page coordinates', async ({ page }) => {
+  const calls = await wsMockApply(page);
+  await wsWith(page, await makePdf('send', 1));                                       // "send page 1 selectable" at 50, 780 (size 18)
+  await page.click('[data-ws-tool="redact"]');
+  await wsFind(page, 'selectable');
+  await page.click('#wsDownload');
+  await download(page, '#wsDialogGo');
+  const [x0, y0, x1, y1] = JSON.parse(/"bbox":(\[[^\]]*\])/.exec(calls.body)[1]);
+  expect(x0).toBeGreaterThan(140); expect(x0).toBeLessThan(165);                      // the last word of the line
+  expect(x1).toBeGreaterThan(x0 + 60); expect(x1).toBeLessThan(250);
+  expect(y0).toBeGreaterThan(40); expect(y0).toBeLessThan(55);                        // in points from the top of the page
+  expect(y1).toBeGreaterThan(62); expect(y1).toBeLessThan(75);
+  allowServerOnly();
+});
+
+test('Find text really removes the words in the real server file (optional)', async ({ page }) => {
+  test.skip(!process.env.SERVER_E2E, 'set SERVER_E2E to the address of a local server to run this');
+  test.setTimeout(60000);
+  await page.route(`${SERVER}/**`, async route => {
+    const response = await route.fetch({ url: route.request().url().replace(SERVER, process.env.SERVER_E2E) });
+    await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
+  });
+  await wsWith(page, await makePdf('real', 1));
+  await page.click('[data-ws-tool="redact"]');
+  await wsFind(page, 'selectable');
+  await page.click('#wsDownload');
+  const out = await download(page, '#wsDialogGo');
+  const text = (await pageTexts(out))[0];
+  expect(text).not.toContain('selectable');
+  expect(text).toContain('real page 1');                                              // the rest of the line survives
+  allowServerOnly();
+});

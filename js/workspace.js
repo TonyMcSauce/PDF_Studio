@@ -26,6 +26,8 @@ const WS = {
   signPoint: null,    // where the click was that opened the signature dialog
   hold: false,        // true while a control is being typed in, so the panel is not redrawn under the cursor
   busy: false,        // true while a Download is running, so a second one cannot start
+  findQuery: '',      // what the Redact panel's Find text box holds
+  findNote: '',       // the line under it saying how the last search went
   opener: null,       // the control that opened a dialog, so focus can go back to it
   bytes: null,        // the opened PDF's bytes, kept so the server steps can send the original at Download
   lineCache: {},      // page index -> text lines the server found (filled by Edit text)
@@ -45,7 +47,7 @@ const WS_HELP = {
   select: ['Select', 'Pick a tool on the left. All of them work on this same document, so you can add text, place images and redact without leaving.'],
   text:   ['Add text', 'Click the page to place a text box, then type.'],
   image:  ['Image', 'Choose a picture, then click the page to place it. Drag the round handle to move it and the square corner to resize.'],
-  redact: ['Redact', 'Drag over anything private. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
+  redact: ['Redact', 'Click a line to redact it, or drag a box over anything else, such as a picture. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
   sign:   ['Sign', 'Click where the signature should go. Draw it once and place it as often as you like.'],
   mark:   ['Mark up', 'Click a line of text to highlight it. Click the highlight again to take it away.'],
 };
@@ -72,7 +74,7 @@ async function wsLoad(file) {
     wsDisarmChange();
     WS.pages = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
     WS.cur = 0; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name; WS.textCache = {};
-    WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false;
+    WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
     $('wsFileName').textContent = `${file.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
     hide($('wsDrop')); show($('wsStage'));
     wsBuildThumbs();
@@ -266,6 +268,7 @@ function wsRenderInspector() {
   if (WS.tool === 'image') extra = WS.pendingImage
     ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
     : '<button class="ws-btn" type="button" data-ws-choose>Choose a picture</button>';
+  if (WS.tool === 'redact') extra = `<label class="ws-find"><span>Find text to redact</span><input id="wsFindText" type="search" autocomplete="off" placeholder="A name, a number, a phrase" value="${escHtml(WS.findQuery)}"></label><button class="ws-btn" type="button" data-ws-find>Mark all matches</button><p id="wsFindNote" class="ws-note" aria-live="polite">${escHtml(WS.findNote)}</p><p class="ws-hint">Check each box before you download. Text that is split across two lines is not matched, and scanned pages have no text to find.</p>`;
   if (WS.tool === 'sign' && WS.sig) extra = '<button class="ws-link" type="button" data-ws-newsig>Draw a new signature</button>';
   const badge = WS.tool === 'edit' || WS.tool === 'redact' ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>';
   $('wsInspector').innerHTML = `<h3>${title} ${badge}</h3><p>${help}</p>${extra}`;
@@ -882,11 +885,75 @@ function wsMoveRedact(e) {
   d.el.style.left = Math.min(d.x0, d.x1) * 100 + '%'; d.el.style.top = Math.min(d.y0, d.y1) * 100 + '%';
   d.el.style.width = Math.abs(d.x1 - d.x0) * 100 + '%'; d.el.style.height = Math.abs(d.y1 - d.y0) * 100 + '%';
 }
+// Many redactions as one undo step (Find text), each with the size of its own page
+function wsAddMany(list) {
+  const items = list.map(i => ({ ...i, id: ++WS.seq }));
+  let at = -1;
+  wsRun({
+    do()   { if (at < 0) at = WS.items.length; WS.items.splice(at, 0, ...items); },
+    undo() { const gone = new Set(items.map(i => i.id)); WS.items = WS.items.filter(x => !gone.has(x.id)); },
+  });
+  return items.map(i => i.id);
+}
+// Click a line: a box over that line of text, a point of room on every side
+async function wsRedactLineAt(fx, fy) {
+  const pg = WS.cur, bytes = WS.bytes;
+  const info = await wsPageText(pg), vp = info.pg.getViewport({ scale: 1 });
+  if (WS.bytes !== bytes) return;
+  const tol = 0.004, hit = info.lines.find(l => fx >= l.box.x - tol && fx <= l.box.x + l.box.w + tol && fy >= l.box.y - tol && fy <= l.box.y + l.box.h + tol);
+  if (!hit) { toast('No text on this spot. Drag to draw a box instead.', 'info'); return; }
+  const padX = 1 / vp.width, padY = 1 / vp.height, b = hit.box;
+  const x = Math.max(0, b.x - padX), y = Math.max(0, b.y - padY);
+  const id = wsAdd({ kind: 'redact', page: pg, x, y, w: Math.min(1 - x, b.w + 2 * padX), h: Math.min(1 - y, b.h + 2 * padY), pw: vp.width, ph: vp.height,
+                     label: 'Redaction: “' + wsClip(hit.str.trim(), 30) + '”' });
+  WS.selId = id; wsChanged();
+}
+// Where a search word sits inside one piece of text. The text is measured in a standard font and its share of the
+// piece's real width is used, so the box follows the word closely; the box gets a point of room on each side.
+function wsMatchBoxes(line, query, vp) {
+  const out = [], hay = line.str.toLowerCase(), upright = line.box.h * vp.height < line.size * 2.4;
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${line.size}px ${WS_FONTS[wsFamilyFor('', line.generic)]}`;
+  const total = ctx.measureText(line.str).width || 1, padX = 1 / vp.width;
+  for (let i = hay.indexOf(query); i >= 0; i = hay.indexOf(query, i + query.length)) {
+    let x = line.box.x, w = line.box.w;
+    if (upright) {
+      const a = ctx.measureText(line.str.slice(0, i)).width / total, b = ctx.measureText(line.str.slice(0, i + query.length)).width / total;
+      x = line.box.x + line.box.w * a; w = line.box.w * (b - a);
+      x = i === 0 ? line.box.x : x - padX; w = (i + query.length >= line.str.length ? line.box.x + line.box.w - x : w + (i === 0 ? padX : 2 * padX));
+    }                                                              // text that is turned is boxed whole, which is safe
+    x = Math.max(0, x); w = Math.min(1 - x, w);
+    out.push({ x, y: Math.max(0, line.box.y - 1 / vp.height), w, h: line.box.h + 2 / vp.height });
+  }
+  return out;
+}
+async function wsFindAndMark() {
+  const query = WS.findQuery.trim().toLowerCase(), bytes = WS.bytes;
+  const note = text => { WS.findNote = text; const el = $('wsFindNote'); if (el) el.textContent = text; };
+  if (!WS.pages.length) return;
+  if (!query) { note('Type something to find.'); return; }
+  const found = [];
+  for (let i = 0; i < WS.pages.length; i++) {
+    const info = await wsPageText(i);
+    if (WS.bytes !== bytes) return;                                // another PDF was opened meanwhile
+    const vp = info.pg.getViewport({ scale: 1 });
+    for (const l of info.lines) for (const b of wsMatchBoxes(l, query, vp)) found.push({ kind: 'redact', page: i, ...b, pw: vp.width, ph: vp.height, label: 'Redaction: “' + wsClip(WS.findQuery.trim(), 30) + '”' });
+  }
+  if (!found.length) { note('No matches. Scanned pages have no text to search.'); return; }
+  const pages = new Set(found.map(f => f.page)).size;
+  note(`Marked ${found.length} match${found.length === 1 ? '' : 'es'} on ${pages} page${pages === 1 ? '' : 's'}. Check each box before you download.`);
+  wsAddMany(found);
+  if (!found.some(f => f.page === WS.cur)) wsGoto(found[0].page);
+}
+$('wsInspector').addEventListener('input', e => { if (e.target.id === 'wsFindText') WS.findQuery = e.target.value; });
+$('wsInspector').addEventListener('keydown', e => { if (e.target.id === 'wsFindText' && e.key === 'Enter') { e.preventDefault(); WS.findQuery = e.target.value; wsFindAndMark(); } });
+$('wsInspector').addEventListener('click', e => { if (e.target.closest('[data-ws-find]')) { const inp = $('wsFindText'); if (inp) WS.findQuery = inp.value; wsFindAndMark(); } });
+
 function wsEndRedact() {
   if (!wsRedactDrag) return;
   const d = wsRedactDrag; wsRedactDrag = null; d.el.remove();
   const lr = wsLayerRect(), w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
-  if (w * lr.width < 8 || h * lr.height < 6) return;                   // too small to be a deliberate box
+  if (w * lr.width < 8 || h * lr.height < 6) { wsRedactLineAt(d.x0, d.y0); return; }       // a click, not a drag: redact the line under it
   const id = wsAdd({ kind: 'redact', page: WS.cur, x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1), w, h,
                      label: `Redaction, ${Math.round(w * WS.vp.width)} by ${Math.round(h * WS.vp.height)} pt` });
   WS.selId = id; wsChanged();
