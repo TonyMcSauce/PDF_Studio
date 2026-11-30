@@ -1788,3 +1788,58 @@ test('server client sends the edits and gives back the file and the report', asy
   expect(sent).toContain('name="redactions"');
   allowServerOnly();
 });
+
+/* ── Workspace: text edit items ── */
+const wsAddTextEdit = (page, over = {}) => page.evaluate(o => wsAdd({ kind: 'textedit', page: 0, lineId: 'p0l0', x: 0.1, y: 0.1, w: 0.3, h: 0.03, orig: 'Old words',
+  text: 'New words', origin: [72, 100], size: 12, color: '#ff0000', fontName: 'Helvetica', bold: false, italic: true,
+  label: 'Text edit: “New words”', meta: 'Helvetica 12 pt', ...o }), over);
+
+test('a text edit appears first in the changes list and can be removed and undone', async ({ page }) => {
+  await wsWith(page, await makePdf('te', 1));
+  await wsAddRedact(page);
+  await wsAddTextEdit(page);
+  const heads = () => page.locator('#wsChanges .ws-grp-h').allTextContents();
+  expect(await heads()).toEqual(['1 Text edits', '2 Redactions']);
+  await page.click('#wsChanges .ws-row:has-text("Text edit") [data-ws-rm]');
+  expect(await heads()).toEqual(['2 Redactions']);
+  await page.click('#wsUndo');
+  expect(await heads()).toEqual(['1 Text edits', '2 Redactions']);
+});
+
+test('a text edit counts in the Download badge', async ({ page }) => {
+  await wsWith(page, await makePdf('te', 1));
+  await expect(page.locator('#wsDownload')).toBeDisabled();
+  await wsAddTextEdit(page);
+  await expect(page.locator('#wsCount')).toHaveText('1');
+  await expect(page.locator('#wsDownload')).toBeEnabled();
+});
+
+test('wsEditJobs builds edits and redactions in the server shape', async ({ page }) => {
+  await wsWith(page, await makePdf('te', 1));
+  await wsAddRedact(page);
+  await wsAddTextEdit(page);
+  const r = await page.evaluate(() => ({ jobs: wsEditJobs(), red: WS.items.find(i => i.kind === 'redact') }));
+  expect(r.jobs.edits).toEqual([{ id: 'p0l0', page: 0, newText: 'New words', size: 12, color: '#ff0000', bold: false, italic: true }]);
+  expect(r.jobs.redactions).toHaveLength(1);
+  const [x0, y0, x1, y1] = r.jobs.redactions[0].bbox;
+  expect(x0).toBeCloseTo(r.red.x * 595, 1); expect(y0).toBeCloseTo(r.red.y * 842, 1);
+  expect(x1).toBeCloseTo((r.red.x + r.red.w) * 595, 1); expect(y1).toBeCloseTo((r.red.y + r.red.h) * 842, 1);
+  expect(r.jobs.redactions[0]).toMatchObject({ id: 'r' + r.red.id, page: 0, color: '#000000' });
+});
+
+test('an exported file ignores text edits until they are sent to the server', async ({ page }) => {
+  await wsWith(page, await makePdf('te', 1));
+  await wsAddTextEdit(page);
+  expect(await page.evaluate(async () => { const b = await wsExport(); return b.length > 100; })).toBe(true);
+});
+
+test('loading another PDF forgets text edits and line detection', async ({ page }) => {
+  await wsWith(page, await makePdf('te', 1));
+  await wsAddTextEdit(page);
+  await page.evaluate(() => { WS.lineCache = { 0: [] }; WS.serverOk = true; });
+  const next = await makePdf('second', 2);
+  await page.setInputFiles('#wsFileInput', next);
+  await expect(page.locator('#wsFileName')).toContainText('second.pdf');
+  const r = await page.evaluate(() => ({ n: WS.items.length, cache: Object.keys(WS.lineCache).length, ok: WS.serverOk, len: WS.bytes.length }));
+  expect(r).toEqual({ n: 0, cache: 0, ok: false, len: fs.statSync(next).size });
+});

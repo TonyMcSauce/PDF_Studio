@@ -26,6 +26,9 @@ const WS = {
   signPoint: null,    // where the click was that opened the signature dialog
   hold: false,        // true while a control is being typed in, so the panel is not redrawn under the cursor
   opener: null,       // the control that opened a dialog, so focus can go back to it
+  bytes: null,        // the opened PDF's bytes, kept so the server steps can send the original at Download
+  lineCache: {},      // page index -> text lines the server found (filled by Edit text)
+  serverOk: false,    // true once the person has agreed to the server notice for this document
 };
 
 // Text box geometry, the same on screen and in export (points)
@@ -67,6 +70,7 @@ async function wsLoad(file) {
     wsDisarmChange();
     WS.pages = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
     WS.cur = 0; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name; WS.textCache = {};
+    WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false;
     $('wsFileName').textContent = `${file.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
     hide($('wsDrop')); show($('wsStage'));
     wsBuildThumbs();
@@ -136,14 +140,14 @@ async function wsDrawThumb(i) {
 
 /* ── Items and changes ──
    Every change is one command with do() and undo(), so undo and redo are the same two calls everywhere. */
-function wsStage(kind) { return kind === 'redact' ? 2 : 3; }     // the order changes are applied in; 1 is kept for text edits
+function wsStage(kind) { return kind === 'textedit' ? 1 : kind === 'redact' ? 2 : 3; }     // the order changes are applied in
 function wsItemsOf(page) { return WS.items.filter(i => i.page === page); }
 function wsFind(id) { return WS.items.find(i => i.id === id) || null; }
 
 function wsRun(cmd) { cmd.do(); WS.undo.push(cmd); WS.redo = []; wsChanged(); }
 
 function wsAdd(item) {
-  const it = { ...item, id: ++WS.seq };
+  const it = { pw: WS.vp.width, ph: WS.vp.height, ...item, id: ++WS.seq };     // pw, ph: the page size in points when this was made, so a later resize cannot change what is sent
   let at = -1;
   wsRun({
     addId: it.id,
@@ -201,8 +205,8 @@ function wsChanged() {
 function wsRenderChanges() {
   const el = $('wsChanges');
   if (!WS.items.length) { el.innerHTML = '<p class="ws-empty">Nothing yet. Every edit you make on any page appears here.</p>'; return; }
-  const names = { 2: 'Redactions', 3: 'Added items' };
-  el.innerHTML = [2, 3].map(stage => {
+  const names = { 1: 'Text edits', 2: 'Redactions', 3: 'Added items' };
+  el.innerHTML = [1, 2, 3].map(stage => {
     const rows = WS.items.filter(i => wsStage(i.kind) === stage); if (!rows.length) return '';
     return `<div class="ws-grp"><div class="ws-grp-h">${stage} ${names[stage]}</div>` + rows.map(i =>
       `<div class="ws-row${i.id === WS.selId ? ' sel' : ''}" data-id="${i.id}"><div class="ws-row-t">${(i.thumb || i.src) ? `<img class="ws-th" alt="" src="${escHtml(i.thumb || i.src)}">` : ''}${escHtml(i.label || i.kind)}` +
@@ -729,7 +733,7 @@ async function wsExport() {
     return pics.get(src);
   };
   const isRedact = it => it.kind === 'redact';
-  const usable = it => !(it.kind === 'text' && !String(it.text || '').trim());       // an empty text box adds nothing
+  const usable = it => it.kind !== 'textedit' && !(it.kind === 'text' && !String(it.text || '').trim());     // text edits go to the server; an empty text box adds nothing
   const overlaysFor = async (pageIdx, desc, pick) => {
     const vp = (await desc.pdfJsDoc.getPage(desc.pageNum)).getViewport({ scale: 1 }), out = [];
     for (const it of wsItemsOf(pageIdx)) if (pick(it) && usable(it)) out.push(wsToOverlay(it, vp, it.src ? await picture(it.src) : null));
@@ -743,6 +747,16 @@ async function wsExport() {
   const doc2 = await pdfjsLib.getDocument({ data: first.slice() }).promise;          // pass 2: everything else, on top
   const pages2 = Array.from({ length: doc2.numPages }, (_, i) => ({ pdfJsDoc: doc2, pageNum: i + 1, rotation: 0, overlays: [] }));
   return buildPdf(await withOverlays(pages2, it => !isRedact(it)));
+}
+
+// What the server steps need: text edits and redactions, in the server's shape (positions in points)
+function wsEditJobs() {
+  const edits = WS.items.filter(i => i.kind === 'textedit').map(i => ({ id: i.lineId, page: i.page, newText: i.text, size: i.size, color: i.color, bold: !!i.bold, italic: !!i.italic }));
+  const redactions = WS.items.filter(i => i.kind === 'redact').map(i => ({
+    id: 'r' + i.id, page: i.page, color: '#000000',
+    bbox: [i.x * i.pw, i.y * i.ph, (i.x + i.w) * i.pw, (i.y + i.h) * i.ph],
+  }));
+  return { edits, redactions };
 }
 
 function wsOpenDialog() {
