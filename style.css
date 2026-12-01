@@ -312,6 +312,13 @@ a { color: inherit }
 .tool-card:hover, .tool-card:focus-visible { transform: translate(-3px, -3px); border-color: var(--gc); box-shadow: 5px 5px 0 var(--gc); outline: none }
 .tool-card:hover::after, .tool-card:focus-visible::after { border-width: 0 16px 16px 0; border-color: var(--bg) var(--bg) color-mix(in srgb, var(--gc) 70%, var(--surface)) var(--bg) }
 .tool-card:active { transform: translate(0, 0); box-shadow: 0 0 0 var(--gc) }
+/* Hover hit-area guard: these elements move up/left on :hover. An invisible strip that
+   grows to cover their original footprint keeps the cursor "inside" while they move,
+   so a pointer resting on the bottom/right edge no longer flips :hover on and off. */
+.tool-card, .btn-hero, .home-nav-btn, .btn-primary, .btn-action, .download-btn, .ws-feature-btn { position: relative }
+.tool-card::before, .btn-hero::before, .home-nav-btn::before, .btn-primary::before, .btn-action::before, .download-btn::before, .ws-feature-btn::before { content: ''; position: absolute; inset: 0; pointer-events: auto }
+.tool-card:hover::before, .btn-hero:hover::before { inset: 0 -3px -3px 0 }
+.home-nav-btn:hover::before, .btn-primary:hover::before, .btn-action:hover::before, .download-btn:hover::before, .ws-feature-btn:hover::before { inset: 0 -2px -2px 0 }
 .card-no { font-family: var(--mono); font-size: .7rem; color: var(--dim); letter-spacing: .08em; align-self: center }
 .tool-card-icon {
   grid-column: 2; grid-row: 1; width: 40px; height: 40px; border-radius: 50%;
@@ -327,7 +334,7 @@ a { color: inherit }
   opacity: 0; transform: translateX(-8px); transition: all var(--tr);
 }
 .tool-card:hover .card-arrow, .tool-card:focus-visible .card-arrow { opacity: 1; transform: translateX(0) }
-.tool-card:hover .card-desc { padding-right: 22px }
+.tool-card .card-desc { padding-right: 22px }
 .server-badge {
   font-family: var(--mono); font-size: .58rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
   padding: 3px 6px 2px; border-radius: 2px; color: var(--teal); border: 1px solid currentColor;
