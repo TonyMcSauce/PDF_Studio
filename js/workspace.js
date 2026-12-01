@@ -572,6 +572,7 @@ function wsBgColor(it, ink) {
 // room the page gave it. The server does the same sum, so the box matches the downloaded file.
 let wsMeasureCtx = null;
 function wsFitFactor(it) {
+  if (typeof it.fit === 'number' && it.fit > 0 && it.fit <= 1) return it.fit;   // the server's number: it can read the page font's letter heights
   try {
     const orig = wsPlain(it.orig), boxW = it.w * it.pw;
     if (!orig || !(boxW > 0)) return 1;
@@ -634,7 +635,7 @@ function wsEditLine(lineId) {
   if (it) id = it.id;
   else {
     const [bx0, by0, bx1, by1] = line.bbox, frac = { x: bx0 / pg.width, y: by0 / pg.height, w: (bx1 - bx0) / pg.width, h: (by1 - by0) / pg.height };
-    id = wsAdd({ kind: 'textedit', page: WS.cur, lineId, ...frac, orig: line.text, text: line.text, origin: line.origin, size: line.size, color: line.color,
+    id = wsAdd({ kind: 'textedit', page: WS.cur, lineId, ...frac, orig: line.text, text: line.text, origin: line.origin, size: line.size, fit: line.fit, color: line.color,
       fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${line.size} pt`, bg: wsBgColor(frac, line.color) });
   }
   WS.selId = id; wsChanged();
