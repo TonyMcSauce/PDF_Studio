@@ -294,8 +294,9 @@ function wsRenderPanels() {
 function wsFamilyFor(name, generic) {
   const n = String(name || '').toLowerCase();
   if (/courier|mono|consolas|typewriter/.test(n)) return 'Courier New';
-  if (/times|georgia|garamond|cambria|palatino|book|caslon|minion/.test(n) && !/sans/.test(n)) return 'Times New Roman';
-  if (/arial|helvetica|calibri|verdana|tahoma|segoe|sans|gothic|myriad|futura|roboto|open/.test(n)) return 'Arial';
+  // Sans names are tested first: "Franklin Gothic Book" and "Microsoft Sans Serif" contain words that also appear in serif names
+  if (/sans|gothic|arial|helvetica|calibri|verdana|tahoma|segoe|myriad|futura|roboto|open|franklin|lato|montserrat/.test(n)) return 'Arial';
+  if (/times|georgia|garamond|cambria|palatino|bookman|book\s?antiqua|caslon|minion|roman|serif/.test(n)) return 'Times New Roman';
   const g = String(generic || '').toLowerCase();                 // a name we do not know: trust the generic family
   return g === 'serif' ? 'Times New Roman' : g === 'monospace' ? 'Courier New' : 'Arial';
 }
@@ -529,18 +530,41 @@ function wsAddResizer(el, it) {
 const WS_OFF_WHY = { 'rotated-page': 'Text on a rotated page cannot be edited', 'vertical-text': 'Sideways (vertical) text cannot be edited', 'right-to-left': 'Right to left text cannot be edited' };
 const wsPlain = s => String(s || '').replace(/\s+/g, ' ').trim();
 
-function wsBgColor(it) {                                   // the most common colour under the line, so the cover blends in
+// What the page looks like behind a line, as a CSS background for the cover that sits under the typing. The old way took the
+// most common exact colour in the box, which on a gradient is the white letters themselves (white on white). This reads the
+// top and bottom rows of the box, where there are few letters, skips pixels close to the ink colour, and takes the middle value
+// of each channel at the left and right ends, so a gradient is followed and a flat colour stays flat.
+function wsHexRgb(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || '')); if (!m) return null;
+  const n = parseInt(m[1], 16); return [n >> 16 & 255, n >> 8 & 255, n & 255];
+}
+function wsMedianColor(px) {
+  const mid = i => { const v = px.map(p => p[i]).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+  return [mid(0), mid(1), mid(2)];
+}
+function wsBgFromPixels(d, w, h, ink) {
+  const near = (r, g, b) => !!ink && Math.abs(r - ink[0]) + Math.abs(g - ink[1]) + Math.abs(b - ink[2]) < 120;
+  const rows = [], edge = Math.min(2, Math.ceil(h / 2));
+  for (let y = 0; y < h; y++) if (y < edge || y >= h - edge) rows.push(y);
+  const grab = (xa, xb, ys) => {
+    const out = [];
+    for (const y of ys) for (let x = xa; x < xb; x++) { const i = (y * w + x) * 4; if (!near(d[i], d[i + 1], d[i + 2])) out.push([d[i], d[i + 1], d[i + 2]]); }
+    return out;
+  };
+  const all = Array.from({ length: h }, (_, y) => y), end = Math.max(1, Math.round(w * 0.2));
+  const left = grab(0, end, rows), right = grab(w - end, w, rows);
+  const middle = left.length || right.length ? [] : grab(0, w, all);              // a tall or tiny box: use whatever is not ink
+  const l = left.length ? wsMedianColor(left) : right.length ? wsMedianColor(right) : middle.length ? wsMedianColor(middle) : [255, 255, 255];
+  const r = right.length ? wsMedianColor(right) : l;
+  const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+  return Math.abs(l[0] - r[0]) + Math.abs(l[1] - r[1]) + Math.abs(l[2] - r[2]) > 9 ? `linear-gradient(to right, ${hex(l)}, ${hex(r)})` : hex(l);
+}
+function wsBgColor(it, ink) {
   try {
     const cv = $('wsPageCanvas'), ctx = cv.getContext('2d');
     const x0 = Math.max(0, Math.floor(it.x * cv.width)), y0 = Math.max(0, Math.floor(it.y * cv.height));
     const w = Math.max(1, Math.min(cv.width - x0, Math.ceil(it.w * cv.width))), h = Math.max(1, Math.min(cv.height - y0, Math.ceil(it.h * cv.height)));
-    const d = ctx.getImageData(x0, y0, w, h).data, step = Math.max(1, Math.floor(d.length / 4 / 400)) * 4, counts = new Map();
-    let best = 0xffffff, top = 0;
-    for (let i = 0; i < d.length; i += step) {
-      const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2], n = (counts.get(k) || 0) + 1;
-      counts.set(k, n); if (n > top) { top = n; best = k; }
-    }
-    return '#' + best.toString(16).padStart(6, '0');
+    return wsBgFromPixels(ctx.getImageData(x0, y0, w, h).data, w, h, wsHexRgb(ink));
   } catch (_) { return '#ffffff'; }
 }
 function wsApplyEdit(el, it) {
@@ -597,7 +621,7 @@ function wsEditLine(lineId) {
   else {
     const [bx0, by0, bx1, by1] = line.bbox, frac = { x: bx0 / pg.width, y: by0 / pg.height, w: (bx1 - bx0) / pg.width, h: (by1 - by0) / pg.height };
     id = wsAdd({ kind: 'textedit', page: WS.cur, lineId, ...frac, orig: line.text, text: line.text, origin: line.origin, size: line.size, color: line.color,
-      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${line.size} pt`, bg: wsBgColor(frac) });
+      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${line.size} pt`, bg: wsBgColor(frac, line.color) });
   }
   WS.selId = id; wsChanged();
   const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();

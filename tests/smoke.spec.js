@@ -1145,8 +1145,42 @@ test('wsFamilyFor picks the closest built-in family', async ({ page }) => {
     [['Courier'], 'Courier New'], [['Consolas'], 'Courier New'],
     [['Calibri'], 'Arial'], [['Helvetica'], 'Arial'], [[''], 'Arial'],
     [['', 'serif'], 'Times New Roman'], [['', 'monospace'], 'Courier New'], [['MinionPro', 'serif'], 'Times New Roman'], [['Calibri', 'serif'], 'Arial'],
+    [['FranklinGothic-Book'], 'Arial'], [['Franklin Gothic Book'], 'Arial'], [['MicrosoftSansSerif'], 'Arial'], [['Microsoft Sans Serif'], 'Arial'],
+    [['BookAntiqua'], 'Times New Roman'], [['Bookman Old Style'], 'Times New Roman'], [['Noto Serif'], 'Times New Roman'],
   ];
   for (const [args, want] of rows) expect(await page.evaluate(a => wsFamilyFor(...a), args), JSON.stringify(args)).toBe(want);
+});
+
+test('the cover under an edited line follows the page, not the letters', async ({ page }) => {
+  // The title slide: white letters on a blue that gets lighter from left to right (every column a different blue)
+  const gradient = await page.evaluate(() => {
+    const w = 200, h = 24, d = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const text = y > 5 && y < 18 && x % 4 < 3 && x > 20 && x < 180, i = (y * w + x) * 4;
+      const c = text ? [255, 255, 255] : [10 + Math.floor(x / 4), 80 + Math.floor(x / 5), 130 + Math.floor(x / 3)];
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+    }
+    return wsBgFromPixels(d, w, h, wsHexRgb('#ffffff'));
+  });
+  expect(gradient).toMatch(/^linear-gradient\(to right, #[0-9a-f]{6}, #[0-9a-f]{6}\)$/);
+  expect(gradient).not.toContain('#ffffff');
+  // Black letters on a flat white page stay a flat white
+  const flat = await page.evaluate(() => {
+    const w = 120, h = 20, d = new Uint8ClampedArray(w * h * 4).fill(255);
+    for (let y = 5; y < 15; y++) for (let x = 10; x < 110; x += 2) { const i = (y * w + x) * 4; d[i] = d[i + 1] = d[i + 2] = 0; }
+    return wsBgFromPixels(d, w, h, wsHexRgb('#000000'));
+  });
+  expect(flat).toBe('#ffffff');
+  // A grey panel behind dark blue letters stays that grey
+  const panel = await page.evaluate(() => {
+    const w = 120, h = 20, d = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const text = y > 4 && y < 16 && x % 3 === 0, c = text ? [20, 80, 110] : [235, 236, 237], i = (y * w + x) * 4;
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+    }
+    return wsBgFromPixels(d, w, h, wsHexRgb('#145070'));
+  });
+  expect(panel).toBe('#ebeced');
 });
 
 test('wsResolveStyle takes match values from the page and keeps explicit ones', async ({ page }) => {
