@@ -567,9 +567,23 @@ function wsBgColor(it, ink) {
     return wsBgFromPixels(ctx.getImageData(x0, y0, w, h).data, w, h, wsHexRgb(ink));
   } catch (_) { return '#ffffff'; }
 }
+// The page font is often narrower than the Arial, Times or Courier that stands in for it, so the same point size looks bigger.
+// This measures the line's own words in the stand-in and returns how much smaller to draw it (never below 85%) so it takes the
+// room the page gave it. The server does the same sum, so the box matches the downloaded file.
+let wsMeasureCtx = null;
+function wsFitFactor(it) {
+  try {
+    const orig = wsPlain(it.orig), boxW = it.w * it.pw;
+    if (!orig || !(boxW > 0)) return 1;
+    wsMeasureCtx = wsMeasureCtx || document.createElement('canvas').getContext('2d');
+    wsMeasureCtx.font = `${it.italic ? 'italic ' : ''}${it.bold ? 'bold ' : ''}${it.size}px ${WS_FONTS[wsFamilyFor(it.fontName)]}`;
+    const measured = wsMeasureCtx.measureText(orig).width, ratio = measured > 0 ? boxW / measured : 1;
+    return ratio >= 0.99 ? 1 : Math.max(0.85, ratio);
+  } catch (_) { return 1; }
+}
 function wsApplyEdit(el, it) {
   const family = wsFamilyFor(it.fontName), t = el.querySelector('.ws-txt');
-  t.style.fontFamily = WS_FONTS[family]; t.style.fontSize = `calc(${it.size} * var(--ws-pt))`;
+  t.style.fontFamily = WS_FONTS[family]; t.style.fontSize = `calc(${it.size * wsFitFactor(it)} * var(--ws-pt))`;
   t.style.color = it.color; t.style.fontWeight = it.bold ? '700' : '400'; t.style.fontStyle = it.italic ? 'italic' : 'normal';
   el.style.lineHeight = `calc(${it.h * it.ph} * var(--ws-pt))`; el.style.background = it.bg || '#fff';
   el.querySelector('.ws-txt').setAttribute('aria-label', 'Edit this line. Original: ' + it.orig);
@@ -607,7 +621,7 @@ function wsMayNotFit(it, text) {
   let limit = pg.width - 18;
   pg.lines.forEach(o => { if (o.id !== line.id && o.bbox[0] >= x1 - 0.5 && o.bbox[1] < y1 && o.bbox[3] > y0) limit = Math.min(limit, o.bbox[0] - 2); });
   const ctx = document.createElement('canvas').getContext('2d');
-  ctx.font = `${it.italic ? 'italic ' : ''}${it.bold ? 'bold ' : ''}${it.size}px ${WS_FONTS[wsFamilyFor(it.fontName)]}`;
+  ctx.font = `${it.italic ? 'italic ' : ''}${it.bold ? 'bold ' : ''}${it.size * wsFitFactor(it)}px ${WS_FONTS[wsFamilyFor(it.fontName)]}`;
   return ctx.measureText(text).width > limit - it.origin[0];
 }
 function wsUpdateFitNote(it, text) {
