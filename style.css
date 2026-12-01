@@ -317,8 +317,12 @@ a { color: inherit }
    so a pointer resting on the bottom/right edge no longer flips :hover on and off. */
 .tool-card, .btn-hero, .home-nav-btn, .btn-primary, .btn-action, .download-btn, .ws-feature-btn { position: relative }
 .tool-card::before, .btn-hero::before, .home-nav-btn::before, .btn-primary::before, .btn-action::before, .download-btn::before, .ws-feature-btn::before { content: ''; position: absolute; inset: 0; pointer-events: auto }
-.tool-card:hover::before, .btn-hero:hover::before { inset: 0 -3px -3px 0 }
-.home-nav-btn:hover::before, .btn-primary:hover::before, .btn-action:hover::before, .download-btn:hover::before, .ws-feature-btn:hover::before { inset: 0 -2px -2px 0 }
+.tool-card:hover::before { inset: 0 -4px -4px 0 }
+.btn-hero:hover::before { inset: 0 -3px -3px 0 }
+.home-nav-btn:hover::before { inset: 0 -3px -3px 0 }
+.ws-feature-btn:hover::before { inset: 0 -4px -4px 0 }
+.btn-primary:hover::before, .btn-action:hover::before, .download-btn:hover::before { inset: 0 -2px -2px 0 }
+/* inset is measured from the padding box, so bordered elements add their border width */
 .card-no { font-family: var(--mono); font-size: .7rem; color: var(--dim); letter-spacing: .08em; align-self: center }
 .tool-card-icon {
   grid-column: 2; grid-row: 1; width: 40px; height: 40px; border-radius: 50%;
@@ -533,13 +537,15 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .pages-toolbar .btn-secondary, .pages-toolbar .btn-danger { height: 34px; padding: 0 11px; font-size: .78rem }
 .page-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding-bottom: 8px }
 .page-thumb {
-  position: relative; border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; cursor: grab;
+  position: relative; border: 1px solid var(--rule); border-radius: 2px; cursor: grab;
   background: #fff; box-shadow: var(--shadow-sm); transition: transform var(--tr), box-shadow var(--tr), outline-color var(--tr);
   outline: 2px solid transparent; outline-offset: 2px;
 }
 .page-thumb:hover { transform: translateY(-2px) }
 .page-thumb.selected { outline-color: var(--accent) }
-.page-thumb canvas { width: 100%; height: auto; display: block }
+.page-thumb canvas { width: 100%; height: auto; display: block; border-radius: 1px }
+.page-thumb::before { content: ''; position: absolute; inset: 0; pointer-events: auto }
+.page-thumb:hover::before { inset: 0 0 -3px 0 }
 .page-thumb-label { position: absolute; left: 6px; bottom: 6px; padding: 2px 6px; background: var(--ink); color: var(--bg); font-family: var(--mono); font-size: .62rem; border-radius: 2px }
 .page-thumb-select {
   position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%;
