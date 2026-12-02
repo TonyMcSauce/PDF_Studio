@@ -1009,7 +1009,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; display: inline-flex; gap: 8px; align-items: center }
 .ws-count { background: rgba(255, 255, 255, .25); border-radius: 99px; padding: 0 8px; font-size: 12px }
 .ws-tools { border-right: 1px solid var(--rule); padding: 10px 6px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto }
-.ws-tool { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 9px 2px 7px; display: grid; justify-items: center; gap: 4px; color: var(--ink); cursor: pointer }
+.ws-tool { background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 9px 2px 7px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; color: var(--ink); cursor: pointer; -webkit-appearance: none; appearance: none; box-sizing: border-box }
 .ws-tool i { font-size: 18px }
 .ws-tool span { font: 500 10px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--dim) }
 .ws-tool:hover { background: var(--bg) }
@@ -1047,8 +1047,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 }
 @media (max-width: 560px) {
   .ws-screen { grid-template-columns: minmax(0, 1fr) }
-  .ws-tools { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--rule) }
-  .ws-tool { flex: 0 0 64px }
+  .ws-tools { flex-direction: row; overflow-x: auto; overflow-y: hidden; flex-shrink: 0; padding: 8px 6px 6px; border-right: 0; border-bottom: 1px solid var(--rule) }
+  .ws-tool { flex: 0 0 64px; min-height: 68px; align-self: stretch }
   .ws-stage { padding: 12px }
 }
 .ws-grp { margin-top: 10px }
@@ -1142,3 +1142,11 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-zoombar button#wsZoomLabel { font-size: 13px; min-width: 56px; border-inline: 1px solid rgba(0,0,0,.1) }
 .ws-zoombar button:disabled { opacity: .35 }
 .ws-zoombar button:active:not(:disabled) { background: rgba(0,0,0,.08) }
+
+/* iPhone/iPad draw live HTML text thinner than the page picture, so an edited line looks lighter next to the rest. A hair of stroke evens it out. */
+@supports (-webkit-touch-callout: none) {
+  .ws-textedit .ws-txt { -webkit-text-stroke: 0.012em currentColor }
+}
+
+.ws-tool span { white-space: nowrap }
+.ws-tool i { display: block; height: 18px; line-height: 18px }
