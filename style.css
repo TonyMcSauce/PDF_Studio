@@ -1142,3 +1142,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-zoombar button#wsZoomLabel { font-size: 13px; min-width: 56px; border-inline: 1px solid rgba(0,0,0,.1) }
 .ws-zoombar button:disabled { opacity: .35 }
 .ws-zoombar button:active:not(:disabled) { background: rgba(0,0,0,.08) }
+
+/* iPhone/iPad draw live HTML text thinner than the page picture, so an edited line looks lighter next to the rest. A hair of stroke evens it out. */
+@supports (-webkit-touch-callout: none) {
+  .ws-textedit .ws-txt { -webkit-text-stroke: 0.012em currentColor }
+}
