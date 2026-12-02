@@ -442,7 +442,7 @@ function wsMakeObj(it) {
   wsPlaceObj(el, it);
   if (it.kind === 'text') wsApplyText(el, it);
   if (it.kind === 'textedit') wsApplyEdit(el, it);
-  el.addEventListener('pointerdown', () => wsPick(it.id));
+  el.addEventListener('pointerdown', () => { if (WS.selId !== it.id) wsPick(it.id); });
   if (it.kind !== 'mark' && it.kind !== 'textedit') wsAddGrip(el, it);       // an edited line stays where the line was
   if (it.kind === 'image' || it.kind === 'sign') wsAddResizer(el, it);
   return el;

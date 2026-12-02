@@ -5,7 +5,7 @@
    The HEIC decoder (js/heic-worker.js and vendor/libheif/) is not precached,
    so visitors who never open a HEIC photo do not download it. It is cached
    the first time it is used and works offline from then on. */
-const CACHE = 'pdfstudio-v20';
+const CACHE = 'pdfstudio-v21';
 const SHELL = [
   './', './index.html', './style.css', './favicon.svg', './manifest.webmanifest',
   './icon-192.png', './icon-512.png',
