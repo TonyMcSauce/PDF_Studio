@@ -1150,3 +1150,29 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 
 .ws-tool span { white-space: nowrap }
 .ws-tool i { display: block; height: 18px; line-height: 18px }
+
+/* ═══ New version notice ═══ */
+.app-version { font: 500 .75rem var(--mono); color: var(--dim); margin-left: 6px }
+.update-notice {
+  position: fixed; z-index: 9996; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 10px); transform: translateX(-50%);
+  width: min(580px, calc(100vw - 24px)); box-sizing: border-box;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 16px; align-items: center;
+  padding: 14px 16px; background: var(--surface); color: var(--ink);
+  border: 1.5px solid var(--ink); border-radius: var(--rl); box-shadow: 5px 5px 0 var(--accent);
+  animation: updateIn .4s var(--ease) both;
+}
+.update-notice.leaving { opacity: 0; transform: translate(-50%, -8px); transition: opacity .2s, transform .2s }
+.update-ver { font: 400 40px/1 var(--display); color: var(--accent-deep); padding-right: 16px; border-right: 1.5px solid var(--rule-strong) }
+.update-text { display: grid; gap: 2px; min-width: 0 }
+.update-title { font: 700 .95rem/1.25 var(--ui) }
+.update-sub { color: var(--muted); font-size: .82rem; line-height: 1.4 }
+.update-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end }
+.update-actions button { white-space: nowrap }
+@keyframes updateIn { from { opacity: 0; transform: translate(-50%, -14px) } to { opacity: 1; transform: translate(-50%, 0) } }
+@media (max-width: 560px) {
+  .update-notice { grid-template-columns: auto minmax(0, 1fr); }
+  .update-actions { grid-column: 1 / -1; justify-content: stretch }
+  .update-actions button { flex: 1 }
+  .update-ver { font-size: 34px }
+}
+@media (prefers-reduced-motion: reduce) { .update-notice { animation: none } .update-notice.leaving { transition: none } }

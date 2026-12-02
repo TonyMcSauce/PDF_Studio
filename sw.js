@@ -5,11 +5,12 @@
    The HEIC decoder (js/heic-worker.js and vendor/libheif/) is not precached,
    so visitors who never open a HEIC photo do not download it. It is cached
    the first time it is used and works offline from then on. */
-const CACHE = 'pdfstudio-v21';
+importScripts('./js/version.js');
+const CACHE = 'pdfstudio-v' + self.APP_VERSION;
 const SHELL = [
   './', './index.html', './style.css', './favicon.svg', './manifest.webmanifest',
   './icon-192.png', './icon-512.png',
-  './js/theme-init.js', './js/core.js', './js/assemble.js', './js/annotate.js', './js/text.js', './js/watermark.js',
+  './js/version.js', './js/update.js', './js/theme-init.js', './js/core.js', './js/assemble.js', './js/annotate.js', './js/text.js', './js/watermark.js',
   './js/pagenumbers.js', './js/redact.js', './js/signature.js', './js/image.js', './js/croppdf.js', './js/txttopdf.js', './js/workspace.js', './js/workspace-zoom.js', './js/workspace-server.js', './js/server.js', './js/init.js',
   './js/imagekit.js', './js/photo.js', './js/pdftoimages.js',
   './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js', './vendor/pdf-lib/pdf-lib.min.js',
@@ -23,8 +24,12 @@ const SHELL = [
   './vendor/fonts/ibm-plex-mono-latin-600-normal.woff2',
 ];
 
+// A new version waits until the person agrees (see js/update.js), so it never swaps files under an open editor.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+});
+self.addEventListener('message', e => {
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', e => {
