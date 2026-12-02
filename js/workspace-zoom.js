@@ -67,10 +67,10 @@ function wsScrollIntoClear(id) {
   if (b.width < sr.width) stage.scrollLeft += dx; else stage.scrollLeft += b.left - sr.left - 12;
 }
 
-// Taps that land near a line (but not on it) pick the nearest one, so thin lines are easy to hit.
+// Taps that land near a line (but not on it) pick the nearest one, edited or not, so thin lines are easy to hit.
 function wsNearestLine(x, y, slop) {
   let best = null, bd = slop;
-  document.querySelectorAll('#wsHot .ws-line').forEach(el => {
+  document.querySelectorAll('#wsHot .ws-line, #wsLayer .ws-textedit').forEach(el => {
     const r = el.getBoundingClientRect();
     const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
     const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
@@ -78,6 +78,11 @@ function wsNearestLine(x, y, slop) {
     if (d <= bd) { bd = d; best = el; }
   });
   return best;
+}
+// Opens an edited line again through the same path as the first edit (zoom, keyboard, caret).
+function wsReopen(el) {
+  const it = WS.items.find(i => i.id === +el.dataset.id);
+  if (it && it.kind === 'textedit') wsEditLine(it.lineId);
 }
 
 function wsInstallZoom() {
@@ -129,7 +134,15 @@ function wsInstallZoom() {
   $('wsHot').addEventListener('click', e => {
     if (e.target.closest('.ws-line') || !wsIsTouch()) return;
     const el = wsNearestLine(e.clientX, e.clientY, 16);
-    if (el) el.click();
+    if (!el) return;
+    if (el.classList.contains('ws-textedit')) wsReopen(el); else el.click();
+  });
+  // A tap on text that was already edited: if its caret is not in it yet, open it the way the first edit did
+  $('wsLayer').addEventListener('click', e => {
+    const el = e.target.closest('.ws-textedit'); if (!el) return;
+    const t = el.querySelector('.ws-txt');
+    if (document.activeElement === t || WS.tool === 'select' && false) return;
+    wsReopen(el);
   });
   wsUpdateZoomUi();
 }
