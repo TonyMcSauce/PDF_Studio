@@ -9,6 +9,7 @@
 const WS = {
   pages: [],          // one descriptor per page: { pdfJsDoc, pageNum, rotation: 0, overlays: [] }
   cur: 0,
+  zoom: 1,            // 1 = the page fits the width of the stage; up to 8 (see workspace-zoom.js)
   tool: 'select',
   items: [],          // placed items, in the order they were added
   undo: [], redo: [],
@@ -56,9 +57,10 @@ const WS_HELP = {
 function wsOpen() {
   hide($('homeScreen')); hide($('editorScreen')); show($('workspaceScreen')); show($('homeBtn'));
   S.activeTool = null;
+  wsLockViewport(true);
   wsRenderPanels();
 }
-function wsExit() { hide($('workspaceScreen')); }
+function wsExit() { hide($('workspaceScreen')); wsLockViewport(false); }
 
 /* ── Loading a PDF ── */
 async function wsLoad(file) {
@@ -73,7 +75,7 @@ async function wsLoad(file) {
     WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
     wsDisarmChange();
     WS.pages = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
-    WS.cur = 0; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name; WS.textCache = {};
+    WS.cur = 0; WS.zoom = 1; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name; WS.textCache = {};
     WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
     $('wsFileName').textContent = `${file.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
     hide($('wsDrop')); show($('wsStage'));
@@ -88,6 +90,29 @@ async function wsLoad(file) {
 }
 
 /* ── Pages ── */
+// CSS width of the page at zoom 1: the room the stage has, up to a limit that suits a desktop screen
+function wsFitWidth() {
+  const stage = $('wsStage'), cs = getComputedStyle(stage);
+  const room = (stage.clientWidth || 640) - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  return Math.max(240, Math.min(760, room));
+}
+const wsPageCssWidth = () => wsFitWidth() * WS.zoom;
+// Render pixels per PDF point. A zoomed page can ask for more pixels than a phone's canvas allows, so it is capped.
+const WS_MAX_PIXELS = 12e6;
+function wsRenderScale(cssW, vp) {
+  let scale = (cssW / vp.width) * Math.min(2, window.devicePixelRatio || 1);
+  const pixels = vp.width * scale * vp.height * scale;
+  if (pixels > WS_MAX_PIXELS) scale *= Math.sqrt(WS_MAX_PIXELS / pixels);
+  return scale;
+}
+// Sets how big the page, its overlays and its text boxes are on screen. The picture itself is drawn separately.
+function wsSizePage(cssW) {
+  const vp = WS.vp, cssH = cssW * vp.height / vp.width;
+  $('wsPageCanvas').style.width = cssW + 'px'; $('wsPageCanvas').style.height = cssH + 'px';
+  $('wsLayer').style.width = cssW + 'px'; $('wsLayer').style.height = cssH + 'px';
+  $('wsHot').style.width = cssW + 'px'; $('wsHot').style.height = cssH + 'px';
+  $('wsStage').style.setProperty('--ws-pt', (cssW / vp.width) + 'px');   // CSS pixels per PDF point on this page
+}
 async function wsGoto(index) {
   if (!WS.pages.length) return;
   const i = Math.max(0, Math.min(WS.pages.length - 1, index));
@@ -98,24 +123,19 @@ async function wsGoto(index) {
   try { pdfPage = await desc.pdfJsDoc.getPage(desc.pageNum); } catch (e) { if (WS.pages[i] !== desc) return; throw e; }
   const vp = pdfPage.getViewport({ scale: 1 });
   WS.vp = { width: vp.width, height: vp.height };
-  const stage = $('wsStage');
-  const cssW = Math.max(240, Math.min(760, (stage.clientWidth || 640) - 48));
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cssW = wsPageCssWidth();
   let canvas;
-  try { ({ canvas } = await renderPageToCanvas({ ...desc, overlays: [] }, (cssW / vp.width) * dpr)); } catch (e) { if (WS.pages[i] !== desc) return; throw e; }
+  try { ({ canvas } = await renderPageToCanvas({ ...desc, overlays: [] }, wsRenderScale(cssW, vp))); } catch (e) { if (WS.pages[i] !== desc) return; throw e; }
   if (run !== WS.renderSeq) return;                              // a newer page was asked for meanwhile
   const cv = $('wsPageCanvas');
   cv.width = canvas.width; cv.height = canvas.height;
   cv.getContext('2d').drawImage(canvas, 0, 0);
-  const cssH = cssW * vp.height / vp.width;
-  cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
-  $('wsLayer').style.width = cssW + 'px'; $('wsLayer').style.height = cssH + 'px';
-  $('wsHot').style.width = cssW + 'px'; $('wsHot').style.height = cssH + 'px';
-  stage.style.setProperty('--ws-pt', (cssW / vp.width) + 'px');   // CSS pixels per PDF point on this page
+  wsSizePage(cssW);
   cv.dataset.page = String(i);
   document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, k) => t.setAttribute('aria-current', String(k === i)));
   document.querySelector(`#wsThumbs .ws-thumb[data-page="${i}"]`)?.scrollIntoView({ block: 'nearest' });
   wsRenderLayer();
+  wsUpdateZoomUi();
 }
 
 function wsBuildThumbs() {
@@ -628,7 +648,7 @@ function wsMayNotFit(it, text) {
 function wsUpdateFitNote(it, text) {
   const note = $('wsFitNote'); if (note) note.hidden = !wsMayNotFit(it, wsPlain(text));
 }
-function wsEditLine(lineId) {
+async function wsEditLine(lineId) {
   const pg = WS.lineCache[WS.cur], line = pg && pg.lines.find(l => l.id === lineId);
   if (!line || !line.editable) return;
   let it = WS.items.find(i => i.kind === 'textedit' && i.lineId === lineId), id;
@@ -639,7 +659,8 @@ function wsEditLine(lineId) {
       fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${line.size} pt`, bg: wsBgColor(frac, line.color) });
   }
   WS.selId = id; wsChanged();
-  const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();
+  await wsRevealEdit(id);                                     // zoom so the text is easy to read, before the keyboard opens
+  const el = wsObjEl(id); if (el) { const t = el.querySelector('.ws-txt'); t.focus({ preventScroll: true }); wsScrollIntoClear(id); }
 }
 function wsRenderHot() {
   const hot = $('wsHot'); if (!hot) return;
@@ -1183,7 +1204,12 @@ $('wsChanges').addEventListener('click', e => {
   if (rm) { wsRemove(+rm.dataset.wsRm); return; }
   const row = e.target.closest('.ws-row'); if (!row) return;
   const it = wsFind(+row.dataset.id); if (!it) return;
-  wsSelect(it.id); if (it.page !== WS.cur) wsGoto(it.page);
+  wsSelect(it.id);
+  const go = async () => {
+    if (it.page !== WS.cur) await wsGoto(it.page);
+    if (it.kind === 'textedit') wsEditLine(it.lineId);        // back into the words that were edited
+  };
+  go();
 });
 
 // Keyboard: undo and redo, Ctrl+S, Delete, Escape and Page Up/Down. Only while the workspace is shown,
@@ -1212,7 +1238,11 @@ document.addEventListener('keydown', e => {
 let wsResizeTimer = 0;
 window.addEventListener('resize', () => {
   clearTimeout(wsResizeTimer);
-  wsResizeTimer = setTimeout(() => { if (WS.pages.length && !$('workspaceScreen').classList.contains('hidden')) wsGoto(WS.cur); }, 150);
+  wsResizeTimer = setTimeout(() => {
+    if (!WS.pages.length || $('workspaceScreen').classList.contains('hidden')) return;
+    if (WS.lastWidth === window.innerWidth) return;            // only the height changed: the keyboard opened or closed
+    WS.lastWidth = window.innerWidth; wsGoto(WS.cur);
+  }, 150);
 });
 
 {
