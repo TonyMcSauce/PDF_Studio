@@ -135,3 +135,15 @@ function wsInstallZoom() {
 }
 document.addEventListener('DOMContentLoaded', wsInstallZoom);
 if (document.readyState !== 'loading') wsInstallZoom();
+
+// Holds the keyboard open with an invisible field while the page zooms and redraws, then the real text takes over.
+function wsGrabFocus() {
+  if (!wsIsTouch()) return;
+  let f = document.getElementById('wsFocusProxy');
+  if (!f) {
+    f = document.createElement('input'); f.id = 'wsFocusProxy'; f.type = 'text'; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+    f.style.cssText = 'position:fixed;left:0;top:50%;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0;pointer-events:none';
+    document.body.appendChild(f);
+  }
+  f.focus({ preventScroll: true });
+}

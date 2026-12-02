@@ -659,6 +659,7 @@ async function wsEditLine(lineId) {
       fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${line.size} pt`, bg: wsBgColor(frac, line.color) });
   }
   WS.selId = id; wsChanged();
+  wsGrabFocus();                                              // iOS only opens the keyboard for focus gained inside the tap itself
   await wsRevealEdit(id);                                     // zoom so the text is easy to read, before the keyboard opens
   const el = wsObjEl(id); if (el) { const t = el.querySelector('.ws-txt'); t.focus({ preventScroll: true }); wsScrollIntoClear(id); }
 }
