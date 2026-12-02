@@ -1131,3 +1131,14 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-find { display: grid; gap: 4px; margin: 10px 0 8px; font: 500 11px/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--dim) }
 .ws-find input { font: 400 14px/1.3 var(--sans, inherit); text-transform: none; letter-spacing: 0; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; width: 100% }
 .ws-find input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+
+/* Workspace zoom: page can be wider than the stage, so it scrolls from the left edge instead of being centred off screen */
+.ws-stage { justify-content: flex-start; touch-action: pan-x pan-y; overscroll-behavior: contain }
+.ws-page { margin: 0 auto }
+.ws-obj.ws-textedit { touch-action: pan-x pan-y }
+.ws-zoombar { position: absolute; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; align-items: stretch;
+  background: var(--panel, #fff); border: 1px solid rgba(0,0,0,.14); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.18); overflow: hidden }
+.ws-zoombar button { min-width: 44px; height: 44px; padding: 0 10px; border: 0; background: transparent; color: inherit; font: 600 18px/1 inherit; cursor: pointer }
+.ws-zoombar button#wsZoomLabel { font-size: 13px; min-width: 56px; border-inline: 1px solid rgba(0,0,0,.1) }
+.ws-zoombar button:disabled { opacity: .35 }
+.ws-zoombar button:active:not(:disabled) { background: rgba(0,0,0,.08) }
