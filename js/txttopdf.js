@@ -109,6 +109,6 @@ $('txtBtn').addEventListener('click', async () => {
     const made = `Created ${pages} page${pages === 1 ? '' : 's'}.`;
     toast(replaced ? `${made} ${replaced} character${replaced === 1 ? '' : 's'} could not be drawn and ${replaced === 1 ? 'was' : 'were'} shown as "?".` : made,
           replaced ? 'info' : 'success', replaced ? 7000 : 4500);
-  } catch (e) { console.error(e); toast(`Could not create the PDF: ${e.message}`, 'error'); }
+  } catch (e) { console.error(e); toast(friendlyError(e, 'create the PDF'), 'error'); }
   finally { loading(false); }
 });

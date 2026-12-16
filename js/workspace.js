@@ -85,7 +85,7 @@ async function wsLoad(file) {
     wsChanged();
   } catch (e) {
     if (e && e.name === 'PasswordException') toast('This PDF is locked. Use Unlock PDF first.', 'error');
-    else { console.warn(e); toast(`Could not open this PDF: ${e.message || e}`, 'error'); }
+    else { console.warn(e); toast(friendlyError(e, 'open this PDF'), 'error'); }
   } finally { loading(false); }
 }
 
@@ -800,7 +800,7 @@ $('wsImageInput').addEventListener('change', async e => {
     }
     WS.pendingImage = { src: keep, thumb: wsThumbOf(source), ratio: h / w, name: file.name };
     wsRenderInspector(); toast('Click the page to place it.', 'info');
-  } catch (err) { toast(err.message || 'This picture could not be opened.', 'error'); }
+  } catch (err) { toast(friendlyError(err, 'open this picture'), 'error'); }
 });
 
 const WS_MAX_EDGE = 2000;
@@ -1158,7 +1158,7 @@ async function wsRunDownloadFor(bytes, name) {
         if (answer === 'skip') { skipServer = true; continue; }
         return;                                                   // keep editing: every change is still here
       }
-      console.warn(e); toast(`Could not build the PDF: ${e.message || e}`, 'error', 7000); return;
+      console.warn(e); toast(friendlyError(e, 'build your PDF'), 'error', 7000); return;
     }
     loading(false);
     if (WS.bytes !== bytes) return;

@@ -7,7 +7,7 @@ $('downloadBtn').addEventListener('click',async()=>{
   if(!S.pages.length)return;
   loading(true,'Building PDF…');
   try{ dlBytes(await buildPdf(S.pages),'edited.pdf'); toast('Downloaded!','success'); }
-  catch(e){ console.error(e); toast(`Failed: ${e.message}`,'error'); }
+  catch(e){ console.error(e); toast(friendlyError(e,'build your PDF'),'error'); }
   finally{ loading(false); }
 });
 

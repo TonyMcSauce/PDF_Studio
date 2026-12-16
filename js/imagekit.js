@@ -89,9 +89,9 @@ const IK = (() => {
     let src = null;
     try { src = await nativeBitmap(file); } catch (_) {}
     if (!src && kind === 'heic') src = await decodeHeicInWorker(file);
-    if (!src) throw new Error(`This ${LABEL[kind] || 'file'} could not be opened`);
+    if (!src) throw userErr(`This ${LABEL[kind] || 'file'} could not be opened`);
     const width = src.naturalWidth || src.width, height = src.naturalHeight || src.height;
-    if (!width || !height) throw new Error('This image is empty');
+    if (!width || !height) throw userErr('This image is empty');
     return { src, width, height, kind };
   }
   function release(d) { if (d && d.src && typeof d.src.close === 'function') d.src.close(); }
@@ -238,10 +238,10 @@ const IK = (() => {
 
   /* ── Container walkers ── */
   function jpegLayout(b) {
-    if (b[0] !== 0xFF || b[1] !== 0xD8) throw new Error('Not a valid JPG');
+    if (b[0] !== 0xFF || b[1] !== 0xD8) throw userErr('Not a valid JPG');
     const segs = []; let p = 2, sos = -1;
     while (p + 4 <= b.length) {
-      if (b[p] !== 0xFF) throw new Error('This JPG is damaged');
+      if (b[p] !== 0xFF) throw userErr('This JPG is damaged');
       const m = b[p + 1];
       if (m === 0xFF) { p++; continue; }
       if (m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { p += 2; continue; }
@@ -250,7 +250,7 @@ const IK = (() => {
       segs.push({ m, start: p, end: p + 2 + len });
       p += 2 + len;
     }
-    if (sos < 0) throw new Error('This JPG has no image data');
+    if (sos < 0) throw userErr('This JPG has no image data');
     // Walk the scans to the real end-of-image marker; anything after it
     // (extra pictures, depth maps) is dropped.
     let i = sos, eoi = b.length;

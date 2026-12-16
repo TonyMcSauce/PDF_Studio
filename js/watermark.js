@@ -44,7 +44,7 @@ $('wmImageInput').addEventListener('change', async () => {
   const f = $('wmImageInput').files[0];
   if (!f) return;
   try { WM.imgEl = await loadImgEl(f); wmDrawPreview(); }
-  catch(e) { toast(e.message, 'error'); }
+  catch(e) { toast(friendlyError(e, 'open that image'), 'error'); }
 });
 
 // ── Build current watermark descriptor from UI ─────

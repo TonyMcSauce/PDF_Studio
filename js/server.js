@@ -16,7 +16,7 @@ $('applyPwdBtn').addEventListener('click', async () => {
     pdfBytes = await buildPdf(pages);
   } catch(e) {
     console.error(e);
-    toast(`PDF build failed: ${e.message}`, 'error');
+    toast(friendlyError(e, 'prepare your PDF'), 'error');
     loading(false); return;
   }
 
@@ -36,9 +36,9 @@ $('applyPwdBtn').addEventListener('click', async () => {
     const raw = await res.text();
     let json;
     try { json = JSON.parse(raw.trim()); }
-    catch(_) { throw new Error(`Server error (${res.status}): ${raw.slice(0,200)}`); }
+    catch(_) { console.warn('Server reply', res.status, raw.slice(0, 200)); throw userErr('The conversion server is still waking up. Please wait a minute, then try again.'); }
 
-    if (!json.ok) throw new Error(json.error || 'Encryption failed on server');
+    if (!json.ok) throw userErr(json.error || 'Encryption failed on server');
 
     // base64 → Uint8Array → download
     const bin = atob(json.data);
@@ -48,10 +48,10 @@ $('applyPwdBtn').addEventListener('click', async () => {
 
     $('userPassword').value  = '';
     $('ownerPassword').value = '';
-    toast('✓ Password-protected PDF downloaded!', 'success');
+    toast('Your protected PDF is ready. protected.pdf is in your Downloads.', 'success');
   } catch(e) {
     console.error(e);
-    toast(`Encryption failed: ${e.message}`, 'error');
+    toast(friendlyError(e, 'protect this PDF'), 'error');
   } finally {
     loading(false);
   }
@@ -78,8 +78,8 @@ async function unlockPdf(file, password) {
     catch (_) { await new Promise(r => setTimeout(r, 4000)); }
     json = await attempt();
   }
-  if (!json) throw new Error(asleep);
-  if (!json.ok) throw new Error(json.error || 'The server could not unlock this file');
+  if (!json) throw userErr(asleep);
+  if (!json.ok) throw userErr(json.error || 'The server could not unlock this file');
   const bin = atob(json.data), out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
@@ -122,10 +122,10 @@ $('unlockBtn').addEventListener('click', async () => {
   try {
     dlBytes(await unlockPdf(UL.file, $('unlockPassword').value), `${IK.baseName(UL.file.name)}-unlocked.pdf`);
     $('unlockPassword').value = '';
-    toast('✓ Unlocked PDF downloaded!', 'success');
+    toast(`Unlocked. ${IK.baseName(UL.file.name)}-unlocked.pdf is in your Downloads.`, 'success');
   } catch (e) {
     console.warn(e);                                  // expected failures (wrong password, server asleep) are not bugs
-    toast(`Unlock failed: ${e.message}`, 'error');
+    toast(friendlyError(e, 'unlock this PDF'), 'error');
   } finally {
     loading(false); btn.disabled = false;
   }
@@ -268,7 +268,7 @@ const SERVER_URL = CFG.SERVER_URL;
       const raw  = await res.text();
       const json = JSON.parse(raw.trim());
 
-      if (!json.ok) throw new Error(json.error || `Conversion failed`);
+      if (!json.ok) throw userErr(json.error || `Conversion failed`);
 
       // Decode base64 → Blob → download
       const byteChars = atob(json.data);
@@ -281,14 +281,14 @@ const SERVER_URL = CFG.SERVER_URL;
       setTimeout(() => URL.revokeObjectURL(url), 15000);
 
       setStatus('done', `✓ Converted successfully, check your downloads`);
-      toast(`${label} file downloaded!`, 'success');
+      toast(`Your ${label} file is ready. Look for it in your Downloads.`, 'success');
 
     } catch (err) {
       console.error('[convert]', err);
       const isCors = err.name === 'TypeError' || err.message.includes('fetch');
       const msg = isCors
-        ? 'Connection failed. Click Convert again, server may need another moment.'
-        : err.message;
+        ? `We couldn't reach the conversion server. It may still be waking up, so give it a minute and choose Convert again.`
+        : friendlyError(err, `convert this PDF to ${label}`);
       setStatus('fail', `✗ ${msg}`);
       toast(msg, 'error', 7000);
     } finally {

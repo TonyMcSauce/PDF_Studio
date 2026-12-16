@@ -1566,7 +1566,8 @@ test('a failing build keeps the work', async ({ page }) => {
   await wsTextItem(page, {});
   await page.evaluate(() => { window.buildPdf = () => { throw new Error('boom'); }; });
   await page.click('#wsDownload'); await page.click('#wsDialogGo');
-  await expect(page.locator('#toast')).toContainText('Could not build the PDF: boom');
+  await expect(page.locator('#toast')).toContainText("We couldn't build your PDF");
+  await expect(page.locator('#toast')).not.toContainText('boom');           // raw error text never reaches people
   expect(await page.evaluate(() => WS.items.length)).toBe(1);
 });
 
@@ -2445,4 +2446,78 @@ test('Find text really removes the words in the real server file (optional)', as
   expect(text).not.toContain('selectable');
   expect(text).toContain('real page 1');                                              // the rest of the line survives
   allowServerOnly();
+});
+
+/* ── Polish: honest errors, Undo instead of pop-ups, phone layout ── */
+test('errors are explained in plain words, never raw', async ({ page }) => {
+  const msgs = await page.evaluate(() => {
+    const e = (name, message) => Object.assign(new Error(message), { name });
+    return [
+      friendlyError(e('InvalidPDFException', 'Invalid PDF structure.'), 'open this PDF'),
+      friendlyError(e('PasswordException', 'No password given'), 'open this PDF'),
+      friendlyError(e('TypeError', 'Failed to fetch'), 'convert this PDF'),
+      friendlyError(e('TypeError', "Cannot read properties of undefined (reading 'x')"), 'merge these PDFs'),
+      friendlyError(userErr('This JPG is damaged'), 'open that image'),
+    ];
+  });
+  expect(msgs[0]).toContain("couldn't read this file as a PDF");
+  expect(msgs[1]).toContain('password protected');
+  expect(msgs[2]).toContain('conversion server');
+  expect(msgs[3]).toBe("We couldn't merge these PDFs. Please try again. If it keeps happening, re-save the file and add it again.");
+  expect(msgs[4]).toBe('This JPG is damaged');
+});
+
+test('deleting pages offers Undo instead of a pop-up', async ({ page }) => {
+  let dialogs = 0; page.on('dialog', () => dialogs++);
+  await openTool(page, 'pages');
+  await page.setInputFiles('#panel-pages input[type=file]', await makePdf('undo', 3));
+  await expect(page.locator('.page-thumb')).toHaveCount(3);
+  await page.locator('.page-thumb').nth(1).click();
+  await page.click('#deleteSelectedBtn');
+  await expect(page.locator('.page-thumb')).toHaveCount(2);
+  await expect(page.locator('#toast')).toContainText('Deleted 1 page.');
+  await page.click('#toast .toast-action');
+  await expect(page.locator('.page-thumb')).toHaveCount(3);
+  expect(await page.evaluate(() => S.toolPages.pages.map(p => p.pageNum))).toEqual([1, 2, 3]);   // back in the same order
+  expect(dialogs).toBe(0);
+});
+
+test('merge labels files and pages separately and explains a disabled button', async ({ page }) => {
+  await openTool(page, 'merge');
+  await expect(page.locator('#mergeBtn')).toHaveAttribute('title', /at least 2 PDFs/);
+  await expect(page.locator('#previewFooter')).toBeHidden();                 // Merge has its own button; no dead Download PDF
+  await page.setInputFiles('#mergeInput', [await makePdf('one', 2), await makePdf('two', 1)]);
+  await expect(page.locator('#mergeDocCount')).toHaveText('File 2 of 2');
+  await expect(page.locator('#mergePgCount')).toHaveText('Page 1 of 1');
+  await page.click('#mergePrevDoc');
+  await expect(page.locator('#mergePgCount')).toHaveText('Page 1 of 2');
+  await expect(page.locator('#mergeHint')).toContainText('order shown');
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('an empty preview is hidden and the ready action stays in reach', async ({ page }) => {
+    await openTool(page, 'merge');
+    await expect(page.locator('.preview-area')).toBeHidden();
+    await page.setInputFiles('#mergeInput', [await makePdf('one', 1), await makePdf('two', 1)]);
+    await expect(page.locator('#mergeBtn')).toBeEnabled();
+    const box = await page.locator('#mergeBtn').boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(844);                     // pinned on screen, not below the fold
+  });
+
+  test('form fields are at least 16px so iOS does not zoom in', async ({ page }) => {
+    await openTool(page, 'split');
+    const sizes = await page.$$eval('input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), select, textarea',
+      els => els.map(e => parseFloat(getComputedStyle(e).fontSize)));
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(16);
+  });
+
+  test('a loaded PDF still fits the screen width', async ({ page }) => {
+    await openTool(page, 'split');
+    await page.setInputFiles('#panel-split input[type=file]', await makePdf('fit', 1));
+    await expect(page.locator('#previewCanvas')).toBeVisible();
+    const w = await page.locator('#previewCanvas').evaluate(c => c.getBoundingClientRect().width);
+    expect(w).toBeLessThanOrEqual(390);
+  });
 });

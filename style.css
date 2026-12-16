@@ -506,14 +506,19 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 }
 .merge-item:hover, .img-to-pdf-item:hover { border-color: var(--rule-strong) }
 .merge-item i.fa-file-pdf { color: var(--accent) }
-.merge-item-name, .img-to-pdf-item span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600 }
+.merge-item-name, .img-to-pdf-item span { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; font-weight: 600 }
 .merge-item-size { font-family: var(--mono); font-size: .7rem; color: var(--dim) }
 .img-to-pdf-list { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto }
 .img-to-pdf-item img { width: 32px; height: 32px; object-fit: cover; border-radius: 2px; flex-shrink: 0 }
 .sortable-ghost { opacity: .35 }
 .merge-preview-block { border: 1px solid var(--rule); border-radius: var(--rl); overflow: hidden; background: var(--surface) }
-.merge-preview-header { display: flex; align-items: center; gap: 2px; padding: 6px; border-bottom: 1px solid var(--rule) }
-.merge-doc-label { flex: 1; text-align: center; font-family: var(--mono); font-size: .7rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.merge-preview-header { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px 6px; border-bottom: 1px solid var(--rule) }
+.merge-doc-label { text-align: center; font-weight: 600; font-size: .86rem; color: var(--ink); overflow-wrap: anywhere; line-height: 1.25; padding: 0 8px }
+.merge-nav { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap }
+.merge-nav-group { display: flex; align-items: center; gap: 2px }
+.merge-nav-count { font-family: var(--mono); font-size: .7rem; color: var(--muted); min-width: 9ch; text-align: center; white-space: nowrap }
+.action-hint { margin: 14px 0 -4px; font-size: .82rem; color: var(--muted) }
+.action-hint:empty { display: none }
 .merge-preview-canvas-wrap { display: flex; justify-content: center; padding: 14px; background: var(--mat); min-height: 180px; max-height: 340px; overflow: auto }
 .merge-preview-canvas-wrap canvas { max-width: 100%; height: auto; box-shadow: var(--shadow) }
 .merge-preview-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--dim); font-size: .82rem }
@@ -786,6 +791,12 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
   pointer-events: none; animation: toastIn .35s var(--ease) both;
 }
 body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
+.toast.has-action { display: flex; align-items: center; gap: 14px; pointer-events: auto }
+.toast-action {
+  flex-shrink: 0; min-height: 36px; padding: 0 12px; border: 1px solid currentColor; border-radius: var(--r);
+  background: transparent; color: inherit; font: inherit; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; cursor: pointer;
+}
+.toast-action:hover { background: color-mix(in srgb, currentColor 14%, transparent) }
 .toast.success { border-left-color: var(--success) }
 .toast.error { border-left-color: var(--danger) }
 .toast.info { border-left-color: var(--teal) }
@@ -851,7 +862,14 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .app-layout:has(#previewCanvas:not(.hidden)) .preview-canvas-wrap { min-height: 0 }
   .app-layout:has(#previewCanvas:not(.hidden)) .sidebar { order: -2 }
   .app-layout:has(#previewCanvas:not(.hidden)) .preview-footer { position: static }
-  body:has(#editorScreen:not(.hidden)) .toast { bottom: auto; top: calc(var(--hh) + 10px); animation-name: toastDown }
+  /* above the pinned action button, where the thumb already is, never over the tool rail */
+  body:has(#editorScreen:not(.hidden)) .toast { bottom: calc(86px + env(safe-area-inset-bottom)) }
+  /* an empty preview under the controls is only a blank page and a button that cannot work */
+  .preview-area.is-empty:not(.photo-mode) { display: none }
+  /* keep the main action in reach once it is ready, instead of below the fold */
+  .panel.active > .btn-action:not(:disabled) {
+    position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 350;
+  }
   .preview-footer { position: sticky; bottom: 0; z-index: 300; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)) }
   .page-grid { grid-template-columns: repeat(3, 1fr) }
   .privacy-strip { grid-template-columns: 1fr }
@@ -1176,3 +1194,11 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .update-ver { font-size: 34px }
 }
 @media (prefers-reduced-motion: reduce) { .update-notice { animation: none } .update-notice.leaving { transition: none } }
+
+/* ═══ TOUCH SCREENS ═══ */
+/* iOS Safari zooms in on any field smaller than 16px and does not zoom back out */
+@media (pointer: coarse) {
+  :root :is(input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), select, textarea) {
+    font-size: max(16px, 1em) !important;
+  }
+}

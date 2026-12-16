@@ -208,9 +208,16 @@ $('imgUndoBtn').addEventListener('click', async () => {
 });
 $('imgClearBtn').addEventListener('click', async () => {
   const items = imPlaced(); if (!items.length) return;
-  if (!confirm(`Remove all ${items.length} placed image${items.length > 1 ? 's' : ''}?`)) return;
+  // Remove straight away and offer Undo, rather than a blocking "Are you sure?"
+  const saved = items.map(it => ({ p: it.p, o: it.o, at: it.p.overlays.indexOf(it.o) }));
   items.forEach(it => it.p.overlays.splice(it.p.overlays.indexOf(it.o), 1));
   await previewMain(S.curPage); imRenderList();
+  const n = saved.length;
+  toast(`Removed ${n} placed ${n === 1 ? 'image' : 'images'}.`, 'success', 4500, { label: 'Undo', run: async () => {
+    [...saved].sort((a, b) => a.at - b.at).forEach(s => s.p.overlays.splice(Math.min(s.at, s.p.overlays.length), 0, s.o));
+    await previewMain(S.curPage); imRenderList();
+    toast(`${n === 1 ? 'Image' : 'Images'} back in place.`, 'success', 2500);
+  } });
 });
 
 $('imgOpacity').addEventListener('input', () => {
@@ -242,7 +249,7 @@ $('overlayImageInput').addEventListener('change', async e => {
     imShowBox();
     IM.boxEl.querySelector('img').style.opacity = (+$('imgOpacity').value) / 100;
     IM.boxEl?.focus({ preventScroll: true });
-  } catch (err) { toast(err.message, 'error'); }
+  } catch (err) { toast(friendlyError(err, 'open that image'), 'error'); }
 });
 
 $('addImageBtn').addEventListener('click', async () => {
@@ -264,6 +271,6 @@ $('addImageBtn').addEventListener('click', async () => {
     await previewMain(S.curPage);
     imRenderList();
     toast(targets.length > 1 ? `Image placed on all ${targets.length} pages.` : `Image placed on page ${S.curPage}.`, 'success');
-  } catch (e) { toast(`Image error: ${e.message}`, 'error'); }
+  } catch (e) { toast(friendlyError(e, 'place that image'), 'error'); }
   finally { loading(false); }
 });

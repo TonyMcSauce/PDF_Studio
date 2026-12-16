@@ -391,7 +391,7 @@ $('addTextBtn').addEventListener('click', async () => {
     tbClearAll();
   } catch(e) {
     console.error('[TB apply]', e);
-    toast(`Error: ${e.message}`, 'error');
+    toast(friendlyError(e, 'add your text'), 'error');
   } finally {
     loading(false);
   }
