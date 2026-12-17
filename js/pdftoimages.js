@@ -72,7 +72,7 @@ $('pdfImgBtn').addEventListener('click', async () => {
     else { loading(true, 'Packing ZIP…'); IK.download(await IK.zip(out), `${base}-images.zip`); }
     const total = out.reduce((n, f) => n + f.data.size, 0);
     toast(`Saved ${out.length} page${out.length === 1 ? '' : 's'} as ${IK.LABEL[fmt]} · ${fmtSize(total)}`, 'success');
-  } catch (e) { console.error(e); toast(`Failed: ${e.message}`, 'error'); }
+  } catch (e) { console.error(e); toast(friendlyError(e, 'save these pages as images'), 'error'); }
   finally { loading(false); }
 });
 

@@ -55,16 +55,62 @@ const $ = id => document.getElementById(id);
 const show = el => el && el.classList.remove('hidden');
 const hide = el => el && el.classList.add('hidden');
 
-function toast(msg, type = 'info', ms = 4500) {
+/* toast(msg, type, ms, action): action is optional { label, run }, shown as a button
+   (used for Undo). Toasts with an action stay a little longer so there is time to tap. */
+function toast(msg, type = 'info', ms = 4500, action = null) {
   const t = $('toast');
-  t.textContent = msg; t.className = `toast ${type}`;
+  t.textContent = '';
+  const span = document.createElement('span'); span.textContent = msg; t.appendChild(span);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-action'; b.textContent = action.label;
+    b.addEventListener('click', () => { clearTimeout(t._t); hide(t); action.run(); }, { once: true });
+    t.appendChild(b);
+    ms = Math.max(ms, 7000);
+  }
+  t.className = `toast ${type}${action ? ' has-action' : ''}`;
   show(t); clearTimeout(t._t);
   t._t = setTimeout(() => hide(t), ms);
 }
-function loading(on, txt = 'Processing…') {
+
+/* An error whose message was written for people and can be shown as is */
+const userErr = msg => Object.assign(new Error(msg), { friendly: true });
+
+/* Turn a thrown error into a sentence a person can act on. `action` finishes
+   "We couldn't …", for example 'merge these PDFs'. Messages we wrote ourselves
+   (err.friendly) pass straight through. */
+function friendlyError(err, action = 'finish that') {
+  if (err && err.friendly) return err.message;
+  const m = String((err && (err.message || err.name)) || err || '');
+  const name = err && err.name || '';
+  if (name === 'PasswordException' || /password|encrypt/i.test(m))
+    return 'This PDF is password protected. Open it with Unlock PDF first, then try again.';
+  if (name === 'InvalidPDFException' || /invalid pdf|no pdf header|failed to parse|xref|unexpected (end|token)/i.test(m))
+    return `We couldn't read this file as a PDF. It may be damaged or only partly downloaded. Try saving it again, then add it here.`;
+  if (name === 'TimeoutError' || name === 'AbortError' || /timed? ?out/i.test(m))
+    return `That took too long, so we stopped. Please try again in a moment.`;
+  if (/failed to fetch|networkerror|load failed/i.test(m))
+    return `We couldn't reach the conversion server. Check your connection and try again.`;
+  if (name === 'RangeError' || /out of memory|allocation failed|array buffer/i.test(m))
+    return `This file is too big for your device's memory. Try fewer pages at a time, or a smaller file.`;
+  return `We couldn't ${action}. Please try again. If it keeps happening, re-save the file and add it again.`;
+}
+/* loading(on, txt, opts): opts is optional { hint, time, onCancel }. A hint explains the wait,
+   time is shown under it, and onCancel adds a Cancel button (Escape works too). */
+let _loadingCancel = null;
+function loading(on, txt = 'Processing…', opts = {}) {
   $('loadingText').textContent = txt;
+  const hint = $('loadingHint'), time = $('loadingTime'), cancel = $('loadingCancel');
+  hint.textContent = opts.hint || ''; hint.classList.toggle('hidden', !opts.hint);
+  time.textContent = opts.time || '';  time.classList.toggle('hidden', !opts.time);
+  _loadingCancel = on && opts.onCancel ? opts.onCancel : null;
+  cancel.classList.toggle('hidden', !_loadingCancel);
   on ? show($('loadingOverlay')) : hide($('loadingOverlay'));
 }
+$('loadingCancel').addEventListener('click', () => { if (_loadingCancel) _loadingCancel(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && _loadingCancel && !$('loadingOverlay').classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); _loadingCancel(); }
+}, true);
 function mkTimeout(ms) {
   // AbortSignal.timeout is not available in all browsers; use controller fallback
   if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
@@ -73,15 +119,10 @@ function mkTimeout(ms) {
   return ctrl.signal;
 }
 
-/* Render's free tier sleeps when idle. Nudge it awake as soon as a
-   server-backed tool is opened so the real request doesn't stall. */
+/* Render's free tier sleeps when idle. Start waking it as soon as a server-backed tool is
+   opened, so it is often ready by the time someone presses the button (see server-client.js). */
 const SERVER_TOOLS = new Set(['security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
-let _lastWake = 0;
-function wakeServer() {
-  if (Date.now() - _lastWake < 5 * 60 * 1000) return;
-  _lastWake = Date.now();
-  fetch(`${CFG.SERVER_URL}/ping`, { mode: 'cors', signal: mkTimeout(60000) }).catch(() => {});
-}
+function wakeServer() { if (typeof srvWarmUp === 'function') srvWarmUp(); }
 
 function escHtml(t) {
   return String(t).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -107,7 +148,7 @@ function loadImgEl(file) {
   return new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => res(img);
-    img.onerror = () => rej(new Error('Image load failed'));
+    img.onerror = () => rej(userErr(`${file.name} could not be opened as an image. Try a JPG or PNG.`));
     img.src = URL.createObjectURL(file);
   });
 }
@@ -285,7 +326,7 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
       }
       if (toolName === 'pdftoimages' && typeof piLoaded === 'function') piLoaded();
       toast(`Loaded "${file.name}", ${doc.numPages} pages`, 'success');
-    } catch (e) { console.error(e); toast(`Load failed: ${e.message}`, 'error'); }
+    } catch (e) { console.error(e); toast(friendlyError(e, `open ${file.name}`), 'error'); }
     finally { loading(false); }
   }
 
@@ -425,6 +466,8 @@ function drawAnnotation(ctx, o, sc) {
 
 async function previewMain(pg) {
   if (!S.pages.length) return;
+  // Show the preview before anything measures it, or fit-to-width sees a zero width on phones
+  document.querySelector('.preview-area').classList.remove('is-empty');
   pg = Math.max(1, Math.min(pg ?? S.curPage, S.totalPages));
   S.curPage = pg;
   const { canvas } = await renderPageToCanvas(S.pages[pg - 1], CFG.PREVIEW_SCALE * S.zoom);
@@ -475,6 +518,7 @@ async function previewMain(pg) {
 
 /* On narrow screens, open documents at a zoom that fits the width */
 async function fitZoomToWidth(desc) {
+  document.querySelector('.preview-area').classList.remove('is-empty');   // it must be visible to be measured
   if (window.innerWidth > 860 || !desc) return;
   const pg = await desc.pdfJsDoc.getPage(desc.pageNum);
   const w  = pg.getViewport({ scale: CFG.PREVIEW_SCALE }).width;
@@ -494,15 +538,27 @@ function updateNav() {
 }
 // These tools hand back their own converted file, so the main "Download PDF" button stays off for them
 const OWN_DOWNLOAD_TOOLS = new Set(['pdftoword', 'pdftoexcel', 'pdftopptx']);
+// These tools show their own preview and download button, so the shared ones would only be a dead end
+const OWN_PREVIEW_TOOLS = new Set(['merge', 'imagestopdf', 'txttopdf', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
 function updateDownloadBtn() {
-  $('downloadBtn').disabled = !S.pages.length || OWN_DOWNLOAD_TOOLS.has(S.activeTool);
+  const btn = $('downloadBtn');
+  btn.disabled = !S.pages.length || OWN_DOWNLOAD_TOOLS.has(S.activeTool);
+  btn.title = btn.disabled ? 'Add a PDF above to download it' : 'Download (Ctrl+S)';
+  $('previewFooter').classList.toggle('hidden', OWN_PREVIEW_TOOLS.has(S.activeTool));
+  // Phones hide an empty preview, so the controls are not followed by a blank page and a dead button
+  document.querySelector('.preview-area').classList.toggle('is-empty', !S.pages.length);
 }
 
+const OWN_PREVIEW_NOTE = {
+  merge: 'Merge previews each PDF in its own panel. When the list looks right, choose Merge All & Download.',
+  imagestopdf: 'Your images are listed in the panel. Drag them into order, then choose Convert to PDF & Download.',
+  txttopdf: 'Add your text in the panel, then choose Create PDF & Download.',
+};
 // What the empty preview says: the usual line, or the reason this tool has nothing to show
 function updatePlaceholder() {
   $('previewPlaceholderText').textContent = S.activeTool === 'unlock'
     ? 'Locked PDFs cannot be previewed. Unlock the file, then open the result in any tool.'
-    : (S.previewNote[S.activeTool] || 'Your pages will appear here');
+    : (S.previewNote[S.activeTool] || OWN_PREVIEW_NOTE[S.activeTool] || 'Your pages will appear here');
 }
 $('prevPage').addEventListener('click', () => previewMain(S.curPage - 1));
 $('nextPage').addEventListener('click', () => previewMain(S.curPage + 1));

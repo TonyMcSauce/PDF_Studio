@@ -1566,7 +1566,8 @@ test('a failing build keeps the work', async ({ page }) => {
   await wsTextItem(page, {});
   await page.evaluate(() => { window.buildPdf = () => { throw new Error('boom'); }; });
   await page.click('#wsDownload'); await page.click('#wsDialogGo');
-  await expect(page.locator('#toast')).toContainText('Could not build the PDF: boom');
+  await expect(page.locator('#toast')).toContainText("We couldn't build your PDF");
+  await expect(page.locator('#toast')).not.toContainText('boom');           // raw error text never reaches people
   expect(await page.evaluate(() => WS.items.length)).toBe(1);
 });
 
@@ -2444,5 +2445,162 @@ test('Find text really removes the words in the real server file (optional)', as
   const text = (await pageTexts(out))[0];
   expect(text).not.toContain('selectable');
   expect(text).toContain('real page 1');                                              // the rest of the line survives
+  allowServerOnly();
+});
+
+/* ── Polish: honest errors, Undo instead of pop-ups, phone layout ── */
+test('errors are explained in plain words, never raw', async ({ page }) => {
+  const msgs = await page.evaluate(() => {
+    const e = (name, message) => Object.assign(new Error(message), { name });
+    return [
+      friendlyError(e('InvalidPDFException', 'Invalid PDF structure.'), 'open this PDF'),
+      friendlyError(e('PasswordException', 'No password given'), 'open this PDF'),
+      friendlyError(e('TypeError', 'Failed to fetch'), 'convert this PDF'),
+      friendlyError(e('TypeError', "Cannot read properties of undefined (reading 'x')"), 'merge these PDFs'),
+      friendlyError(userErr('This JPG is damaged'), 'open that image'),
+    ];
+  });
+  expect(msgs[0]).toContain("couldn't read this file as a PDF");
+  expect(msgs[1]).toContain('password protected');
+  expect(msgs[2]).toContain('conversion server');
+  expect(msgs[3]).toBe("We couldn't merge these PDFs. Please try again. If it keeps happening, re-save the file and add it again.");
+  expect(msgs[4]).toBe('This JPG is damaged');
+});
+
+test('deleting pages offers Undo instead of a pop-up', async ({ page }) => {
+  let dialogs = 0; page.on('dialog', () => dialogs++);
+  await openTool(page, 'pages');
+  await page.setInputFiles('#panel-pages input[type=file]', await makePdf('undo', 3));
+  await expect(page.locator('.page-thumb')).toHaveCount(3);
+  await page.locator('.page-thumb').nth(1).click();
+  await page.click('#deleteSelectedBtn');
+  await expect(page.locator('.page-thumb')).toHaveCount(2);
+  await expect(page.locator('#toast')).toContainText('Deleted 1 page.');
+  await page.click('#toast .toast-action');
+  await expect(page.locator('.page-thumb')).toHaveCount(3);
+  expect(await page.evaluate(() => S.toolPages.pages.map(p => p.pageNum))).toEqual([1, 2, 3]);   // back in the same order
+  expect(dialogs).toBe(0);
+});
+
+test('merge labels files and pages separately and explains a disabled button', async ({ page }) => {
+  await openTool(page, 'merge');
+  await expect(page.locator('#mergeBtn')).toHaveAttribute('title', /at least 2 PDFs/);
+  await expect(page.locator('#previewFooter')).toBeHidden();                 // Merge has its own button; no dead Download PDF
+  await page.setInputFiles('#mergeInput', [await makePdf('one', 2), await makePdf('two', 1)]);
+  await expect(page.locator('#mergeDocCount')).toHaveText('File 2 of 2');
+  await expect(page.locator('#mergePgCount')).toHaveText('Page 1 of 1');
+  await page.click('#mergePrevDoc');
+  await expect(page.locator('#mergePgCount')).toHaveText('Page 1 of 2');
+  await expect(page.locator('#mergeHint')).toContainText('order shown');
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('an empty preview is hidden and the ready action stays in reach', async ({ page }) => {
+    await openTool(page, 'merge');
+    await expect(page.locator('.preview-area')).toBeHidden();
+    await page.setInputFiles('#mergeInput', [await makePdf('one', 1), await makePdf('two', 1)]);
+    await expect(page.locator('#mergeBtn')).toBeEnabled();
+    const box = await page.locator('#mergeBtn').boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(844);                     // pinned on screen, not below the fold
+  });
+
+  test('form fields are at least 16px so iOS does not zoom in', async ({ page }) => {
+    await openTool(page, 'split');
+    const sizes = await page.$$eval('input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), select, textarea',
+      els => els.map(e => parseFloat(getComputedStyle(e).fontSize)));
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(16);
+  });
+
+  test('a loaded PDF still fits the screen width', async ({ page }) => {
+    await openTool(page, 'split');
+    await page.setInputFiles('#panel-split input[type=file]', await makePdf('fit', 1));
+    await expect(page.locator('#previewCanvas')).toBeVisible();
+    const w = await page.locator('#previewCanvas').evaluate(c => c.getBoundingClientRect().width);
+    expect(w).toBeLessThanOrEqual(390);
+  });
+});
+
+/* ── Server waits: honest stages, Cancel, warm-up and Try again ── */
+test('a sleeping server shows the waking screen, and Cancel stops cleanly', async ({ page }) => {
+  let held = null, posts = 0;
+  await page.route(`${SERVER}/**`, route => {
+    if (route.request().url().endsWith('/ping')) { held = route; return; }     // asleep: the ping is never answered
+    posts++; return route.abort();
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#loadingText')).toHaveText('Waking up the converter…');
+  await expect(page.locator('#loadingHint')).toContainText('up to a minute');
+  await expect(page.locator('#loadingTime')).toHaveText(/^\d+s$/);              // a running timer, not a promise
+  await page.click('#loadingCancel');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('Cancelled');
+  await expect(page.locator('#unlockBtn')).toBeEnabled();
+  expect(posts).toBe(0);                                                        // nothing was sent while it slept
+  expect(held).not.toBeNull();
+  allowServerOnly();
+});
+
+test('Escape cancels a server request that is taking a while', async ({ page }) => {
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (route.request().url().endsWith('/ping')) return route.fulfill({ status: 200, headers, body: 'ok' });
+    // the conversion itself never answers
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#loadingText')).toHaveText('Removing the password…');
+  await expect(page.locator('#loadingCancel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('Cancelled. Nothing was changed.');
+  errors.length = 0; allowServerOnly();
+});
+
+test('opening a server tool wakes the server early, so the request skips the wait', async ({ page }) => {
+  let pings = 0;
+  const clean = fs.readFileSync(await makePdf('early', 1));
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (route.request().url().endsWith('/ping')) { pings++; return route.fulfill({ status: 200, headers, body: 'ok' }); }
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: clean.toString('base64') }) });
+  });
+  await openTool(page, 'unlock');
+  await expect.poll(() => pings).toBe(1);                                       // woken on open
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await download(page, '#unlockBtn');
+  expect(pings).toBe(1);                                                        // already awake: no second wake
+  allowServerOnly();
+});
+
+test('a failed request offers Try again, which works once the server is up', async ({ page }) => {
+  let posts = 0;
+  const clean = fs.readFileSync(await makePdf('again', 1));
+  await mockServer(page, (route, headers) => {
+    posts++;
+    if (posts <= 2) return route.fulfill({ status: 502, headers, contentType: 'text/html', body: '<html>Bad gateway</html>' });
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: clean.toString('base64') }) });
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('still starting up');
+  const out = await download(page, '#toast .toast-action');
+  expect((await pageTexts(out))[0]).toContain('again page 1');
+  errors.length = 0; allowServerOnly();
+});
+
+test('a wrong password does not offer Try again', async ({ page }) => {
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, contentType: 'application/json',
+    body: JSON.stringify({ ok: false, error: 'Incorrect password.' }) }));
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('Incorrect password');
+  await expect(page.locator('#toast .toast-action')).toHaveCount(0);           // the same password would fail again
   allowServerOnly();
 });

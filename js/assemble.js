@@ -15,7 +15,7 @@ async function addMergeFiles(files) {
     }
     S._mergeViewIdx = Math.max(0, S.mergeSources.length - 1);
     refreshMergeList(); await refreshMergePreview();
-  } catch(e) { console.error(e); toast(e.message, 'error'); }
+  } catch(e) { console.error(e); toast(friendlyError(e, 'open this PDF'), 'error'); }
   finally { loading(false); }
 }
 function refreshMergeList() {
@@ -24,15 +24,20 @@ function refreshMergeList() {
     const li = document.createElement('li');
     li.className = 'merge-item' + (i === S._mergeViewIdx ? ' active' : '');
     li.innerHTML = `<i class="fa-solid fa-file-pdf"></i>
-      <span class="merge-item-name" title="${src.name}">${src.name}</span>
-      <small class="merge-item-size">${src.pdfJsDoc.numPages}p</small>
-      <button class="icon-btn" onclick="viewMergeDoc(${i})"><i class="fa-solid fa-eye"></i></button>
-      <button class="icon-btn danger" onclick="removeMergeDoc(${i})"><i class="fa-solid fa-xmark"></i></button>`;
+      <span class="merge-item-name">${escHtml(src.name)}</span>
+      <small class="merge-item-size">${src.pdfJsDoc.numPages} ${src.pdfJsDoc.numPages === 1 ? 'page' : 'pages'}</small>
+      <button class="icon-btn" onclick="viewMergeDoc(${i})" aria-label="Preview ${escHtml(src.name)}" title="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+      <button class="icon-btn danger" onclick="removeMergeDoc(${i})" aria-label="Remove ${escHtml(src.name)}" title="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
     list.appendChild(li);
   });
   $('mergeBtn').disabled = S.mergeSources.length < 2;
   const src = S.mergeSources[S._mergeViewIdx];
-  $('mergeDocLabel').textContent = src ? `${src.name.slice(0,22)}, pg ${src.curPage}/${src.pdfJsDoc.numPages}` : 'No PDFs added yet';
+  const n = S.mergeSources.length;
+  $('mergeDocLabel').textContent = src ? src.name : 'No PDFs added yet';
+  $('mergeDocCount').textContent = n ? `File ${S._mergeViewIdx + 1} of ${n}` : 'File – of –';
+  $('mergePgCount').textContent  = src ? `Page ${src.curPage} of ${src.pdfJsDoc.numPages}` : 'Page – of –';
+  $('mergeBtn').title = n < 2 ? 'Add at least 2 PDFs to merge' : '';
+  if ($('mergeHint')) $('mergeHint').textContent = n === 0 ? '' : n === 1 ? 'Add one more PDF to merge.' : 'Files are joined in the order shown above.';
   $('mergePrevDoc').disabled = S._mergeViewIdx <= 0;
   $('mergeNextDoc').disabled = S._mergeViewIdx >= S.mergeSources.length - 1;
   $('mergePrevPg').disabled  = !src || src.curPage <= 1;
@@ -69,8 +74,8 @@ $('mergeBtn').addEventListener('click', async () => {
     const descs = S.mergeSources.flatMap(src =>
       Array.from({length:src.pdfJsDoc.numPages},(_,i)=>({pdfJsDoc:src.pdfJsDoc,pageNum:i+1,rotation:0,overlays:[]})));
     dlBytes(await buildPdf(descs), 'merged.pdf');
-    toast(`Merged ${S.mergeSources.length} PDFs!`, 'success');
-  } catch(e) { console.error(e); toast(`Merge failed: ${e.message}`, 'error'); }
+    toast(`Merged ${S.mergeSources.length} PDFs. merged.pdf is in your Downloads.`, 'success');
+  } catch(e) { console.error(e); toast(friendlyError(e, 'merge these PDFs'), 'error'); }
   finally { loading(false); }
 });
 
@@ -110,7 +115,7 @@ $('splitBtn').addEventListener('click', async () => {
       dlBytes(await buildPdf(pages.slice(from-1,to)), `pages_${from}-${to}.pdf`); toast(`Pages ${from}–${to} extracted!`,'success');
     }
   }
-  catch(e){ console.error(e); toast(`Split failed: ${e.message}`,'error'); }
+  catch(e){ console.error(e); toast(friendlyError(e,'split this PDF'),'error'); }
   finally { loading(false); }
 });
 
@@ -136,7 +141,7 @@ $('compressBtn').addEventListener('click', async () => {
       toast(orig ? `Compressed: ${fmtSize(orig)} to ${fmtSize(out.byteLength)}` : 'Compressed PDF downloaded!', 'success');
     }
   }
-  catch(e){ console.error(e); toast(`Compress failed: ${e.message}`,'error'); }
+  catch(e){ console.error(e); toast(friendlyError(e,'compress this PDF'),'error'); }
   finally { loading(false); }
 });
 
@@ -220,7 +225,7 @@ $('imgToPdfBtn').addEventListener('click', async () => {
     }
     dlBytes(await doc.save(),'images.pdf');
     toast(`Converted ${S.imgToPdfFiles.length} image(s) to PDF!`,'success');
-  } catch(e){ console.error(e); toast(`Failed: ${e.message}`,'error'); }
+  } catch(e){ console.error(e); toast(friendlyError(e,'turn these images into a PDF'),'error'); }
   finally { loading(false); }
 });
 
@@ -276,20 +281,28 @@ $('deselectAllBtn').addEventListener('click',()=>{S.selectedPgs.clear();document
 $('deleteSelectedBtn').addEventListener('click',async()=>{
   const p=S.toolPages['pages']||[];
   if(!S.selectedPgs.size||S.selectedPgs.size>=p.length){toast('Cannot delete all pages.','error');return;}
-  if(!confirm(`Delete ${S.selectedPgs.size} page(s)?`))return;
-  [...S.selectedPgs].sort((a,b)=>b-a).forEach(i=>p.splice(i,1));
+  // Delete straight away and offer Undo, rather than a blocking "Are you sure?"
+  const removed=[...S.selectedPgs].sort((a,b)=>a-b).map(i=>[i,p[i]]);
+  [...removed].reverse().forEach(([i])=>p.splice(i,1));
   S.selectedPgs.clear();
   await renderGrid();
   if(S.activeTool==='pages') previewMain(Math.min(S.curPage,p.length));
-  toast('Deleted.','success');
+  const n=removed.length;
+  toast(`Deleted ${n} ${n===1?'page':'pages'}.`,'success',4500,{label:'Undo',run:async()=>{
+    removed.forEach(([i,pg])=>p.splice(i,0,pg));
+    await renderGrid();
+    if(S.activeTool==='pages') previewMain(S.curPage);
+    toast(`${n===1?'Page':'Pages'} restored.`,'success',2500);
+  }});
 });
 async function rotateSel(deg){
   const p=S.toolPages['pages']||[]; if(!S.selectedPgs.size)return;
+  const n=S.selectedPgs.size;
   S.selectedPgs.forEach(i=>{p[i].rotation=(p[i].rotation+deg+360)%360;});
   S.selectedPgs.clear();
   await renderGrid();
   if(S.activeTool==='pages') previewMain(S.curPage);
-  toast(`Rotated.`,'success');
+  toast(`Rotated ${n} ${n===1?'page':'pages'}.`,'success');
 }
 $('rotateLeftBtn').addEventListener('click',()=>rotateSel(-90));
 $('rotateRightBtn').addEventListener('click',()=>rotateSel(90));

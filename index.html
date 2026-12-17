@@ -53,7 +53,13 @@
 </header>
 
 <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite">
-  <div class="loading-box"><div class="spinner"></div><p id="loadingText">Processing…</p></div>
+  <div class="loading-box">
+    <div class="spinner"></div>
+    <p id="loadingText">Processing…</p>
+    <p id="loadingHint" class="loading-hint hidden"></p>
+    <p id="loadingTime" class="loading-time hidden" aria-hidden="true"></p>
+    <button id="loadingCancel" type="button" class="btn-secondary loading-cancel hidden">Cancel</button>
+  </div>
 </div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
@@ -401,11 +407,19 @@
 
       <div class="merge-preview-block">
         <div class="merge-preview-header">
-          <button id="mergePrevDoc" class="icon-btn" disabled aria-label="Previous PDF"><i class="fa-solid fa-chevron-left"></i></button>
-          <button id="mergePrevPg"  class="icon-btn" disabled><i class="fa-solid fa-angle-left"></i></button>
           <span id="mergeDocLabel" class="merge-doc-label">No PDFs added yet</span>
-          <button id="mergeNextPg"  class="icon-btn" disabled><i class="fa-solid fa-angle-right"></i></button>
-          <button id="mergeNextDoc" class="icon-btn" disabled aria-label="Next PDF"><i class="fa-solid fa-chevron-right"></i></button>
+          <div class="merge-nav">
+            <div class="merge-nav-group">
+              <button id="mergePrevDoc" class="icon-btn" disabled aria-label="Previous PDF" title="Previous PDF"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+              <span id="mergeDocCount" class="merge-nav-count" aria-live="polite">File – of –</span>
+              <button id="mergeNextDoc" class="icon-btn" disabled aria-label="Next PDF" title="Next PDF"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+            </div>
+            <div class="merge-nav-group">
+              <button id="mergePrevPg" class="icon-btn" disabled aria-label="Previous page" title="Previous page"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+              <span id="mergePgCount" class="merge-nav-count" aria-live="polite">Page – of –</span>
+              <button id="mergeNextPg" class="icon-btn" disabled aria-label="Next page" title="Next page"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+            </div>
+          </div>
         </div>
         <div class="merge-preview-canvas-wrap">
           <div id="mergePreviewPlaceholder" class="merge-preview-placeholder">
@@ -415,7 +429,8 @@
         </div>
       </div>
 
-      <button id="mergeBtn" class="btn-action" disabled>
+      <p id="mergeHint" class="action-hint" aria-live="polite"></p>
+      <button id="mergeBtn" class="btn-action" disabled title="Add at least 2 PDFs to merge">
         <i class="fa-solid fa-layer-group"></i> Merge All &amp; Download
       </button>
     </div>
@@ -1318,6 +1333,7 @@
 <script src="js/txttopdf.js" defer></script>
 <script src="js/workspace.js" defer></script>
 <script src="js/workspace-zoom.js" defer></script>
+<script src="js/server-client.js" defer></script>
 <script src="js/workspace-server.js" defer></script>
 <script src="js/server.js" defer></script>
 <script src="js/update.js" defer></script>
