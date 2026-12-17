@@ -2604,3 +2604,50 @@ test('a wrong password does not offer Try again', async ({ page }) => {
   await expect(page.locator('#toast .toast-action')).toHaveCount(0);           // the same password would fail again
   allowServerOnly();
 });
+
+/* ── Phone feel: the page scrolls, targets are thumb sized, nothing animates layout ── */
+test.describe('on a phone, the page itself', () => {
+  test.use({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
+
+  test('scrolls like a page, keeps the header and tool rail in view, and never sideways', async ({ page }) => {
+    await page.mouse.wheel(0, 1200);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(600);   // the window scrolls, not a box inside it
+    expect(await page.locator('.app-header').evaluate(h => h.getBoundingClientRect().top)).toBe(0);
+    await openTool(page, 'split');
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);                          // a tool starts at its top
+    await page.setInputFiles('#panel-split input[type=file]', await makePdf('scroll', 2));
+    await page.mouse.wheel(0, 800);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+    const rail = await page.locator('.sidebar').evaluate(r => r.getBoundingClientRect().top);
+    expect(rail).toBe(await page.locator('.app-header').evaluate(h => h.getBoundingClientRect().height));
+    expect(await page.evaluate(() => document.scrollingElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
+  test('takes you back to the same place in the tool list', async ({ page }) => {
+    await page.evaluate(() => window.scrollTo({ top: 1500, behavior: 'instant' }));
+    await page.evaluate(() => showEditor('merge'));                                    // what tapping a card does
+    await page.click('#homeBtn');
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(1500);
+  });
+
+  test('keeps the workspace fixed, because it pans and zooms itself', async ({ page }) => {
+    await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
+    await page.evaluate(() => { hide($('homeScreen')); show($('workspaceScreen')); });
+    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden');
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test('gives every control a 44px target', async ({ page }) => {
+    await openTool(page, 'merge');
+    await page.setInputFiles('#mergeInput', [await makePdf('t1', 1), await makePdf('t2', 1)]);
+    const small = await page.$$eval('button, select, input:not([type=hidden]):not([type=file])', els => els
+      .filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && !e.closest('.hidden') && (r.width < 44 || r.height < 44); })
+      .map(e => e.id || e.className));
+    expect(small).toEqual([]);
+  });
+});
+
+test('no style animates layout with transition: all', async () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  expect(css).not.toMatch(/transition:\s*all\b/);
+});

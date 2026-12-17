@@ -56,6 +56,9 @@
   --pad: 28px;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --tr: .2s var(--ease);
+  /* what interactive things animate: colour, outline, shadow and motion, never size or layout,
+     so a hover or a resize never makes things jump or stutter */
+  --tr-ui: background-color var(--tr), border-color var(--tr), color var(--tr), box-shadow var(--tr), transform var(--tr), opacity var(--tr);
 }
 
 [data-theme="dark"] {
@@ -163,14 +166,14 @@ a { color: inherit }
   display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px;
   background: transparent; border: 1px solid var(--rule-strong); border-radius: var(--r);
   font-size: .84rem; font-weight: 600; color: var(--ink);
-  transition: all var(--tr);
+  transition: var(--tr-ui);
 }
 .home-nav-btn:hover { border-color: var(--ink); box-shadow: 3px 3px 0 var(--ink); transform: translate(-2px, -2px) }
 .icon-btn {
   width: 34px; height: 34px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: transparent; border: 1px solid transparent; border-radius: var(--r);
-  color: var(--muted); font-size: .88rem; transition: all var(--tr);
+  color: var(--muted); font-size: .88rem; transition: var(--tr-ui);
 }
 .icon-btn:hover:not(:disabled) { background: var(--surface-3); color: var(--ink) }
 .icon-btn:disabled { opacity: .3; cursor: not-allowed }
@@ -335,7 +338,7 @@ a { color: inherit }
 .card-desc { font-size: .86rem; color: var(--muted); line-height: 1.45 }
 .card-arrow {
   position: absolute; right: 16px; bottom: 15px; color: var(--gc);
-  opacity: 0; transform: translateX(-8px); transition: all var(--tr);
+  opacity: 0; transform: translateX(-8px); transition: var(--tr-ui);
 }
 .tool-card:hover .card-arrow, .tool-card:focus-visible .card-arrow { opacity: 1; transform: translateX(0) }
 .tool-card .card-desc { padding-right: 22px }
@@ -421,7 +424,7 @@ a { color: inherit }
 .tool-upload-zone {
   display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center;
   padding: 28px 18px; border: 1.5px dashed var(--rule-strong); border-radius: var(--rl);
-  background: var(--surface); cursor: pointer; transition: all var(--tr); position: relative;
+  background: var(--surface); cursor: pointer; transition: var(--tr-ui); position: relative;
 }
 .tool-upload-zone > i { font-size: 1.7rem; color: var(--accent); transition: transform .4s var(--ease) }
 .tool-upload-zone p { font-size: .88rem; color: var(--muted) }
@@ -437,7 +440,7 @@ a { color: inherit }
 .fi-size { font-family: var(--mono); font-size: .7rem; color: var(--dim); margin-top: 2px }
 .fi-change {
   background: none; border: 1px solid var(--rule-strong); border-radius: var(--r); padding: 5px 10px;
-  font-size: .76rem; font-weight: 600; color: var(--ink); transition: all var(--tr);
+  font-size: .76rem; font-weight: 600; color: var(--ink); transition: var(--tr-ui);
 }
 .fi-change:hover { border-color: var(--ink) }
 
@@ -528,7 +531,7 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .compress-options { display: flex; flex-direction: column; gap: 8px }
 .compress-opt {
   display: flex; align-items: center; gap: 12px; padding: 13px 14px; cursor: pointer;
-  background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); transition: all var(--tr);
+  background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); transition: var(--tr-ui);
 }
 .compress-opt:hover { border-color: var(--rule-strong) }
 .compress-opt.active { border-color: var(--accent); box-shadow: 3px 3px 0 var(--accent) }
@@ -555,7 +558,7 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .page-thumb-select {
   position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%;
   border: 2px solid #fff; background: rgba(0, 0, 0, .25); display: grid; place-items: center;
-  font-size: .55rem; color: #fff; transition: all var(--tr);
+  font-size: .55rem; color: #fff; transition: var(--tr-ui);
 }
 .page-thumb.selected .page-thumb-select { background: var(--accent); border-color: var(--accent) }
 .page-rotation-badge { position: absolute; top: 6px; left: 6px; padding: 2px 6px; background: var(--accent); color: var(--accent-ink); font-family: var(--mono); font-size: .6rem; border-radius: 2px }
@@ -564,7 +567,7 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .annotate-tools { display: flex; flex-wrap: wrap; gap: 6px }
 .annotate-tool-btn {
   width: 42px; height: 42px; display: grid; place-items: center;
-  background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); color: var(--muted); transition: all var(--tr);
+  background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); color: var(--muted); transition: var(--tr-ui);
 }
 .annotate-tool-btn:hover { color: var(--ink); border-color: var(--rule-strong) }
 .annotate-tool-btn.active { background: var(--ink); color: var(--bg); border-color: var(--ink) }
@@ -574,7 +577,7 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 
 /* tabs */
 .tab-row { display: flex; gap: 0; border: 1px solid var(--rule-strong); border-radius: var(--r); padding: 3px; background: var(--surface) }
-.tab-btn { flex: 1; height: 32px; border: none; border-radius: 2px; background: transparent; color: var(--muted); font-weight: 600; font-size: .84rem; transition: all var(--tr) }
+.tab-btn { flex: 1; height: 32px; border: none; border-radius: 2px; background: transparent; color: var(--muted); font-weight: 600; font-size: .84rem; transition: var(--tr-ui) }
 .tab-btn.active { background: var(--ink); color: var(--bg) }
 
 /* text + style buttons */
@@ -588,7 +591,7 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .tbar-group { display: flex; flex-direction: column; gap: 5px }
 .tstyle-btn {
   width: 34px; height: 34px; display: inline-grid; place-items: center;
-  background: var(--surface); border: 1px solid var(--rule-strong); border-radius: var(--r); color: var(--ink); font-size: .92rem; transition: all var(--tr);
+  background: var(--surface); border: 1px solid var(--rule-strong); border-radius: var(--r); color: var(--ink); font-size: .92rem; transition: var(--tr-ui);
 }
 .tstyle-btn:hover { border-color: var(--ink) }
 .tstyle-btn.active { background: var(--ink); color: var(--bg); border-color: var(--ink) }
@@ -763,8 +766,9 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
   .inline-textbox .tb-delete, .inline-textbox .tb-move, .inline-textbox .tb-resize-handle { opacity: 0 }
   .inline-textbox.selected .tb-delete, .inline-textbox.selected .tb-move, .inline-textbox.selected .tb-resize-handle { opacity: 1 }
   .rdx { opacity: 1 }
-  .btn-secondary, .btn-danger, .tstyle-btn, .icon-btn { min-height: 42px }
-  .icon-btn { min-width: 42px }
+  /* 44px is the smallest target a thumb hits reliably the first time */
+  .btn-secondary, .btn-danger, .btn-primary, .tstyle-btn, .icon-btn, .home-nav-btn { min-height: 44px }
+  .icon-btn, .home-nav-btn { min-width: 44px; justify-content: center }
 }
 
 /* ═══ LOADING / TOAST ═══ */
@@ -840,15 +844,24 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 
 @media (max-width: 860px) {
   :root { --hh: 56px; --pad: 16px }
+
+  /* Phones scroll the page itself, not a box inside it: the address bar can tuck away, tapping the
+     status bar scrolls to the top, and scrolling has the device's own feel. The Edit PDF workspace
+     keeps its fixed, app-like layout because it pans and zooms the page itself. */
+  body:not(:has(#workspaceScreen:not(.hidden))) { height: auto; min-height: 100vh; min-height: 100dvh; overflow: visible }
+  body:not(:has(#workspaceScreen:not(.hidden))) .app-header { position: sticky; top: 0; z-index: 450 }
+  html:has(#homeScreen:not(.hidden)) { scroll-behavior: smooth }
+  .home-screen { flex: none; overflow: visible; overflow-x: clip; scroll-behavior: auto }
+  .editor-screen { overflow: visible !important; overflow-x: clip !important }
   .tagline { display: none }
   .home-nav-btn span { display: none }
   .home-nav-btn { padding: 0 11px }
 
   /* editor stacks: rail → controls → page */
-  .editor-screen { overflow-y: auto; display: block }
+  .editor-screen { display: block }
   .app-layout { flex-direction: column; min-height: 100% }
   .sidebar {
-    width: 100%; flex-direction: row; position: sticky; top: 0; z-index: 400;
+    width: 100%; flex-direction: row; position: sticky; top: var(--hh); z-index: 400;
     border-right: none; border-bottom: 1px solid var(--rule); overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none;
   }

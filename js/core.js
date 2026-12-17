@@ -182,8 +182,15 @@ function applyTheme(dark) {
 $('themeToggle').addEventListener('click', () => applyTheme(!S.isDark));
 
 /* ── SCREEN SWITCHING ── */
+/* On phones the page itself scrolls (see style.css), so remember where the person was in the
+   tool list and take them back there, and start each tool at its top. Desktop never scrolls the
+   window, so this does nothing there. */
+let _homeScrollY = 0;
+const scrollPage = y => window.scrollTo({ top: y, behavior: 'instant' });
 function showHome() {
+  const fromElsewhere = $('homeScreen').classList.contains('hidden');
   show($('homeScreen')); hide($('editorScreen'));
+  if (fromElsewhere) requestAnimationFrame(() => scrollPage(_homeScrollY));
   hide($('homeBtn'));
   exitAnnotateMode(); exitRedactMode();
   if (typeof wmDeactivate === 'function') wmDeactivate();
@@ -194,7 +201,9 @@ function showHome() {
   if (typeof wsExit === 'function') wsExit();
 }
 function showEditor(tool) {
+  if (!$('homeScreen').classList.contains('hidden')) _homeScrollY = window.scrollY;
   hide($('homeScreen')); show($('editorScreen'));
+  scrollPage(0);
   show($('homeBtn'));
   activatePanel(tool);
 }
