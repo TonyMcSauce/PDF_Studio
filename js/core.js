@@ -95,10 +95,22 @@ function friendlyError(err, action = 'finish that') {
     return `This file is too big for your device's memory. Try fewer pages at a time, or a smaller file.`;
   return `We couldn't ${action}. Please try again. If it keeps happening, re-save the file and add it again.`;
 }
-function loading(on, txt = 'Processing…') {
+/* loading(on, txt, opts): opts is optional { hint, time, onCancel }. A hint explains the wait,
+   time is shown under it, and onCancel adds a Cancel button (Escape works too). */
+let _loadingCancel = null;
+function loading(on, txt = 'Processing…', opts = {}) {
   $('loadingText').textContent = txt;
+  const hint = $('loadingHint'), time = $('loadingTime'), cancel = $('loadingCancel');
+  hint.textContent = opts.hint || ''; hint.classList.toggle('hidden', !opts.hint);
+  time.textContent = opts.time || '';  time.classList.toggle('hidden', !opts.time);
+  _loadingCancel = on && opts.onCancel ? opts.onCancel : null;
+  cancel.classList.toggle('hidden', !_loadingCancel);
   on ? show($('loadingOverlay')) : hide($('loadingOverlay'));
 }
+$('loadingCancel').addEventListener('click', () => { if (_loadingCancel) _loadingCancel(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && _loadingCancel && !$('loadingOverlay').classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); _loadingCancel(); }
+}, true);
 function mkTimeout(ms) {
   // AbortSignal.timeout is not available in all browsers; use controller fallback
   if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
@@ -107,15 +119,10 @@ function mkTimeout(ms) {
   return ctrl.signal;
 }
 
-/* Render's free tier sleeps when idle. Nudge it awake as soon as a
-   server-backed tool is opened so the real request doesn't stall. */
+/* Render's free tier sleeps when idle. Start waking it as soon as a server-backed tool is
+   opened, so it is often ready by the time someone presses the button (see server-client.js). */
 const SERVER_TOOLS = new Set(['security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
-let _lastWake = 0;
-function wakeServer() {
-  if (Date.now() - _lastWake < 5 * 60 * 1000) return;
-  _lastWake = Date.now();
-  fetch(`${CFG.SERVER_URL}/ping`, { mode: 'cors', signal: mkTimeout(60000) }).catch(() => {});
-}
+function wakeServer() { if (typeof srvWarmUp === 'function') srvWarmUp(); }
 
 function escHtml(t) {
   return String(t).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));

@@ -905,7 +905,10 @@ async function wsEnsureLines() {
     found.pages.forEach(pg => { WS.lineCache[pg.pageIndex] = pg; });
     return true;
   } catch (e) {
-    if (WS.bytes === bytes) toast(e.message || 'The server could not read this file.', 'error', 7000);
+    if (WS.bytes === bytes) {
+      if (e instanceof SrvCancelled) toast('Cancelled. You can keep editing everything else.', 'info', 3000);
+      else toast(e.message || 'The server could not read this file.', 'error', 7000);
+    }
     return false;
   } finally { loading(false); }
 }
@@ -1152,6 +1155,7 @@ async function wsRunDownloadFor(bytes, name) {
     catch (e) {
       loading(false);
       if (WS.bytes !== bytes) return;
+      if (e instanceof SrvCancelled) { toast('Cancelled. Your changes are all still here.', 'info', 3000); return; }
       if (e instanceof WsServerError) {
         const answer = await wsShowFailure(e.message);
         if (answer === 'retry') continue;

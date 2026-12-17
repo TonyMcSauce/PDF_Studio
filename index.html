@@ -53,7 +53,13 @@
 </header>
 
 <div id="loadingOverlay" class="loading-overlay hidden" role="status" aria-live="polite">
-  <div class="loading-box"><div class="spinner"></div><p id="loadingText">Processing…</p></div>
+  <div class="loading-box">
+    <div class="spinner"></div>
+    <p id="loadingText">Processing…</p>
+    <p id="loadingHint" class="loading-hint hidden"></p>
+    <p id="loadingTime" class="loading-time hidden" aria-hidden="true"></p>
+    <button id="loadingCancel" type="button" class="btn-secondary loading-cancel hidden">Cancel</button>
+  </div>
 </div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
@@ -1327,6 +1333,7 @@
 <script src="js/txttopdf.js" defer></script>
 <script src="js/workspace.js" defer></script>
 <script src="js/workspace-zoom.js" defer></script>
+<script src="js/server-client.js" defer></script>
 <script src="js/workspace-server.js" defer></script>
 <script src="js/server.js" defer></script>
 <script src="js/update.js" defer></script>

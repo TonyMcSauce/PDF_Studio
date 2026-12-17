@@ -778,6 +778,11 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: 6px 6px 0 var(--ink), var(--shadow-lg);
 }
 .loading-box p { font-family: var(--mono); font-size: .78rem; letter-spacing: .04em; color: var(--muted) }
+.loading-box { max-width: min(380px, calc(100vw - 40px)) }
+.loading-box #loadingText:has(~ .loading-hint:not(.hidden)) { font-family: var(--display); font-size: 1.45rem; letter-spacing: 0; color: var(--ink); text-align: center; line-height: 1.15 }
+.loading-box .loading-hint { font-family: var(--ui); letter-spacing: 0; font-size: .9rem; line-height: 1.5; text-align: center; color: var(--muted); max-width: 32ch }
+.loading-box .loading-time { font-variant-numeric: tabular-nums; color: var(--dim) }
+.loading-cancel { margin-top: 4px; min-width: 120px; min-height: 44px }
 /* registration-mark spinner */
 .spinner { width: 44px; height: 44px; border-radius: 50%; position: relative; border: 2px solid var(--ink); animation: spin 1.4s linear infinite }
 .spinner::before, .spinner::after { content: ''; position: absolute; background: var(--ink) }

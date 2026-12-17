@@ -2521,3 +2521,86 @@ test.describe('on a phone', () => {
     expect(w).toBeLessThanOrEqual(390);
   });
 });
+
+/* ── Server waits: honest stages, Cancel, warm-up and Try again ── */
+test('a sleeping server shows the waking screen, and Cancel stops cleanly', async ({ page }) => {
+  let held = null, posts = 0;
+  await page.route(`${SERVER}/**`, route => {
+    if (route.request().url().endsWith('/ping')) { held = route; return; }     // asleep: the ping is never answered
+    posts++; return route.abort();
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#loadingText')).toHaveText('Waking up the converter…');
+  await expect(page.locator('#loadingHint')).toContainText('up to a minute');
+  await expect(page.locator('#loadingTime')).toHaveText(/^\d+s$/);              // a running timer, not a promise
+  await page.click('#loadingCancel');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('Cancelled');
+  await expect(page.locator('#unlockBtn')).toBeEnabled();
+  expect(posts).toBe(0);                                                        // nothing was sent while it slept
+  expect(held).not.toBeNull();
+  allowServerOnly();
+});
+
+test('Escape cancels a server request that is taking a while', async ({ page }) => {
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (route.request().url().endsWith('/ping')) return route.fulfill({ status: 200, headers, body: 'ok' });
+    // the conversion itself never answers
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#loadingText')).toHaveText('Removing the password…');
+  await expect(page.locator('#loadingCancel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('Cancelled. Nothing was changed.');
+  errors.length = 0; allowServerOnly();
+});
+
+test('opening a server tool wakes the server early, so the request skips the wait', async ({ page }) => {
+  let pings = 0;
+  const clean = fs.readFileSync(await makePdf('early', 1));
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (route.request().url().endsWith('/ping')) { pings++; return route.fulfill({ status: 200, headers, body: 'ok' }); }
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: clean.toString('base64') }) });
+  });
+  await openTool(page, 'unlock');
+  await expect.poll(() => pings).toBe(1);                                       // woken on open
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await download(page, '#unlockBtn');
+  expect(pings).toBe(1);                                                        // already awake: no second wake
+  allowServerOnly();
+});
+
+test('a failed request offers Try again, which works once the server is up', async ({ page }) => {
+  let posts = 0;
+  const clean = fs.readFileSync(await makePdf('again', 1));
+  await mockServer(page, (route, headers) => {
+    posts++;
+    if (posts <= 2) return route.fulfill({ status: 502, headers, contentType: 'text/html', body: '<html>Bad gateway</html>' });
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: clean.toString('base64') }) });
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('still starting up');
+  const out = await download(page, '#toast .toast-action');
+  expect((await pageTexts(out))[0]).toContain('again page 1');
+  errors.length = 0; allowServerOnly();
+});
+
+test('a wrong password does not offer Try again', async ({ page }) => {
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, contentType: 'application/json',
+    body: JSON.stringify({ ok: false, error: 'Incorrect password.' }) }));
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('Incorrect password');
+  await expect(page.locator('#toast .toast-action')).toHaveCount(0);           // the same password would fail again
+  allowServerOnly();
+});

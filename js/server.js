@@ -20,40 +20,24 @@ $('applyPwdBtn').addEventListener('click', async () => {
     loading(false); return;
   }
 
-  loading(true, 'Encrypting… (server may take 15s to wake)');
+  loading(false);
   try {
-    const formData = new FormData();
-    formData.append('file', new Blob([pdfBytes], { type:'application/pdf' }), 'document.pdf');
-    formData.append('userPassword', userPwd);
-    formData.append('ownerPassword', ownerPwd);
-
-    const res = await fetch(`${CFG.SERVER_URL}/encrypt`, {
-      method: 'POST', body: formData, mode: 'cors',
-      signal: mkTimeout(90000),
+    const json = await srvRequest({
+      path: '/encrypt', working: 'Adding your password…', timeoutMs: 90000,
+      form: () => {
+        const f = new FormData();
+        f.append('file', new Blob([pdfBytes], { type: 'application/pdf' }), 'document.pdf');
+        f.append('userPassword', userPwd);
+        f.append('ownerPassword', ownerPwd);
+        return f;
+      },
     });
-
-    // Server sends heartbeat spaces then JSON, strip and parse
-    const raw = await res.text();
-    let json;
-    try { json = JSON.parse(raw.trim()); }
-    catch(_) { console.warn('Server reply', res.status, raw.slice(0, 200)); throw userErr('The conversion server is still waking up. Please wait a minute, then try again.'); }
-
-    if (!json.ok) throw userErr(json.error || 'Encryption failed on server');
-
-    // base64 → Uint8Array → download
-    const bin = atob(json.data);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    dlBytes(out, 'protected.pdf');
-
+    dlBytes(srvBytes(json.data), 'protected.pdf');
     $('userPassword').value  = '';
     $('ownerPassword').value = '';
     toast('Your protected PDF is ready. protected.pdf is in your Downloads.', 'success');
-  } catch(e) {
-    console.error(e);
-    toast(friendlyError(e, 'protect this PDF'), 'error');
-  } finally {
-    loading(false);
+  } catch (e) {
+    srvReportFailure(e, 'protect this PDF', () => $('applyPwdBtn').click());
   }
 });
 
@@ -61,28 +45,16 @@ $('applyPwdBtn').addEventListener('click', async () => {
    The file is never opened in the browser: PDF.js cannot read a locked PDF. */
 
 async function unlockPdf(file, password) {
-  const asleep = 'Could not reach the conversion server. It may be waking up, so please try again in a minute.';
-  // One attempt: resolves the parsed reply, or null when the server was unreachable or answered with an error page
-  const attempt = async () => {
-    const formData = new FormData();
-    formData.append('file', file, file.name);
-    formData.append('password', password);            // sent exactly as typed
-    try {
-      const res = await fetch(`${CFG.SERVER_URL}/decrypt`, { method: 'POST', body: formData, mode: 'cors', signal: mkTimeout(90000) });
-      return JSON.parse((await res.text()).trim());   // the server sends heartbeat spaces before the JSON
-    } catch (_) { return null; }                      // offline, timed out, still starting, or an error page
-  };
-  let json = await attempt();
-  if (!json) {                                        // Render's free tier sleeps: wake it, then try once more
-    try { await fetch(`${CFG.SERVER_URL}/ping`, { method: 'GET', mode: 'cors', signal: mkTimeout(60000) }); }
-    catch (_) { await new Promise(r => setTimeout(r, 4000)); }
-    json = await attempt();
-  }
-  if (!json) throw userErr(asleep);
-  if (!json.ok) throw userErr(json.error || 'The server could not unlock this file');
-  const bin = atob(json.data), out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
+  const json = await srvRequest({
+    path: '/decrypt', working: 'Removing the password…', timeoutMs: 90000,
+    form: () => {
+      const f = new FormData();
+      f.append('file', file, file.name);
+      f.append('password', password);               // sent exactly as typed
+      return f;
+    },
+  });
+  return srvBytes(json.data);
 }
 
 const UL = { file: null };
@@ -118,16 +90,14 @@ $('unlockBtn').addEventListener('click', async () => {
   if (!UL.file) return;
   const btn = $('unlockBtn');
   btn.disabled = true;
-  loading(true, 'Unlocking… (server may take 15s to wake)');
   try {
     dlBytes(await unlockPdf(UL.file, $('unlockPassword').value), `${IK.baseName(UL.file.name)}-unlocked.pdf`);
     $('unlockPassword').value = '';
     toast(`Unlocked. ${IK.baseName(UL.file.name)}-unlocked.pdf is in your Downloads.`, 'success');
   } catch (e) {
-    console.warn(e);                                  // expected failures (wrong password, server asleep) are not bugs
-    toast(friendlyError(e, 'unlock this PDF'), 'error');
+    srvReportFailure(e, 'unlock this PDF', () => btn.click());
   } finally {
-    loading(false); btn.disabled = false;
+    btn.disabled = false;
   }
 });
 
@@ -157,8 +127,6 @@ async function previewServerFile(tool, file) {
    SERVER-SIDE CONVERSIONS
    PDF → Word / Excel / PowerPoint via Render server
 ══════════════════════════════════════════════════ */
-
-const SERVER_URL = CFG.SERVER_URL;
 
 [
   { tool:'pdftoword',  zoneId:'pdftowordUploadZone',  infoId:'pdftowordFileInfo',  btnId:'pdftowordBtn',  statusId:'pdftowordStatus',  endpoint:'/convert/word',  ext:'docx', label:'Word' },
@@ -230,67 +198,24 @@ const SERVER_URL = CFG.SERVER_URL;
 
   $(btnId).addEventListener('click', async () => {
     if (!storedFile) return;
+    const file = storedFile;
     $(btnId).disabled = true;
-
-    // Step 1: ping to wake server (Render free tier sleeps after 15 min)
-    setStatus('working', '⏳ Waking up server…');
+    setStatus(null);
     try {
-      await fetch(`${SERVER_URL}/ping`, { method: 'GET', mode: 'cors', signal: mkTimeout(60000) });
-    } catch (_) {
-      await new Promise(r => setTimeout(r, 4000));
-    }
-
-    // Step 2: convert, server streams keep-alive spaces then ends with JSON
-    setStatus('working', `⚙ Converting to ${label}… please wait`);
-    try {
-      const formData = new FormData();
-      formData.append('file', storedFile, storedFile.name);
-
-      let res;
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-          res = await fetch(`${SERVER_URL}${endpoint}`, {
-            method: 'POST',
-            body:   formData,
-            mode:   'cors',
-            signal: mkTimeout(180000), // 3 min max
-          });
-          break;
-        } catch (fetchErr) {
-          if (attempt === 2) throw fetchErr;
-          setStatus('working', `Retrying… (attempt ${attempt}/2)`);
-          await new Promise(r => setTimeout(r, 5000));
-        }
-      }
-
-      // Server always returns 200 with JSON (even on errors), because
-      // it uses chunked streaming, parse the text and trim whitespace/spaces
-      const raw  = await res.text();
-      const json = JSON.parse(raw.trim());
-
-      if (!json.ok) throw userErr(json.error || `Conversion failed`);
-
-      // Decode base64 → Blob → download
-      const byteChars = atob(json.data);
-      const byteArr   = new Uint8Array(byteChars.length);
-      for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
-      const blob   = new Blob([byteArr], { type: json.mime });
-      const url    = URL.createObjectURL(blob);
-      const a      = Object.assign(document.createElement('a'), { href: url, download: json.filename });
+      const json = await srvRequest({
+        path: endpoint, working: `Converting to ${label}…`, timeoutMs: 180000,
+        form: () => { const f = new FormData(); f.append('file', file, file.name); return f; },
+      });
+      const blob = new Blob([srvBytes(json.data)], { type: json.mime });
+      const url  = URL.createObjectURL(blob);
+      const a    = Object.assign(document.createElement('a'), { href: url, download: json.filename });
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 15000);
-
-      setStatus('done', `✓ Converted successfully, check your downloads`);
+      setStatus('done', `Done. ${json.filename} is in your Downloads.`);
       toast(`Your ${label} file is ready. Look for it in your Downloads.`, 'success');
-
     } catch (err) {
-      console.error('[convert]', err);
-      const isCors = err.name === 'TypeError' || err.message.includes('fetch');
-      const msg = isCors
-        ? `We couldn't reach the conversion server. It may still be waking up, so give it a minute and choose Convert again.`
-        : friendlyError(err, `convert this PDF to ${label}`);
-      setStatus('fail', `✗ ${msg}`);
-      toast(msg, 'error', 7000);
+      const msg = srvReportFailure(err, `convert this PDF to ${label}`, () => $(btnId).click());
+      if (!(err instanceof SrvCancelled)) setStatus('fail', msg);
     } finally {
       $(btnId).disabled = false;
     }
