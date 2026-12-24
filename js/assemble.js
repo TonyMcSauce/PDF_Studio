@@ -5,14 +5,19 @@
 /* ── MERGE ── */
 async function addMergeFiles(files) {
   loading(true, 'Loading…');
+  const others = [], problems = [];
   try {
-    for (const f of Array.from(files)) {
-      if (f.type !== 'application/pdf') { toast(`Not a PDF: ${f.name}`, 'error'); continue; }
+    for (const picked of Array.from(files)) {                       // one at a time, so they stay in the order they were chosen
+      const f = await asPdf(picked);
+      if (!f) { others.push(picked.name); continue; }
       if (!okSize(f)) continue;
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      const doc   = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
-      S.mergeSources.push({ name: f.name, pdfJsDoc: doc, curPage: 1 });
+      try {
+        const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+        S.mergeSources.push({ name: f.name, pdfJsDoc: doc, curPage: 1 });
+      } catch (e) { console.error(e); problems.push(`${f.name}: ${friendlyError(e, 'open this PDF')}`); }     // the others still load
     }
+    if (others.length) problems.unshift(notPdf(...others));
+    if (problems.length) toast(problems.join(' '), 'error');
     S._mergeViewIdx = Math.max(0, S.mergeSources.length - 1);
     refreshMergeList(); await refreshMergePreview();
   } catch(e) { console.error(e); toast(friendlyError(e, 'open this PDF'), 'error'); }

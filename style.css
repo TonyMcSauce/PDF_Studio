@@ -143,18 +143,11 @@ a { color: inherit }
   display: flex; align-items: center; gap: 11px;
   background: none; border: none; padding: 4px 2px; color: var(--ink);
 }
-.logo-mark {
-  width: 32px; height: 38px; position: relative; flex-shrink: 0;
-  background: var(--accent); border-radius: 2px;
-  clip-path: polygon(0 0, 70% 0, 100% 22%, 100% 100%, 0 100%);
-  display: grid; place-items: end start; padding: 0 0 3px 5px;
+.logo-mark {   /* the app icon itself, so the Home Screen and the app show one face */
+  display: block; width: 40px; height: 40px; flex-shrink: 0; border-radius: 9px;
+  box-shadow: 0 1px 2px rgba(80, 20, 5, .28), 0 4px 10px -3px rgba(80, 20, 5, .35);
   transition: transform var(--tr);
 }
-.logo-mark::after {
-  content: ''; position: absolute; top: 0; right: 0; width: 30%; height: 22%;
-  background: var(--accent-deep); clip-path: polygon(0 0, 100% 100%, 0 100%);
-}
-.logo-mark span { font-family: var(--display); font-style: italic; font-size: 1.55rem; line-height: 1; color: var(--accent-ink) }
 .logo-btn:hover .logo-mark { transform: rotate(-6deg) translateY(-1px) }
 .logo-word { font-weight: 700; font-size: 1.12rem; letter-spacing: -.01em }
 .logo-word em { font-family: var(--display); font-weight: 400; font-size: 1.3rem; letter-spacing: 0 }
@@ -465,6 +458,7 @@ html[data-opening] #homeScreen { display: none }
 }
 .input:hover { border-color: var(--muted) }
 .input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft) }
+textarea.input { height: auto; padding-block: 10px; line-height: 1.45; resize: vertical }
 select.input { appearance: none; padding-right: 32px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px; background-size: 5px 5px; background-repeat: no-repeat }
 .input-sm { width: 70px !important; height: 34px !important; padding: 0 8px !important; font-size: .82rem !important }
 .color-input { padding: 3px; width: 100%; cursor: pointer }
@@ -595,6 +589,8 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .annotate-actions > * { flex: 1 }
 .annotate-actions .btn-action { flex: 2; margin-top: 0; height: 40px }
 
+.when-away { display: none }
+
 /* tabs */
 .tab-row { display: flex; gap: 0; border: 1px solid var(--rule-strong); border-radius: var(--r); padding: 3px; background: var(--surface) }
 .tab-btn { flex: 1; height: 32px; border: none; border-radius: 2px; background: transparent; color: var(--muted); font-weight: 600; font-size: .84rem; transition: var(--tr-ui) }
@@ -685,7 +681,8 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .preview-canvas-wrap.drawing-active::before { content: 'Draw on the page' }
 #previewWrap.text-mode { cursor: text }
 #previewWrap.text-mode::after { content: 'Click anywhere on the page to add text' }
-.preview-canvas-wrap.placement-active::before, .preview-canvas-wrap.drawing-active::before, #previewWrap.text-mode::after {
+@media (hover: none) and (pointer: coarse) { #previewWrap.text-mode::after { content: 'Tap the page to add text' } }
+.preview-canvas-wrap::before, #previewWrap.text-mode::after {
   position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 600;
   white-space: nowrap; pointer-events: none;
   font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase;
@@ -704,6 +701,7 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 #textBoxLayer { position: absolute; pointer-events: none; z-index: 150; overflow: visible }
 #textBoxLayer.active { pointer-events: all; cursor: text }
 #textBoxLayer .inline-textbox { pointer-events: all }
+#textBoxLayer:not(.active) { visibility: hidden }      /* boxes not applied yet wait in Add Text, not on other tools' pages */
 .inline-textbox { position: absolute; min-width: 80px; min-height: 28px; border: 1.5px dashed transparent; border-radius: 2px; cursor: move; user-select: none }
 .inline-textbox:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent) }
 .inline-textbox.selected { border-color: var(--accent); border-style: solid; box-shadow: 0 0 0 3px var(--accent-soft) }
@@ -881,7 +879,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 
   /* editor stacks: rail → controls → page */
   .editor-screen { display: block }
-  .app-layout { flex-direction: column; min-height: 100% }
+  .app-layout { flex-direction: column; min-height: 100%; overflow-anchor: none }
   .sidebar {
     width: 100%; flex-direction: row; position: sticky; top: var(--hh); z-index: 400;
     border-right: none; border-bottom: 1px solid var(--rule); overflow-x: auto; overflow-y: hidden;
@@ -897,11 +895,32 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .panel-title { font-size: 1.9rem }
   .preview-area { min-height: 78vh; overflow: visible }
   .preview-canvas-wrap { min-height: 60vh }
-  /* once a document is open, show the page first and the controls under it */
-  .app-layout:has(#previewCanvas:not(.hidden)) .preview-area { order: -1; min-height: 0; height: 64vh; overflow: hidden; border-bottom: 1px solid var(--rule) }
-  .app-layout:has(#previewCanvas:not(.hidden)) .preview-canvas-wrap { min-height: 0 }
-  .app-layout:has(#previewCanvas:not(.hidden)) .sidebar { order: -2 }
-  .app-layout:has(#previewCanvas:not(.hidden)) .preview-footer { position: static }
+  /* Once a document is open, show the whole page first and the controls under it (fitZoomToWidth sizes the page
+     to this box). The room at the end lets the last field scroll clear of the pinned bar. */
+  .app-layout:has(> .preview-area:not(.is-empty, .photo-mode)) { padding-bottom: calc(69px + env(safe-area-inset-bottom)) }
+  .app-layout:has(> .preview-area:not(.is-empty, .photo-mode)) .sidebar { order: -2 }
+  .preview-area:not(.is-empty, .photo-mode) { order: -1; flex: none; min-height: 400px; height: 64vh; height: 64svh; overflow: hidden; border-bottom: 1px solid var(--rule); scroll-margin: 130px 0 80px }
+  .preview-area:not(.is-empty, .photo-mode) .preview-canvas-wrap { min-height: 0 }
+  /* where the first thing to do is in the panel (draw a signature, choose an image), the panel leads and the page follows */
+  .app-layout:has(.panel-first.active) .preview-area { order: 1 }
+  /* say what a finger does on the page, in a strip above it so the words never cover the page */
+  .app-layout:has(.panel-draw.active, #panel-croppdf.active, #panel-signature.active) .preview-canvas-wrap { padding-top: 44px }
+  .preview-canvas-wrap:has(> .redact-layer.active)::before { content: 'Drag over anything you want hidden' }
+  .preview-canvas-wrap:has(> .crop-layer.active)::before { content: 'Drag to choose the area to keep' }
+  .preview-canvas-wrap:has(.sig-box)::before { content: 'Drag your signature into place' }
+  .sig-toolbar .range-input { width: 100px }
+  /* The pinned bar: the open tool's own button first, then Download PDF. js/shell.js brings the button here. */
+  .preview-footer {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 350; display: flex; gap: 10px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  }
+  .preview-footer.hidden:has(> .btn-action) { display: flex !important }      /* a tool that makes its own file has only its own button */
+  .preview-footer.hidden > .download-btn { display: none }
+  .preview-footer > * { flex: 1 1 0; min-width: 0; margin: 0 !important; padding: 0 6px; line-height: 1.1; font-size: .92rem }
+  /* until the tool's own step is done, Download is there but does not ask to be pressed first */
+  .preview-footer > .btn-action:disabled + .download-btn { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule-strong) }
+  .preview-footer > .is-away .when-seen { display: none }
+  .preview-footer > .is-away .when-away { display: inline }
   /* above the pinned action button, where the thumb already is, never over the tool rail */
   body:has(#editorScreen:not(.hidden)) .toast { bottom: calc(86px + env(safe-area-inset-bottom)) }
   /* an empty preview under the controls is only a blank page and a button that cannot work */
@@ -911,8 +930,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
     position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 350;
   }
   /* except Compress: its button waits under the note about what compressing does, so the note is seen first */
-  #compressBtn.btn-action:not(:disabled) { position: static }
-  .preview-footer { position: sticky; bottom: 0; z-index: 300; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)) }
+  #compressBtn.btn-action:not(:disabled) { position: relative; bottom: auto; z-index: auto }      /* not static: its ::before would then cover the whole screen and take every tap */
   .page-grid { grid-template-columns: repeat(3, 1fr) }
   .privacy-strip { grid-template-columns: 1fr }
   .privacy-col + .privacy-col { border-left: 1px solid var(--rule); border-top: none }
@@ -940,6 +958,10 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .preview-header { padding: 0 8px }
   .preview-label { display: none }
   .form-row { flex-wrap: wrap }
+  .preview-area:not(.is-empty, .photo-mode) { height: 50vh; height: 50svh }
+  /* a finger on the page draws here, so nothing may hide inside a box that only a finger could scroll: the page is
+     shown at full width and height, and the screen scrolls from everywhere around it */
+  .app-layout:has(.panel-draw.active) .preview-area:not(.is-empty) { height: auto; min-height: 0 }
 }
 
 @media (max-width: 380px) {
@@ -1199,11 +1221,11 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-page { margin: 0 auto }
 .ws-obj.ws-textedit { touch-action: pan-x pan-y }
 .ws-zoombar { position: absolute; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; align-items: stretch;
-  background: var(--panel, #fff); border: 1px solid rgba(0,0,0,.14); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.18); overflow: hidden }
+  background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.18); overflow: hidden }
 .ws-zoombar button { min-width: 44px; height: 44px; padding: 0 10px; border: 0; background: transparent; color: inherit; font: 600 18px/1 inherit; cursor: pointer }
-.ws-zoombar button#wsZoomLabel { font-size: 13px; min-width: 56px; border-inline: 1px solid rgba(0,0,0,.1) }
+.ws-zoombar button#wsZoomLabel { font-size: 13px; min-width: 56px; border-inline: 1px solid var(--rule) }
 .ws-zoombar button:disabled { opacity: .35 }
-.ws-zoombar button:active:not(:disabled) { background: rgba(0,0,0,.08) }
+.ws-zoombar button:active:not(:disabled) { background: var(--surface-3) }
 
 /* iPhone/iPad draw live HTML text thinner than the page picture, so an edited line looks lighter next to the rest. A hair of stroke evens it out. */
 @supports (-webkit-touch-callout: none) {
@@ -1240,6 +1262,37 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 @media (prefers-reduced-motion: reduce) { .update-notice { animation: none } .update-notice.leaving { transition: none } }
 
 /* ═══ TOUCH SCREENS ═══ */
+/* Quick taps count and never zoom the page; pinch zoom still works. No weight, so anything that needs a finger for
+   itself (drawing layers, the workspace stage, the merge handle) keeps its own rule. */
+:where(body, button, a, input, select, textarea, label, [role="button"]) { touch-action: manipulation }
+@media (pointer: coarse) {
+  input.input:not([type=file]), select.input { height: 44px !important }
+  .file-input { min-height: 44px }
+  .color-input.small, .text-toolbar .color-input { width: 44px }
+  select.input { background-position: calc(100% - 17px) 20px, calc(100% - 12px) 20px }
+  .range-input { height: 44px !important }
+  .fi-change, .tab-btn, .check-row, .ws-btn, .ws-link, .ws-chip, .ws-ctl select, .ws-find input { min-height: 44px }
+  .fi-change { padding: 0 14px }
+  .check-row { margin: 0 }
+  .annotate-tool-btn, .rdbox-item button, .ws-rm { width: 44px; height: 44px }
+  .tstyle-btn, .ws-chip { min-width: 44px }
+  .ws-link { padding: 0 6px; margin-left: -6px; font-size: 13px }
+  .ws-step button { width: 44px; min-height: 44px }
+  .tb-float-bar { flex-wrap: wrap; max-width: calc(100vw - 16px) }
+  .tb-float-select, .tb-float-size, .tb-float-btn, .tb-float-color { height: 44px; min-width: 44px }
+  /* These keep their size on screen and answer a 44px touch through an invisible ring, with room so rings never meet */
+  .rdclr, .ws-swatch { position: relative }
+  .rdclr::after, .ws-swatch::after, .rdx::after, .img-box-x::after, .tb-delete::after, .tb-move::after, .tb-resize-handle::after, .sig-resize::after, .ws-grip::after, .ws-rz::after { content: ''; position: absolute; inset: -10px }
+  .sig-resize::after, .ws-grip::after { inset: -13px }
+  .rd-colors { gap: 16px; padding: 7px }
+  .ws-swatches { gap: 16px }
+  .ws-swatch { width: 28px; height: 28px }
+  /* a text box can be one line tall, so its lower handle hangs further out and reaches away from the delete button */
+  .tb-resize-handle { bottom: -21px }
+  .tb-resize-handle::after { inset: -2px -13px -24px }
+  .ws-rz::after { inset: -17px }
+  .home-footer a { display: inline-block; padding-block: 15px }
+}
 /* iOS Safari zooms in on any field smaller than 16px and does not zoom back out */
 @media (pointer: coarse) {
   :root :is(input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), select, textarea) {

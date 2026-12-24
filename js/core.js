@@ -34,7 +34,7 @@ const S = {
   set pages(v) { S.toolPages[S.activeTool] = v; },
   get totalPages() { return S.pages.length; },
 
-  curPage: 1, zoom: 1.0, isDark: true,
+  curPage: 1, zoom: 1.0, zoomOf: {}, isDark: true,
   selectedPgs: new Set(),
 
   mergeSources: [], _mergeViewIdx: 0,
@@ -56,22 +56,49 @@ const show = el => el && el.classList.remove('hidden');
 const hide = el => el && el.classList.add('hidden');
 
 /* toast(msg, type, ms, action): action is optional { label, run }, shown as a button
-   (used for Undo). Toasts with an action stay a little longer so there is time to tap. */
+   (used for Undo). Toasts with an action stay a little longer so there is time to tap, and errors
+   stay long enough to read. */
 function toast(msg, type = 'info', ms = 4500, action = null) {
   const t = $('toast');
-  t.textContent = '';
+  t.textContent = ''; t._view = viewNow(); t._lift = 0;
+  if (type === 'error') ms = Math.max(ms, 4000 + msg.length * 40);
   const span = document.createElement('span'); span.textContent = msg; t.appendChild(span);
   if (action) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'toast-action'; b.textContent = action.label;
-    b.addEventListener('click', () => { clearTimeout(t._t); hide(t); action.run(); }, { once: true });
+    b.addEventListener('click', () => { hideToast(); action.run(); }, { once: true });
     t.appendChild(b);
     ms = Math.max(ms, 7000);
   }
   t.className = `toast ${type}${action ? ' has-action' : ''}`;
-  show(t); clearTimeout(t._t);
-  t._t = setTimeout(() => hide(t), ms);
+  show(t); clearTimeout(t._t); clearInterval(t._clear);
+  liftToast();
+  t._clear = setInterval(liftToast, 200);                          // the page may scroll, or a button appear, while it is up
+  t._t = setTimeout(hideToast, ms);
 }
+function hideToast() { const t = $('toast'); clearTimeout(t._t); clearInterval(t._clear); hide(t); }
+
+/* Keeps the toast off the main buttons. It rests near the bottom of the screen and moves up past any it would
+   cover. It never comes back down, so it does not jump about while the page scrolls. */
+const TOAST_AVOIDS = '.btn-action, .btn-primary, .download-btn, .btn-hero, .ws-btn, .ws-zoombar';
+function liftToast() {
+  const t = $('toast'), h = t.offsetHeight, left = t.offsetLeft - t.offsetWidth / 2;             // CSS centres it on its left edge
+  const gap = 14;                                                  // as far as it slides while appearing
+  let top = t.offsetTop - t._lift;
+  [...document.querySelectorAll(TOAST_AVOIDS)].map(b => b.getBoundingClientRect())
+    .filter(r => r.height && r.left < left + t.offsetWidth && r.right > left)
+    .sort((a, b) => b.top - a.top)
+    .forEach(r => { if (r.top < top + h + gap && r.bottom > top - gap) top = r.top - gap - h; });
+  if (top > 120) t._lift = t.offsetTop - top;                      // no room below the header and tool rail: stay put
+  t.style.translate = `0 ${-t._lift}px`;
+}
+
+/* A toast belongs to the screen it was raised on. When the person goes to another one it goes too, along with
+   its Undo or Try again, which would act on something they can no longer see. Called before the new screen opens,
+   so anything that screen says on arrival stays. */
+const viewNow = () => !$('workspaceScreen').classList.contains('hidden') ? 'edit'
+  : $('editorScreen').classList.contains('hidden') ? 'home' : S.activeTool;
+function leaveToast(next) { if ($('toast')._view !== next) hideToast(); }
 
 /* An error whose message was written for people and can be shown as is */
 const userErr = msg => Object.assign(new Error(msg), { friendly: true });
@@ -147,6 +174,25 @@ function okPage(n) {
   }
   return true;
 }
+
+/* ── WHAT COUNTS AS A PDF ──
+   Some phones and apps hand a PDF over with no type, or a vague one. Every tool asks here, so they all accept
+   the same files: labelled as a PDF, named .pdf, or starting like one. Resolves the file labelled as a PDF,
+   because the server refuses any other label, or null when it is something else. */
+const PDF_ACCEPT = 'application/pdf,.pdf';
+document.querySelectorAll('input[type="file"][accept="application/pdf"]').forEach(i => { i.accept = PDF_ACCEPT; });
+async function asPdf(file) {
+  if (!file || file.type === 'application/pdf') return file || null;
+  if (!/\.pdf$/i.test(file.name)) {
+    const head = await file.slice(0, 1024).arrayBuffer().catch(() => new ArrayBuffer(0));      // a dropped folder cannot be read
+    if (!new TextDecoder('latin1').decode(head).includes('%PDF-')) return null;
+  }
+  return new File([file], file.name, { type: 'application/pdf', lastModified: file.lastModified });
+}
+const notPdf = (...names) => names.length
+  ? `${listNames(names)} ${names.length === 1 ? 'is not a PDF' : 'are not PDFs'}. Please choose a PDF. To make one from photos or text, use Images to PDF or TXT to PDF.`
+  : 'Please choose a PDF.';
+
 window.togglePwd = id => { const e = $(id); e.type = e.type === 'password' ? 'text' : 'password'; };
 
 function loadImgEl(file) {
@@ -204,6 +250,7 @@ function leaveTools() {
   if (typeof cpDeactivate === 'function') cpDeactivate();
 }
 function showHome() {
+  leaveToast('home');
   const fromElsewhere = $('homeScreen').classList.contains('hidden');
   show($('homeScreen')); hide($('editorScreen'));
   if (fromElsewhere) requestAnimationFrame(() => scrollPage(_homeScrollY));
@@ -213,6 +260,7 @@ function showHome() {
   navShown('home');
 }
 function showEditor(tool) {
+  leaveToast(tool);
   leaveHome();
   if (!$('workspaceScreen').classList.contains('hidden')) wsExit();
   hide($('homeScreen')); show($('editorScreen'));
@@ -265,6 +313,7 @@ function activatePanel(name, fresh = false) {
   if (name !== 'signature') sigDeactivate();
   if (name !== 'image')     imDeactivate();
   if (name !== 'croppdf')   cpDeactivate();
+  if (fresh) shown = shown.then(() => { if (S.activeTool === name) scrollPage(0); });   // phones: the page just moved in above, so start where the first step is
   shown.then(() => activateLayer(name), e => console.warn(e));
   if (S.placeMode && typeof setPlaceMode === 'function') setPlaceMode(null);
   if (typeof photoActivate === 'function') photoActivate(name);
@@ -272,7 +321,10 @@ function activatePanel(name, fresh = false) {
   return shown;
 }
 async function showToolPage(name, fit) {
-  if (fit) { await fitZoomToWidth(S.pages[0]); if (S.activeTool !== name) return; }
+  // On phones each tool has its own room for the page, so it is fitted once per tool and keeps its own zoom after that
+  const kept = window.innerWidth <= 860 && S.zoomOf[name];
+  if (fit || !kept) { await fitZoomToWidth(S.pages[S.curPage - 1]); if (S.activeTool !== name) return; }
+  else { S.zoom = kept; $('zoomLabel').textContent = Math.round(S.zoom * 100) + '%'; }
   await previewMain(S.curPage);
 }
 // Each layer goes on once, and only if its tool is still the one on screen
@@ -347,8 +399,9 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
   }
   PDF_TOOLS[toolName] = { infoId, attach };
 
-  async function handleFile(file) {
-    if (!file || file.type !== 'application/pdf') { toast('Please select a valid PDF.', 'error'); return; }
+  async function handleFile(picked) {
+    const file = await asPdf(picked);
+    if (!file) { toast(notPdf(picked.name), 'error'); return; }
     if (!okSize(file)) return;
     loading(true, 'Loading PDF…');
     try {
@@ -356,7 +409,7 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
       attach(src);
       followSource(src);                                           // this is now the file other tools open with
       if (S.activeTool === toolName) await activatePanel(toolName, true);
-      toast(`Loaded "${file.name}", ${plural(src.doc.numPages, 'page')}.`, 'success');
+      toast(`Loaded "${file.name}", ${plural(src.doc.numPages, 'page')}.`, 'success', 2500);   // brief: the file card says it too
     } catch (e) { console.error(e); toast(friendlyError(e, `open ${file.name}`), 'error'); }
     finally { loading(false); }
   }
@@ -505,6 +558,7 @@ async function previewMain(pg) {
   document.querySelector('.preview-area').classList.remove('is-empty');
   pg = Math.max(1, Math.min(pg ?? S.curPage, S.totalPages));
   S.curPage = pg;
+  S.zoomOf[S.activeTool] = S.zoom;
   let canvas;
   try { ({ canvas } = await renderPageToCanvas(S.pages[pg - 1], CFG.PREVIEW_SCALE * S.zoom)); }
   catch (e) { if (run !== previewRun) return; throw e; }
@@ -555,17 +609,21 @@ async function previewMain(pg) {
   });
 }
 
-/* On narrow screens, open documents at a zoom that fits the width */
+/* On narrow screens, open documents at a zoom that fits: the whole page in its box, or the full width in the tools
+   where a finger draws on it (see .panel-draw in style.css) */
 async function fitZoomToWidth(desc) {
   document.querySelector('.preview-area').classList.remove('is-empty');   // it must be visible to be measured
   if (window.innerWidth > 860 || !desc) return;
   const pg = await desc.pdfJsDoc.getPage(desc.pageNum);
-  const w  = pg.getViewport({ scale: CFG.PREVIEW_SCALE }).width;
-  const avail = $('previewWrap').clientWidth - 32;
-  if (avail > 0 && w > avail) {
-    S.zoom = Math.max(0.25, +(avail / w).toFixed(2));
-    $('zoomLabel').textContent = Math.round(S.zoom * 100) + '%';
-  }
+  const vp = pg.getViewport({ scale: CFG.PREVIEW_SCALE, rotation: (pg.rotate + desc.rotation) % 360 });
+  const wrap = $('previewWrap'), pad = getComputedStyle(wrap);
+  const w = wrap.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+  const h = wrap.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+  const wide = window.innerWidth <= 560 && document.querySelector('.panel-draw.active');
+  if (w <= 0) return;
+  const fit = Math.min(1, w / vp.width, wide || h <= 0 ? 1 : h / vp.height);
+  S.zoom = Math.max(0.1, Math.floor(fit * 100) / 100);
+  $('zoomLabel').textContent = Math.round(S.zoom * 100) + '%';
 }
 
 function updateNav() {

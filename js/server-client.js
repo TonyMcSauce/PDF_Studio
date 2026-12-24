@@ -137,7 +137,7 @@ async function srvRequest({ path, form, working, timeoutMs = 120000 }) {
       if (json === 'dropped') throw srvErr(SRV_UNREACHABLE);
     }
     srvMarkAwake();
-    if (!json.ok) throw srvErr(json.error || 'The server could not finish this file.', false);
+    if (!json.ok) throw srvErr(json.error || 'The server could not finish this file.', json.retry === true);
     return json;
   } finally { screen.close(); }
 }

@@ -87,7 +87,8 @@
   const check = () => { if (reg && navigator.onLine) reg.update().catch(() => {}); };
 
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').then(watch).catch(() => {});
+    // 'none': the browser also asks the server for js/version.js, which sw.js imports, so a release is noticed at once
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(watch).catch(() => {});
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   window.addEventListener('online', check);
