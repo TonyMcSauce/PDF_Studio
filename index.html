@@ -492,7 +492,7 @@
     </div>
 
     <!-- ── COMPRESS ── -->
-    <div id="panel-compress" class="panel">
+    <div id="panel-compress" class="panel panel-first">
       <h2 class="panel-title"><i class="fa-solid fa-compress"></i> Compress PDF</h2>
       <p class="panel-desc">Choose a PDF and how strongly to compress it. It all happens on your device, so your file never leaves it.</p>
 
@@ -576,7 +576,7 @@
     </div>
 
     <!-- ── PAGES ── -->
-    <div id="panel-pages" class="panel panel-pages">
+    <div id="panel-pages" class="panel panel-pages panel-first">
       <h2 class="panel-title"><i class="fa-solid fa-table-cells-large"></i> Organize Pages</h2>
 
       <div class="tool-upload-zone" id="pagesUploadZone">
@@ -659,7 +659,7 @@
     </div>
 
     <!-- ── ANNOTATE ── -->
-    <div id="panel-annotate" class="panel">
+    <div id="panel-annotate" class="panel panel-draw">
       <h2 class="panel-title"><i class="fa-solid fa-pen-nib"></i> Annotate PDF</h2>
 
       <div class="tool-upload-zone" id="annotateUploadZone">
@@ -695,7 +695,7 @@
     </div>
 
     <!-- ── TEXT ── -->
-    <div id="panel-text" class="panel">
+    <div id="panel-text" class="panel panel-draw">
       <h2 class="panel-title"><i class="fa-solid fa-font"></i> Add Text</h2>
 
       <div class="tool-upload-zone" id="textUploadZone">
@@ -747,7 +747,7 @@
     </div>
 
     <!-- ── IMAGE OVERLAY ── -->
-    <div id="panel-image" class="panel">
+    <div id="panel-image" class="panel panel-first">
       <h2 class="panel-title"><i class="fa-solid fa-image"></i> Add Image</h2>
 
       <div class="tool-upload-zone" id="imageUploadZone">
@@ -944,7 +944,7 @@
     </div>
 
     <!-- ── REDACT ── -->
-    <div id="panel-redact" class="panel">
+    <div id="panel-redact" class="panel panel-draw">
       <h2 class="panel-title"><i class="fa-solid fa-eraser"></i> Redact PDF</h2>
 
       <div class="tool-upload-zone" id="redactUploadZone">
@@ -977,7 +977,7 @@
     </div>
 
     <!-- ── SIGNATURE ── -->
-    <div id="panel-signature" class="panel">
+    <div id="panel-signature" class="panel panel-first">
       <h2 class="panel-title"><i class="fa-solid fa-signature"></i> Sign PDF</h2>
 
       <div class="tool-upload-zone" id="signatureUploadZone">
@@ -999,7 +999,7 @@
           <button id="clearSig" class="btn-secondary"><i class="fa-solid fa-eraser"></i> Clear</button>
         </div>
         <p class="hint">Your signature appears on the preview. Drag it into place and pull the corner to resize.</p>
-        <button id="addSigBtn" class="btn-action" disabled><i class="fa-solid fa-plus"></i> Embed Signature</button>
+        <button id="addSigBtn" class="btn-action" disabled><i class="fa-solid fa-plus"></i> <span class="when-seen">Embed Signature</span><span class="when-away">Place on the Page</span></button>
         <div class="annotate-actions">
           <button id="sigUndoBtn"  class="btn-secondary" disabled><i class="fa-solid fa-rotate-left"></i> Undo last</button>
           <button id="sigClearBtn" class="btn-secondary" disabled><i class="fa-solid fa-trash"></i> Remove all</button>
@@ -1039,7 +1039,7 @@
     </div>
 
     <!-- ── SECURITY ── -->
-    <div id="panel-security" class="panel">
+    <div id="panel-security" class="panel panel-first">
       <h2 class="panel-title"><i class="fa-solid fa-lock"></i> Protect PDF</h2>
 
       <div class="server-notice">

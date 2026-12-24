@@ -133,7 +133,7 @@ function imActivate() {
   imLayer().classList.add('active');
   imSync();
   if (IM.imgEl && !IM.boxEl) imShowBox();
-  imRenderList();
+  imSetButtons();
 }
 
 function imDeactivate() {
@@ -249,6 +249,7 @@ $('overlayImageInput').addEventListener('change', async e => {
     imShowBox();
     IM.boxEl.querySelector('img').style.opacity = (+$('imgOpacity').value) / 100;
     IM.boxEl?.focus({ preventScroll: true });
+    showPage();                                              // on phones the page is below the controls
   } catch (err) { toast(friendlyError(err, 'open that image'), 'error'); }
 });
 

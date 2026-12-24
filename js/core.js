@@ -34,7 +34,7 @@ const S = {
   set pages(v) { S.toolPages[S.activeTool] = v; },
   get totalPages() { return S.pages.length; },
 
-  curPage: 1, zoom: 1.0, isDark: true,
+  curPage: 1, zoom: 1.0, zoomOf: {}, isDark: true,
   selectedPgs: new Set(),
 
   mergeSources: [], _mergeViewIdx: 0,
@@ -313,6 +313,7 @@ function activatePanel(name, fresh = false) {
   if (name !== 'signature') sigDeactivate();
   if (name !== 'image')     imDeactivate();
   if (name !== 'croppdf')   cpDeactivate();
+  if (fresh) shown = shown.then(() => { if (S.activeTool === name) scrollPage(0); });   // phones: the page just moved in above, so start where the first step is
   shown.then(() => activateLayer(name), e => console.warn(e));
   if (S.placeMode && typeof setPlaceMode === 'function') setPlaceMode(null);
   if (typeof photoActivate === 'function') photoActivate(name);
@@ -320,7 +321,10 @@ function activatePanel(name, fresh = false) {
   return shown;
 }
 async function showToolPage(name, fit) {
-  if (fit) { await fitZoomToWidth(S.pages[0]); if (S.activeTool !== name) return; }
+  // On phones each tool has its own room for the page, so it is fitted once per tool and keeps its own zoom after that
+  const kept = window.innerWidth <= 860 && S.zoomOf[name];
+  if (fit || !kept) { await fitZoomToWidth(S.pages[S.curPage - 1]); if (S.activeTool !== name) return; }
+  else { S.zoom = kept; $('zoomLabel').textContent = Math.round(S.zoom * 100) + '%'; }
   await previewMain(S.curPage);
 }
 // Each layer goes on once, and only if its tool is still the one on screen
@@ -554,6 +558,7 @@ async function previewMain(pg) {
   document.querySelector('.preview-area').classList.remove('is-empty');
   pg = Math.max(1, Math.min(pg ?? S.curPage, S.totalPages));
   S.curPage = pg;
+  S.zoomOf[S.activeTool] = S.zoom;
   let canvas;
   try { ({ canvas } = await renderPageToCanvas(S.pages[pg - 1], CFG.PREVIEW_SCALE * S.zoom)); }
   catch (e) { if (run !== previewRun) return; throw e; }
@@ -604,17 +609,21 @@ async function previewMain(pg) {
   });
 }
 
-/* On narrow screens, open documents at a zoom that fits the width */
+/* On narrow screens, open documents at a zoom that fits: the whole page in its box, or the full width in the tools
+   where a finger draws on it (see .panel-draw in style.css) */
 async function fitZoomToWidth(desc) {
   document.querySelector('.preview-area').classList.remove('is-empty');   // it must be visible to be measured
   if (window.innerWidth > 860 || !desc) return;
   const pg = await desc.pdfJsDoc.getPage(desc.pageNum);
-  const w  = pg.getViewport({ scale: CFG.PREVIEW_SCALE }).width;
-  const avail = $('previewWrap').clientWidth - 32;
-  if (avail > 0 && w > avail) {
-    S.zoom = Math.max(0.25, +(avail / w).toFixed(2));
-    $('zoomLabel').textContent = Math.round(S.zoom * 100) + '%';
-  }
+  const vp = pg.getViewport({ scale: CFG.PREVIEW_SCALE, rotation: (pg.rotate + desc.rotation) % 360 });
+  const wrap = $('previewWrap'), pad = getComputedStyle(wrap);
+  const w = wrap.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+  const h = wrap.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+  const wide = window.innerWidth <= 560 && document.querySelector('.panel-draw.active');
+  if (w <= 0) return;
+  const fit = Math.min(1, w / vp.width, wide || h <= 0 ? 1 : h / vp.height);
+  S.zoom = Math.max(0.1, Math.floor(fit * 100) / 100);
+  $('zoomLabel').textContent = Math.round(S.zoom * 100) + '%';
 }
 
 function updateNav() {
