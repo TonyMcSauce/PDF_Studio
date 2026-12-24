@@ -1221,11 +1221,11 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-page { margin: 0 auto }
 .ws-obj.ws-textedit { touch-action: pan-x pan-y }
 .ws-zoombar { position: absolute; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; align-items: stretch;
-  background: var(--panel, #fff); border: 1px solid rgba(0,0,0,.14); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.18); overflow: hidden }
+  background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.18); overflow: hidden }
 .ws-zoombar button { min-width: 44px; height: 44px; padding: 0 10px; border: 0; background: transparent; color: inherit; font: 600 18px/1 inherit; cursor: pointer }
-.ws-zoombar button#wsZoomLabel { font-size: 13px; min-width: 56px; border-inline: 1px solid rgba(0,0,0,.1) }
+.ws-zoombar button#wsZoomLabel { font-size: 13px; min-width: 56px; border-inline: 1px solid var(--rule) }
 .ws-zoombar button:disabled { opacity: .35 }
-.ws-zoombar button:active:not(:disabled) { background: rgba(0,0,0,.08) }
+.ws-zoombar button:active:not(:disabled) { background: var(--surface-3) }
 
 /* iPhone/iPad draw live HTML text thinner than the page picture, so an edited line looks lighter next to the rest. A hair of stroke evens it out. */
 @supports (-webkit-touch-callout: none) {
