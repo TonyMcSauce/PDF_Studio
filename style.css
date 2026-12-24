@@ -1099,7 +1099,9 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .ws-side { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--rule); overflow: visible }
 }
 @media (max-width: 560px) {
-  .ws-screen { grid-template-columns: minmax(0, 1fr) }
+  /* The tool strip scrolls sideways, and a grid lets an auto row holding a scroller shrink to nothing.
+     On short screens that cut the labels off, so its row always takes the full height of the buttons. */
+  .ws-screen { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto max-content auto auto }
   .ws-tools { flex-direction: row; overflow-x: auto; overflow-y: hidden; flex-shrink: 0; padding: 8px 6px 6px; border-right: 0; border-bottom: 1px solid var(--rule) }
   .ws-tool { flex: 0 0 64px; min-height: 68px; align-self: stretch }
   .ws-stage { padding: 12px }
@@ -1236,4 +1238,72 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   :root :is(input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), select, textarea) {
     font-size: max(16px, 1em) !important;
   }
+}
+
+/* ═══ Words for a mouse, words for a finger ═══ */
+.on-touch { display: none }
+@media (hover: none) and (pointer: coarse) {
+  .on-touch { display: inline }
+  .on-mouse { display: none }
+}
+
+/* ═══ Tool rail: fade the edge that has more tools behind it ═══ */
+.sidebar { scroll-padding: 48px }
+.tool-nav { flex: none }
+.sidebar::before, .sidebar::after {
+  content: ''; position: sticky; z-index: 2; flex: none; pointer-events: none; opacity: 0; transition: opacity var(--tr);
+  width: 100%; height: 44px;
+}
+.sidebar::before { top: 0; margin-bottom: -44px; background: linear-gradient(var(--surface) 15%, transparent) }
+.sidebar::after { bottom: 0; margin-top: -44px; background: linear-gradient(transparent, var(--surface) 85%) }
+.sidebar.more-before::before, .sidebar.more-after::after { opacity: 1 }
+@media (max-width: 860px) {
+  .sidebar::before, .sidebar::after { width: 44px; height: auto; align-self: stretch; margin: 0 }
+  .sidebar::before { left: 0; margin-right: -44px; background: linear-gradient(90deg, var(--surface) 15%, transparent) }
+  .sidebar::after { right: 0; margin-left: -44px; background: linear-gradient(90deg, transparent, var(--surface) 85%) }
+}
+
+/* ═══ Find a tool ═══ */
+.finder { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 6px 0 34px }
+.finder-label { font: 400 clamp(1.7rem, 3vw, 2.2rem)/1 var(--display); letter-spacing: -.01em; margin-right: 22px }
+.finder-field { position: relative; display: flex; align-items: center; border-bottom: 1.5px solid var(--ink); transition: border-color var(--tr), box-shadow var(--tr) }
+.finder-field:focus-within { border-color: var(--accent); box-shadow: 0 1.5px 0 var(--accent) }
+.finder-field > i { color: var(--accent); font-size: 1.05rem; padding: 0 4px 0 2px }
+#toolSearch {
+  flex: 1; min-width: 0; height: 52px; padding: 0 10px; background: transparent; border: 0; border-radius: 0; outline: none;
+  font: 500 1.15rem var(--ui); color: var(--ink); -webkit-appearance: none; appearance: none;
+}
+#toolSearch::placeholder { color: var(--muted); opacity: 1; font-weight: 400 }
+#toolSearch::-webkit-search-cancel-button { display: none }
+.finder-clear { flex: none; width: 44px; height: 44px; display: grid; place-items: center; background: transparent; border: 0; color: var(--muted); font-size: 1rem }
+.finder-clear:hover { color: var(--ink) }
+.finder-count { font: 500 .72rem var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap }
+.finder-count:not(:empty) { margin-left: 22px }
+.tool-sections.is-settled .tool-card { animation: none }
+/* Keep the page tall while filtering, so the field stays put under the thumb */
+.tool-sections.is-finding { min-height: 90vh; min-height: 90dvh }
+.is-finding .tool-group { padding: 22px 0 20px }
+.is-finding .group-head { margin-bottom: 14px }
+.is-finding .group-head p { display: none }
+.tool-card.is-first { border-color: var(--gc); box-shadow: inset 0 -3px 0 var(--gc) }
+.finder-ws {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 18px; width: 100%; min-height: 60px;
+  margin-bottom: 22px; padding: 14px 18px; text-align: left; background: var(--surface); border: 1.5px solid var(--ink); border-radius: var(--r); color: var(--ink);
+}
+.finder-ws-title { font: 400 1.62rem/1 var(--display) }
+.finder-ws-desc { color: var(--muted); font-size: .9rem; line-height: 1.45 }
+.finder-ws i { color: var(--accent) }
+.finder-ws.is-first { box-shadow: inset 0 -3px 0 var(--accent) }
+.finder-none { padding: 30px 0 40px; border-top: 1px solid var(--rule) }
+.finder-none-title { font: 400 1.7rem/1.15 var(--display); margin-bottom: 8px; overflow-wrap: anywhere }
+.finder-none p:not(.finder-none-title) { color: var(--muted); margin-bottom: 18px }
+@media (max-width: 860px) {
+  #tools { scroll-margin-top: calc(var(--hh) + 12px) }
+}
+@media (max-width: 560px) {
+  .finder { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 26px }
+  .finder-field { grid-column: 1 / -1; grid-row: 2 }
+  .finder-ws { grid-template-columns: minmax(0, 1fr) auto }
+  .finder-ws-desc { grid-column: 1; grid-row: 2 }
+  .finder-ws i { grid-column: 2; grid-row: 1 / span 2 }
 }

@@ -62,7 +62,7 @@ function rdUpdateList() {
     const item = document.createElement('div');
     item.className = 'rdbox-item';
     item.innerHTML = `<span>Page ${b.page} &nbsp;·&nbsp; box ${i+1} &nbsp;·&nbsp; ${Math.round(b.wFrac*100)}% × ${Math.round(b.hFrac*100)}%</span>
-      <button onclick="rdRemoveBox(${i})"><i class="fa-solid fa-xmark"></i></button>`;
+      <button type="button" onclick="rdRemoveBox(${i})" aria-label="Remove box ${i+1} from page ${b.page}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
     list.appendChild(item);
   });
   $('redactApplyBtn').disabled = RD.boxes.length === 0;
@@ -88,6 +88,7 @@ function rdCreateBox(xFrac, yFrac, wFrac, hFrac, color) {
   const xBtn = document.createElement('button');
   xBtn.className = 'rdx';
   xBtn.innerHTML = '×';
+  xBtn.type = 'button'; xBtn.setAttribute('aria-label', 'Remove this box');
   const idx = RD.boxes.length;
   xBtn.addEventListener('click', e => {
     e.stopPropagation();
@@ -197,11 +198,12 @@ $('redactApplyBtn').addEventListener('click', async () => {
     }
 
     // Clear boxes and re-render
+    const n = RD.boxes.length;
     RD.boxes.forEach(b => b.el.remove());
     RD.boxes = [];
     rdUpdateList();
     await previewMain(S.curPage);
-    toast('Redactions applied!', 'success');
+    toast(`Covered ${plural(n, 'area')}. Choose Download PDF to remove what is underneath for good.`, 'success', 6000);
   } finally { loading(false); }
 });
 

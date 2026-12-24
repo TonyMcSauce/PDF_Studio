@@ -270,7 +270,7 @@ $('addImageBtn').addEventListener('click', async () => {
     imDiscard();
     await previewMain(S.curPage);
     imRenderList();
-    toast(targets.length > 1 ? `Image placed on all ${targets.length} pages.` : `Image placed on page ${S.curPage}.`, 'success');
+    toast(`Image placed on ${targets.length > 1 ? `all ${targets.length} pages` : `page ${S.curPage}`}. ${NEXT_DOWNLOAD}`, 'success', 6000);
   } catch (e) { toast(friendlyError(e, 'place that image'), 'error'); }
   finally { loading(false); }
 });

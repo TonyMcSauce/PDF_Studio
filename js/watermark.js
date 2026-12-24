@@ -229,6 +229,7 @@ $('wmBtn').addEventListener('click', async () => {
 
   loading(true, 'Applying watermark…');
   try {
+    let marked = 0;
     pages.forEach((p, i) => {
       const n = i + 1;
       const match = filter === 'all'
@@ -236,12 +237,14 @@ $('wmBtn').addEventListener('click', async () => {
         || (filter === 'even'  && n % 2 === 0)
         || (filter === 'first' && n === 1);
       if (match) {
+        marked++;
         p.overlays.push({ ...desc, xFrac: WM.xFrac, yFrac: WM.yFrac, xPdf, yPdf });
       }
     });
     await previewMain(S.curPage);
     wmUpdateUndoBtns();
-    toast('Watermark applied!', 'success');
+    if (marked) toast(`Watermark added to ${plural(marked, 'page')}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+    else toast(`This PDF has no ${filter} pages, so nothing was added.`, 'info');
   } finally {
     loading(false);
   }

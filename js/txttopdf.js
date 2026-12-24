@@ -106,9 +106,9 @@ $('txtBtn').addEventListener('click', async () => {
   try {
     const { bytes, pages, replaced } = await buildTextPdf(text, opts);
     dlBytes(bytes, `${TX.name || 'text'}.pdf`);
-    const made = `Created ${pages} page${pages === 1 ? '' : 's'}.`;
+    const made = `Created a PDF with ${plural(pages, 'page')}. ${lookFor(`${TX.name || 'text'}.pdf`)}`;
     toast(replaced ? `${made} ${replaced} character${replaced === 1 ? '' : 's'} could not be drawn and ${replaced === 1 ? 'was' : 'were'} shown as "?".` : made,
-          replaced ? 'info' : 'success', replaced ? 7000 : 4500);
+          replaced ? 'info' : 'success', replaced ? 9000 : 6000);
   } catch (e) { console.error(e); toast(friendlyError(e, 'create the PDF'), 'error'); }
   finally { loading(false); }
 });

@@ -75,7 +75,7 @@ function srvWarmUp() { srvWake().catch(() => {}); }
 
 /* ── The waiting screen ── */
 const SRV_HINT = {
-  waking: 'It rests when nobody has used it for a while. Waking up takes up to a minute, and only the first time.',
+  waking: 'It rests when nobody has used it for a while. Waking it can take up to a minute, and then it stays quick while you work.',
   retrying: 'The converter was still starting up, so we are sending your file once more.',
   working: 'Your file is processed in memory and deleted as soon as the result is back.',
   slow: 'Bigger files take longer. You can keep waiting, or cancel and try a smaller file.',

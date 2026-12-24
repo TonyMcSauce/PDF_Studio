@@ -12,42 +12,42 @@ const PHOTO_TOOLS = {
   heic: {
     title: 'HEIC to JPG', icon: 'fa-mobile-screen-button',
     desc: 'Turn iPhone photos into JPGs that open on any device or website.',
-    accept: '.heic,.heif,image/heic,image/heif,' + PHOTO_ANY, drop: 'Drop HEIC photos here', pick: 'Add Photos',
+    accept: '.heic,.heif,image/heic,image/heif,' + PHOTO_ANY, drop: 'Drop HEIC photos here, or choose files', pick: 'Add Photos',
     controls: ['quality'], format: 'jpeg', quality: 90,
     verb: 'Converting', done: 'Converted', action: 'Convert to JPG &amp; Download', zip: 'heic-to-jpg',
   },
   convertimg: {
     title: 'Convert Image', icon: 'fa-arrow-right-arrow-left',
     desc: 'Switch photos between JPG, PNG and WebP. HEIC and AVIF photos open too.',
-    accept: PHOTO_ANY, drop: 'Drop photos here (HEIC, JPG, PNG, WebP)', pick: 'Add Photos',
+    accept: PHOTO_ANY, drop: 'Drop photos here, or choose files', kinds: ' (HEIC, JPG, PNG, WebP)', pick: 'Add Photos',
     controls: ['format', 'quality', 'resize', 'strip'], format: 'jpeg', quality: 85, resize: 'none',
     verb: 'Converting', done: 'Converted', action: 'Convert &amp; Download', zip: 'converted-images',
   },
   resizeimg: {
     title: 'Resize &amp; Compress', icon: 'fa-down-left-and-up-right-to-center',
     desc: 'Make photos smaller for email, forms and uploads. Pick a size, a target file size, or both.',
-    accept: PHOTO_ANY, drop: 'Drop photos here', pick: 'Add Photos',
+    accept: PHOTO_ANY, drop: 'Drop photos here, or choose files', pick: 'Add Photos',
     controls: ['formatSame', 'resize', 'target', 'quality'], format: 'same', quality: 80, resize: 'long', resizeVal: 1920,
     verb: 'Resizing', done: 'Resized', action: 'Resize &amp; Download', zip: 'resized-images',
   },
   cleanimg: {
     title: 'Remove Photo Details', icon: 'fa-user-shield',
     desc: 'Strip GPS location, camera model, dates and other hidden details before you share. JPG, PNG and WebP photos are cleaned without re-compressing, so quality is untouched.',
-    accept: PHOTO_ANY, drop: 'Drop photos here', pick: 'Add Photos',
+    accept: PHOTO_ANY, drop: 'Drop photos here, or choose files', pick: 'Add Photos',
     controls: [], format: 'same',
     verb: 'Cleaning', done: 'Cleaned', action: 'Remove Details &amp; Download', zip: 'cleaned-images',
   },
   rotateimg: {
     title: 'Rotate Image', icon: 'fa-rotate-right',
     desc: 'Turn photos the right way up, or any way you like. HEIC and AVIF photos open too.',
-    accept: PHOTO_ANY, drop: 'Drop photos here', pick: 'Add Photos',
+    accept: PHOTO_ANY, drop: 'Drop photos here, or choose files', pick: 'Add Photos',
     controls: ['rotate', 'formatSame', 'quality'], format: 'same', quality: 92,
     verb: 'Rotating', done: 'Rotated', action: 'Rotate &amp; Download', zip: 'rotated-images',
   },
   cropimg: {
     title: 'Crop Image', icon: 'fa-crop-simple',
     desc: 'Cut photos to a shape such as square or 16:9. Every photo you add gets the same crop.',
-    accept: PHOTO_ANY, drop: 'Drop photos here', pick: 'Add Photos',
+    accept: PHOTO_ANY, drop: 'Drop photos here, or choose files', pick: 'Add Photos',
     controls: ['crop', 'formatSame', 'quality'], format: 'same', quality: 92,
     verb: 'Cropping', done: 'Cropped', action: 'Crop &amp; Download', zip: 'cropped-images',
   },
@@ -139,7 +139,7 @@ function phBuildPanel(m) {
     <p class="panel-desc">${cfg.desc}</p>
     <div class="tool-upload-zone" id="${m}Zone">
       <i class="fa-solid fa-images"></i>
-      <p>${cfg.drop}</p>
+      <p><span class="on-mouse">${cfg.drop}</span><span class="on-touch">Choose photos to get started</span>${cfg.kinds || ''}</p>
       <input type="file" id="${m}Input" accept="${cfg.accept}" multiple hidden/>
       <button class="btn-primary" type="button" data-pick><i class="fa-solid fa-plus"></i> ${cfg.pick}</button>
     </div>
@@ -359,9 +359,9 @@ async function phRun(m) {
 
   const before = done.reduce((n, i) => n + i.size, 0), after = done.reduce((n, i) => n + i.result.blob.size, 0);
   const failed = todo.length - done.length;
-  const what = `${done.length} photo${done.length === 1 ? '' : 's'}`;
-  toast(`${cfg.done} ${what} · ${fmtSize(before)} → ${fmtSize(after)}${failed ? ` · ${failed} could not be read` : ''}`,
-        failed ? 'info' : 'success', 6000);
+  const saved = done.length === 1 ? done[0].result.name : `${cfg.zip}.zip`;
+  toast(`${cfg.done} ${plural(done.length, 'photo')}, from ${fmtSize(before)} to ${fmtSize(after)}. ${failed ? `${plural(failed, 'photo')} could not be read. ` : ''}${lookFor(saved)}`,
+        failed ? 'info' : 'success', failed ? 8000 : 6000);
 }
 
 /* ── Rendering ── */

@@ -173,6 +173,7 @@ function tbCreate(xPx, yPx) {
   content.contentEditable = 'true';
   content.spellcheck      = false;
   content.dataset.placeholder = 'Type here…';
+  content.setAttribute('role', 'textbox'); content.setAttribute('aria-multiline', 'true'); content.setAttribute('aria-label', 'Text box. Type here.');
   tbApplyStyleToEl(content, s);
 
   // ✕ Delete button
@@ -180,6 +181,8 @@ function tbCreate(xPx, yPx) {
   del.className   = 'tb-delete';
   del.textContent = '✕';
   del.title       = 'Delete box';
+  del.type        = 'button';
+  del.setAttribute('aria-label', 'Delete this text box');
   del.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); });
   del.addEventListener('click',     e => { e.stopPropagation(); tbRemove(id); });
 
@@ -387,7 +390,7 @@ $('addTextBtn').addEventListener('click', async () => {
   loading(true, 'Building PDF…');
   try {
     dlBytes(await buildPdf(pages), 'text-edited.pdf');
-    toast('✓ Text applied & downloaded!', 'success');
+    toast(`Your text is on the PDF. ${lookFor('text-edited.pdf')}`, 'success', 6000);
     tbClearAll();
   } catch(e) {
     console.error('[TB apply]', e);

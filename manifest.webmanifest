@@ -1,7 +1,7 @@
 {
   "name": "PDF Studio",
   "short_name": "PDF Studio",
-  "description": "Private PDF tools that run in your browser.",
+  "description": "Free, private PDF and photo tools. Most run entirely on your device.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
