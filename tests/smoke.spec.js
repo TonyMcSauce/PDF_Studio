@@ -3691,3 +3691,11 @@ test('the app icon is built into the page, and every other icon exists at the si
   });
   expect(seen).toEqual({ solid: true, cut: 0, tabs: [true, true] });
 });
+
+test('the logo in the header is the app icon', async ({ page }) => {
+  await page.goto('/');
+  const logo = page.locator('#goHome .logo-mark');
+  await expect(logo).toHaveAttribute('src', 'icon-192.png');
+  expect(await logo.evaluate(async i => { await i.decode(); const r = i.getBoundingClientRect(); return [i.naturalWidth, r.width, r.height]; })).toEqual([192, 40, 40]);
+  await expect(page.getByRole('button', { name: 'PDF Studio home' })).toBeVisible();
+});
