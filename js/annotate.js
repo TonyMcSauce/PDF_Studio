@@ -63,13 +63,13 @@ $('annotateClearBtn').addEventListener('click',()=>{S.annoteStrokes=[];redrawAnn
 async function annotateApply(){
   const pages=S.toolPages['annotate']; if(!pages?.length)return;
   const pgNum=S.curPage;
-  if(pgNum<1||pgNum>pages.length){toast(`Page must be 1 to ${pages.length}.`,'error');return;}
+  if(pgNum<1||pgNum>pages.length){toast(`Please choose a page from 1 to ${pages.length}.`,'error');return;}
   if(!S.annoteStrokes.length){toast('Draw something on the page first, then apply it.','info');return;}
   const drawn=[...new Set(S.annoteStrokes.map(o=>o.page))].sort((a,b)=>a-b);
   S.annoteStrokes.forEach(o=>pages[o.page-1].overlays.push(o));
   S.annoteStrokes=[]; exitAnnotateMode();
   await previewMain(pgNum); enterAnnotateMode();
-  toast(`Your drawing is on ${drawn.length===1?'page':'pages'} ${drawn.join(', ')}. ${NEXT_DOWNLOAD}`,'success',6000);
+  toast(`Your drawing is on ${drawn.length===1?'page':'pages'} ${drawn.join(', ')}. ${nextDownload()}`,'success',6000);
   return true;
 }
 $('annotateApplyBtn').addEventListener('click',annotateApply);

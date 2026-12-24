@@ -179,6 +179,45 @@ a { color: inherit }
 .home-screen { flex: 1; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth }
 .home-screen > * { max-width: 1240px; margin-left: auto; margin-right: auto; padding-left: clamp(20px, 5vw, 56px); padding-right: clamp(20px, 5vw, 56px) }
 
+/* what's new: one card after an update (js/news.js) */
+.news { padding-top: clamp(16px, 3vh, 28px) }
+.news-card {
+  display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; gap: 8px 26px; align-items: start;
+  padding: 16px 24px 16px 20px; background: var(--surface); border: 1.5px solid var(--ink); border-radius: var(--rl);
+  animation: rise .6s var(--ease) both;
+}
+.news-art svg { display: block; width: 124px; height: 112px }
+.news-kicker { font: 500 .7rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-deep) }
+.news-title { margin: 8px 0 6px; font: 400 1.9rem/1.05 var(--display); letter-spacing: -.01em; text-wrap: balance }
+.news-line { color: var(--muted); line-height: 1.5; text-wrap: pretty }
+.news-more summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; font-weight: 600; font-size: .9rem }
+.news-more summary::-webkit-details-marker { display: none }
+.news-more summary::after { content: ''; width: 7px; height: 7px; margin-top: -4px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg) }
+.news-more[open] summary::after { margin-top: 4px; transform: rotate(225deg) }
+.news-more ul { list-style: none; display: grid; gap: 8px; padding-bottom: 6px }
+.news-more li { padding-left: 14px; border-left: 2px solid var(--accent); color: var(--ink-soft); font-size: .92rem; line-height: 1.45 }
+.news-actions { display: grid; gap: 4px; justify-items: stretch; padding-top: 6px }
+.news-actions .btn-primary { min-height: 46px; padding: 0 20px; white-space: nowrap }
+.news-ok { min-height: 44px; padding: 0 14px; border: none; background: none; color: var(--muted); font-weight: 600 }
+.news-ok:hover { color: var(--ink) }
+.n-back { fill: var(--surface-3); stroke: var(--rule-strong) }
+[data-theme="dark"] .n-back { fill: #d8cfbd }
+.n-paper { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5 }
+.n-red { fill: var(--accent) }
+.n-teal { fill: var(--teal) }
+.n-ink, .n-rule, .n-mark, .n-sign, .n-reach { fill: none; stroke-linecap: round; stroke-linejoin: round }
+.n-ink { stroke: var(--dim); stroke-width: 3.5 }
+.n-rule { stroke: var(--rule); stroke-width: 1.5 }
+.n-mark { stroke: var(--marker-bright); stroke-width: 5 }
+.n-sign { stroke: var(--accent); stroke-width: 2.2 }
+.n-reach { stroke: var(--ink); stroke-width: 2.2 }
+@media (max-width: 760px) {
+  .news-card { grid-template-columns: 96px minmax(0, 1fr); gap: 12px 16px; padding: 16px }
+  .news-art svg { width: 96px; height: 88px }
+  .news-title { font-size: 1.6rem }
+  .news-actions { grid-column: 1 / -1; grid-template-columns: 1fr auto; gap: 8px; padding-top: 0 }
+}
+
 /* hero */
 .hero {
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: clamp(24px, 5vw, 72px);
@@ -229,14 +268,15 @@ a { color: inherit }
 /* hero art: a fanned stack of proofs */
 .hero-art { position: relative; height: clamp(330px, 44vw, 470px); max-width: 440px; width: 100%; justify-self: center }
 .sheet {
-  position: absolute; left: 50%; top: 50%; width: 64%; aspect-ratio: 1 / 1.3;
+  /* sized from the height, never from what is on it: Safari let the lines stretch the paper over the words below */
+  position: absolute; left: 50%; top: 50%; height: 78%; min-height: 0; aspect-ratio: 1 / 1.3;
   background: var(--paper); border-radius: 2px; box-shadow: var(--shadow);
   translate: -50% -50%;
 }
 .sheet-3 { background: #f1ead9; animation: fan3 1.1s .2s var(--ease) both }
 .sheet-2 { background: #f8f3e6; animation: fan2 1.1s .3s var(--ease) both }
 .sheet-1 {
-  padding: 11% 10%; display: flex; flex-direction: column; gap: 7%;
+  padding: 9% 8%; display: flex; flex-direction: column; justify-content: space-between;
   animation: fan1 1.1s .4s var(--ease) both;
 }
 [data-theme="dark"] .sheet-3 { background: #d8cfbd }
@@ -244,16 +284,16 @@ a { color: inherit }
 .ln { display: block; height: 6px; border-radius: 3px; background: #d9cfbd; flex-shrink: 0 }
 .ln.w90 { width: 90% } .ln.w85 { width: 85% } .ln.w80 { width: 80% } .ln.w75 { width: 75% }
 .ln.w70 { width: 70% } .ln.w60 { width: 60% } .ln.w40 { width: 40% }
-.ln.w90 { height: 14px; background: #1c1915; width: 62%; border-radius: 2px; margin-bottom: 4% }
+.ln.w90 { height: 14px; background: #1c1915; width: 62%; border-radius: 2px; }
 .redact-bar { background: #1c1915 !important; height: 10px !important; border-radius: 1px !important; transform-origin: left; animation: wipe .6s 1.5s var(--ease) both }
 .ln.hl { position: relative }
 .ln.hl::after { content: ''; position: absolute; inset: -5px -4px; background: var(--marker-bright); opacity: .55; border-radius: 2px; transform-origin: left; animation: wipe .5s 1.8s var(--ease) both; mix-blend-mode: multiply }
-.scribble { width: 72%; margin-top: auto; overflow: visible }
+.scribble { width: 72%; aspect-ratio: 220 / 70; flex-shrink: 0; overflow: visible }
 .scribble path {
   fill: none; stroke: #1f3a8a; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 600; stroke-dashoffset: 600; animation: draw 1.6s 1.1s var(--ease) forwards;
 }
-.sig-line { display: block; height: 1px; background: #8f8573; width: 78%; margin-top: -4% }
+.sig-line { display: block; height: 1px; background: #8f8573; width: 78% }
 .stamp {
   position: absolute; right: 4%; top: 9%; width: 112px; height: 112px; border-radius: 50%;
   border: 2.5px solid var(--accent); outline: 1px solid var(--accent); outline-offset: -9px;
@@ -429,7 +469,8 @@ a { color: inherit }
   background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: var(--r);
 }
 .fi-icon { font-size: 1.3rem; color: var(--accent) }
-.fi-name { font-weight: 600; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+/* a file name is how people tell files apart, so it is never cut short */
+.fi-name { font-weight: 600; font-size: .88rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.25 }
 .fi-size { font-family: var(--mono); font-size: .7rem; color: var(--dim); margin-top: 2px }
 .fi-change {
   background: none; border: 1px solid var(--rule-strong); border-radius: var(--r); padding: 5px 10px;
@@ -857,7 +898,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 
 @media (max-width: 980px) {
   .hero { grid-template-columns: 1fr; text-align: left }
-  .hero-art { height: 300px; max-width: 380px; order: -1; justify-self: start; margin-bottom: -10px }
+  .hero-art { height: 300px; max-width: 380px; order: -1; justify-self: start }
+  .sheet { height: 84% }
   .group-head { grid-template-columns: auto 1fr }
   .group-head p { grid-column: 1 / -1; justify-self: start; text-align: left }
 }
@@ -941,7 +983,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .app-header { padding: 0 14px }
   .logo-word { font-size: 1rem }
   .hero { padding-top: 22px }
-  .hero-art { height: 250px; max-width: 300px }
+  .hero-art { height: 260px; max-width: 300px }
   .stamp { width: 88px; height: 88px }
   .stamp span { font-size: 1.4rem }
   .hero-sub { font-size: 1rem }
@@ -1029,7 +1071,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .photo-badge:empty { display: none }
 .photo-spin { width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--plum); border-top-color: transparent; animation: spin .8s linear infinite }
 .photo-body { display: flex; flex-direction: column; gap: 5px; padding: 11px 12px 12px; min-width: 0 }
-.photo-name { font-weight: 600; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 4px }
+.photo-name { font-weight: 600; font-size: .86rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; padding-right: 4px }
 .photo-sub { font-family: var(--mono); font-size: .68rem; color: var(--dim) }
 .photo-result { font-family: var(--mono); font-size: .7rem; color: var(--success); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap }
 .photo-result b { font-weight: 600 }

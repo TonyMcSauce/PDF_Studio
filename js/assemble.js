@@ -181,9 +181,9 @@ function parsePageList(text, max) {
 $('splitBtn').addEventListener('click', async () => {
   const pages = S.toolPages['split']; if (!pages?.length) return;
   const list = parsePageList($('splitPages').value, pages.length);
-  if (list === null) { toast('Invalid page list. Try something like 1, 3, 5-8.', 'error'); return; }
+  if (list === null) { toast(`Please use page numbers from 1 to ${pages.length}, such as ${pages.length > 2 ? '1, 3 or 2-3' : '1'}, with the smaller number first in a range.`, 'error', 7000); return; }
   const from=parseInt($('splitFrom').value,10), to=parseInt($('splitTo').value,10);
-  if (!list.length && (!Number.isFinite(from)||!Number.isFinite(to)||from<1||to>pages.length||from>to)){toast('Invalid range.','error');return;}
+  if (!list.length && (!Number.isFinite(from)||!Number.isFinite(to)||from<1||to>pages.length||from>to)){toast(`This PDF has ${plural(pages.length, 'page')}. Please choose a range from 1 to ${pages.length}, with the smaller number first.`, 'error', 7000);return;}
   loading(true,'Splitting…');
   try {
     if (list.length) {
@@ -230,10 +230,11 @@ $('compressBtn').addEventListener('click', async () => {
 
 /* ── IMAGES TO PDF ── */
 async function addImgToPdfFiles(files) {
+  const others = [], broken = [];                    // told together at the end, or one message would replace another
   for (const f of Array.from(files)) {
     if (!okSize(f)) continue;
     const kind = await IK.sniff(f);
-    if (!kind) { toast(`Not an image: ${f.name}`,'error'); continue; }
+    if (!kind) { others.push(f.name); continue; }
     try {
       let file = f;
       if (kind === 'heic') {
@@ -247,9 +248,13 @@ async function addImgToPdfFiles(files) {
       }
       const imgEl = await loadImgEl(file);
       S.imgToPdfFiles.push({ file, imgEl, name: f.name, png: kind === 'png' });
-    } catch (e) { console.warn(e); toast(`Could not open ${f.name}`, 'error'); }
+    } catch (e) { console.warn(e); broken.push(f.name); }
     finally { loading(false); }
   }
+  const say = [];
+  if (others.length) say.push(`${listNames(others)} ${others.length === 1 ? 'is not an image' : 'are not images'}. Please choose photos, such as JPG or PNG.`);
+  if (broken.length) say.push(`${listNames(broken)} could not be opened and may be damaged. Try saving ${broken.length === 1 ? 'it' : 'them'} again as JPG or PNG.`);
+  if (say.length) toast(say.join(' '), 'error', 7000);
   refreshImgToPdfList();
 }
 function refreshImgToPdfList() {
@@ -353,7 +358,7 @@ async function renderGrid() {
       // Update preview to show new page order
       const newCur = Math.min(S.curPage, p.length);
       previewMain(newCur);
-      toast(`Page order changed. ${NEXT_DOWNLOAD}`,'info');
+      toast(`Page order changed. ${nextDownload()}`,'info');
     }});
   } finally { loading(false); }
   updateGridBtns();
@@ -363,7 +368,8 @@ $('selectAllBtn').addEventListener('click',()=>{const p=S.toolPages['pages']||[]
 $('deselectAllBtn').addEventListener('click',()=>{S.selectedPgs.clear();document.querySelectorAll('.page-thumb').forEach(t=>t.classList.remove('selected'));updateGridBtns();});
 $('deleteSelectedBtn').addEventListener('click',async()=>{
   const p=S.toolPages['pages']||[];
-  if(!S.selectedPgs.size||S.selectedPgs.size>=p.length){toast('Cannot delete all pages.','error');return;}
+  if(!S.selectedPgs.size)return;
+  if(S.selectedPgs.size>=p.length){toast(p.length===1?'This is the only page, and a PDF needs at least one.':'A PDF needs at least one page. Unselect the pages you want to keep, then delete the rest.','error',7000);return;}
   // Delete straight away and offer Undo, rather than a blocking "Are you sure?"
   const removed=[...S.selectedPgs].sort((a,b)=>a-b).map(i=>[i,p[i]]);
   [...removed].reverse().forEach(([i])=>p.splice(i,1));
@@ -385,7 +391,7 @@ async function rotateSel(deg){
   S.selectedPgs.clear();
   await renderGrid();
   if(S.activeTool==='pages') previewMain(S.curPage);
-  toast(`Rotated ${plural(n, 'page')}. ${NEXT_DOWNLOAD}`,'success');
+  toast(`Rotated ${plural(n, 'page')}. ${nextDownload()}`,'success');
 }
 $('rotateLeftBtn').addEventListener('click',()=>rotateSel(-90));
 $('rotateRightBtn').addEventListener('click',()=>rotateSel(90));

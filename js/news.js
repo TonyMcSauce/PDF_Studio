@@ -1,0 +1,70 @@
+'use strict';
+/* PDF Studio · What's new: one small picture card near the top of the home screen after an update.
+   It never opens by itself over anything, and either of its buttons puts it away for good.
+   With every release, add an entry at the top: the numbers match js/version.js. Shares $ and showEditor from core.js.
+     title, line   the headline and one line under it
+     art           a drawing from NEWS_ART
+     go, button    the tool the main button opens, and the button's words
+     more          short extra lines, shown behind "2 more things" */
+const NEWS_KEY = 'pdfstudio-seen';
+const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
+const NEWS = [
+  { v: 28, title: 'Every file, by its full name', art: 'names', go: 'merge', button: 'Open Merge',
+    line: 'Long names now show in full, so you can always tell which file is which.',
+    more: ['When something goes wrong, the message tells you what to do next.', 'Less to read on every screen, so the next step stands out.'] },
+  { v: 27, title: 'Your next step, always in reach', art: 'reach', go: 'signature', button: 'Open Sign',
+    line: 'On phones, the main button now stays at the bottom of the screen while you work.',
+    more: ['The app opens right away, even on a weak signal.', 'PDFs that arrive without their usual label now open too.'] },
+];
+
+// Drawn with the app's own paper, ink and proof red. The colours come from .news-art in style.css.
+const NEWS_ART = {
+  names: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
+    <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
+    <rect class="n-red" x="34" y="25" width="13" height="16" rx="2"/><path class="n-ink" d="M54 28h50M54 37h38"/>
+    <path class="n-rule" d="M34 50h72"/>
+    <rect class="n-teal" x="34" y="59" width="13" height="16" rx="2"/><path class="n-ink" d="M54 60h50M54 69h50"/><path class="n-mark" d="M54 79h24"/>` },
+  reach: { box: '26 2 112 106', draw: `<rect class="n-back" x="48" y="10" width="52" height="92" rx="9" transform="rotate(5 74 56)"/>
+    <rect class="n-paper" x="42" y="8" width="54" height="94" rx="9"/>
+    <path class="n-ink" d="M52 24h34M52 33h26"/><path class="n-mark" d="M52 42h30"/><path class="n-ink" d="M52 51h22"/>
+    <path class="n-sign" d="M52 70c5-9 9-11 11-5s-3 10 2 7 6-11 10-9-1 9 4 7 4-5 7-4"/>
+    <rect class="n-red" x="49" y="81" width="40" height="13" rx="3"/>
+    <path class="n-reach" d="M126 104c0-13-8-18-22-17m6-6-7 6 7 6"/>` },
+};
+
+/* What this person has not seen yet, newest first. A missing, damaged or future number shows only the latest release. */
+function newsFor(seen, current = self.APP_VERSION, releases = NEWS) {
+  const out = releases.filter(r => r.v <= current).sort((a, b) => b.v - a.v);
+  const last = /^\d+$/.test(seen ?? '') ? Number(seen) : NaN;
+  const fresh = last <= current ? out.filter(r => r.v > last) : out.slice(0, 1);
+  if (!fresh.length) return null;
+  const [lead, ...older] = fresh;
+  return { lead, more: [...lead.more, ...older.flatMap(r => [`${r.title}. ${r.line}`, ...r.more])].slice(0, NEWS_MOST - 1) };
+}
+
+(function () {
+  const card = $('newsCard');
+  const markSeen = () => { try { localStorage.setItem(NEWS_KEY, String(self.APP_VERSION)); } catch (_) {} };
+  let seen;
+  try { seen = localStorage.getItem(NEWS_KEY); } catch (_) { return; }          // it could never be put away, so leave it out
+  // On a first visit everything is new. The service worker is only in charge on later visits.
+  if (seen === null && !navigator.serviceWorker?.controller) { markSeen(); return; }
+  const news = newsFor(seen);
+  if (!news) return;
+
+  const { lead, more } = news;
+  const art = NEWS_ART[lead.art];
+  card.querySelector('.news-art').innerHTML = `<svg viewBox="${art.box}">${art.draw}</svg>`;
+  $('newsTitle').textContent = lead.title;
+  card.querySelector('.news-line').textContent = lead.line;
+  $('newsGo').firstChild.textContent = `${lead.button} `;
+  const extra = card.querySelector('.news-more');
+  extra.hidden = !more.length;
+  extra.querySelector('summary').textContent = more.length === 1 ? '1 more thing' : `${more.length} more things`;
+  extra.querySelector('ul').replaceChildren(...more.map(text => Object.assign(document.createElement('li'), { textContent: text })));
+  card.classList.remove('hidden');
+
+  const putAway = () => { markSeen(); card.classList.add('hidden'); };
+  $('newsGo').addEventListener('click', () => { putAway(); showEditor(lead.go); });
+  $('newsOk').addEventListener('click', () => { putAway(); document.querySelector('.btn-hero').focus({ preventScroll: true }); });
+})();

@@ -206,7 +206,7 @@ async function wmApply() {
   const filter = $('wmPages').value;
 
   if (isImg && !desc.imgEl) { toast('Choose a watermark image first.', 'error'); return; }
-  if (!isImg && !desc.text.trim()) { toast('Enter watermark text.', 'error'); return; }
+  if (!isImg && !desc.text.trim()) { toast('Please type the words for your watermark first.', 'error'); return; }
 
   const pdfPage  = await pages[0].pdfJsDoc.getPage(pages[0].pageNum);
   const viewport = pdfPage.getViewport({ scale: 1 });
@@ -229,7 +229,7 @@ async function wmApply() {
     });
     await previewMain(S.curPage);
     wmUpdateUndoBtns();
-    if (marked) toast(`Watermark added to ${plural(marked, 'page')}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+    if (marked) toast(`Watermark added to ${plural(marked, 'page')}. ${nextDownload()}`, 'success', 6000);
     else toast(`This PDF has no ${filter} pages, so nothing was added.`, 'info');
     return true;
   } finally {

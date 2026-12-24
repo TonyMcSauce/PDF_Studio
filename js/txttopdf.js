@@ -91,7 +91,7 @@ $('txtFileInput').addEventListener('change', async e => {
     $('txtInput').value = decodeText(new Uint8Array(await file.arrayBuffer()));
     TX.name = IK.baseName(file.name); TX.saved = $('txtInput').value;
     txRefresh();
-  } catch (err) { console.warn(err); toast('That file could not be read as text.', 'error'); }
+  } catch (err) { console.warn(err); toast(`${file.name} could not be read as text. Please choose a .txt file, or paste your text instead.`, 'error', 7000); }
 });
 
 $('txtBtn').addEventListener('click', async () => {

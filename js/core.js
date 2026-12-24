@@ -162,15 +162,18 @@ function fmtSize(b) {
 /* How every success message counts things and says where a file went. We cannot see where a browser
    puts a download (iPhones ask, others use a chosen folder), so we name the file and never the folder. */
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const lookFor = name => `Look for ${name} where your browser saves downloads.`;
-const NEXT_DOWNLOAD = 'When you are ready, choose Download PDF.';
+// The longer help is said once per visit. After that people know, and the short form is kinder to read.
+const said = new Set();
+const once = (id, first, after) => { const again = said.has(id); said.add(id); return again ? after : first; };
+const lookFor = name => once('saved', `Look for ${name} where your browser saves downloads.`, `Look for ${name}.`);
+const nextDownload = () => once('next', 'When you are ready, choose Download PDF.', '');
 function okSize(f) {
-  if (f.size / 1048576 > CFG.MAX_MB) { toast(`Too large (max ${CFG.MAX_MB} MB).`, 'error'); return false; }
+  if (f.size / 1048576 > CFG.MAX_MB) { toast(`${f.name} is ${fmtSize(f.size)}. The limit is ${CFG.MAX_MB} MB, so please choose a smaller file.`, 'error', 7000); return false; }
   return true;
 }
 function okPage(n) {
   if (!Number.isFinite(n) || n < 1 || n > S.totalPages) {
-    toast(`Page must be 1 to ${S.totalPages}.`, 'error'); return false;
+    toast(S.totalPages === 1 ? 'This PDF has one page, so please enter 1.' : `Please enter a page from 1 to ${S.totalPages}.`, 'error'); return false;
   }
   return true;
 }

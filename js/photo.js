@@ -139,7 +139,7 @@ function phBuildPanel(m) {
     <p class="panel-desc">${cfg.desc}</p>
     <div class="tool-upload-zone" id="${m}Zone">
       <i class="fa-solid fa-images"></i>
-      <p><span class="on-mouse">${cfg.drop}</span><span class="on-touch">Choose photos to get started</span>${cfg.kinds || ''}</p>
+      <p><span class="on-mouse">${cfg.drop}</span><span class="on-touch">Up to 100 MB each</span>${cfg.kinds || ''}</p>
       <input type="file" id="${m}Input" accept="${cfg.accept}" multiple hidden/>
       <button class="btn-primary" type="button" data-pick><i class="fa-solid fa-plus"></i> ${cfg.pick}</button>
     </div>
@@ -149,7 +149,7 @@ function phBuildPanel(m) {
     </div>
     ${phControls(m, cfg)}
     <button id="${m}Btn" class="btn-action" disabled><i class="fa-solid fa-download"></i> ${cfg.action}</button>
-    <p class="hint photo-local"><i class="fa-solid fa-laptop" aria-hidden="true"></i> Photos are processed on this device and never uploaded.</p>`;
+    <p class="hint photo-local"><i class="fa-solid fa-laptop" aria-hidden="true"></i> Your photos stay on this device.</p>`;
 
   PH[m] = { items: [], chain: Promise.resolve() };
   const input = $(`${m}Input`), zone = $(`${m}Zone`);
@@ -218,7 +218,7 @@ async function phAdd(m, files) {
   for (const f of Array.from(files || [])) {
     if (!okSize(f)) continue;
     const kind = await IK.sniff(f);
-    if (!kind) { toast(`"${f.name}" is not a photo this tool can read.`, 'error'); continue; }
+    if (!kind) { toast(`${f.name} is not a photo this tool can read. Try a JPG, PNG, WebP or HEIC.`, 'error'); continue; }
     const item = { id: ++phSeq, file: f, kind, name: f.name, size: f.size, status: 'loading' };
     st.items.push(item);
     st.chain = st.chain.then(() => phPrepare(m, item));
@@ -240,7 +240,7 @@ async function phPrepare(m, item) {
     item.status = 'ready';
   } catch (e) {
     console.warn(e);
-    item.status = 'error'; item.error = e.message || 'Could not open this photo';
+    item.status = 'error'; item.error = friendlyError(e, 'open this photo');
   }
   phRenderCard(m, item);
   phRenderSummary(m);
@@ -324,11 +324,11 @@ async function phProcess(m, item, o) {
 
 async function phRun(m) {
   const st = PH[m], cfg = PHOTO_TOOLS[m], o = phOpts(m);
-  if (o.resize.mode !== 'none' && !(o.resize.value > 0)) { toast('Enter a size first.', 'error'); return; }
+  if (o.resize.mode !== 'none' && !(o.resize.value > 0)) { toast('Please enter a size above 0, or choose Original size.', 'error'); return; }
   loading(true, 'Reading photos…');
   await st.chain;
   const todo = st.items.filter(i => i.status !== 'error');
-  if (!todo.length) { loading(false); toast('Add a photo first.', 'error'); return; }
+  if (!todo.length) { loading(false); toast('None of these photos could be opened. Please add another one.', 'error'); return; }
   const done = [];
   for (let i = 0; i < todo.length; i++) {
     const it = todo[i];
@@ -339,13 +339,13 @@ async function phRun(m) {
       done.push(it);
     } catch (e) {
       console.warn(e);
-      it.result = null; it.status = 'error'; it.error = e.message || 'Could not convert this photo';
+      it.result = null; it.status = 'error'; it.error = friendlyError(e, 'convert this photo');
     }
     phRenderCard(m, it);
   }
   loading(false);
   phRenderSummary(m);
-  if (!done.length) { toast('None of these photos could be processed.', 'error'); return; }
+  if (!done.length) { toast('None of these photos could be saved. The reason is shown on each one.', 'error', 7000); return; }
 
   const names = IK.uniqueNames(done.map(i => i.result.name));
   done.forEach((it, k) => { it.result.name = names[k]; });

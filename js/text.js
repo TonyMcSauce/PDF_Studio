@@ -348,7 +348,7 @@ $('addTextBtn').addEventListener('click', async () => {
   const pages = S.toolPages['text'];
   if (!pages?.length) return;
   const validBoxes = TB.boxes.filter(b => b.contentEl.innerText.trim().length > 0);
-  if (!validBoxes.length) { toast('Add some text first.', 'error'); return; }
+  if (!validBoxes.length) { toast('Tap or click the page and type some text first.', 'error'); return; }
 
   for (const box of validBoxes) {
     const text    = box.contentEl.innerText.trim();
