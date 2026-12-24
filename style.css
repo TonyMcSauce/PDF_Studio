@@ -268,14 +268,15 @@ a { color: inherit }
 /* hero art: a fanned stack of proofs */
 .hero-art { position: relative; height: clamp(330px, 44vw, 470px); max-width: 440px; width: 100%; justify-self: center }
 .sheet {
-  position: absolute; left: 50%; top: 50%; width: 64%; aspect-ratio: 1 / 1.3;
+  /* sized from the height, never from what is on it: Safari let the lines stretch the paper over the words below */
+  position: absolute; left: 50%; top: 50%; height: 78%; min-height: 0; aspect-ratio: 1 / 1.3;
   background: var(--paper); border-radius: 2px; box-shadow: var(--shadow);
   translate: -50% -50%;
 }
 .sheet-3 { background: #f1ead9; animation: fan3 1.1s .2s var(--ease) both }
 .sheet-2 { background: #f8f3e6; animation: fan2 1.1s .3s var(--ease) both }
 .sheet-1 {
-  padding: 11% 10%; display: flex; flex-direction: column; gap: 7%;
+  padding: 9% 8%; display: flex; flex-direction: column; justify-content: space-between;
   animation: fan1 1.1s .4s var(--ease) both;
 }
 [data-theme="dark"] .sheet-3 { background: #d8cfbd }
@@ -283,16 +284,16 @@ a { color: inherit }
 .ln { display: block; height: 6px; border-radius: 3px; background: #d9cfbd; flex-shrink: 0 }
 .ln.w90 { width: 90% } .ln.w85 { width: 85% } .ln.w80 { width: 80% } .ln.w75 { width: 75% }
 .ln.w70 { width: 70% } .ln.w60 { width: 60% } .ln.w40 { width: 40% }
-.ln.w90 { height: 14px; background: #1c1915; width: 62%; border-radius: 2px; margin-bottom: 4% }
+.ln.w90 { height: 14px; background: #1c1915; width: 62%; border-radius: 2px; }
 .redact-bar { background: #1c1915 !important; height: 10px !important; border-radius: 1px !important; transform-origin: left; animation: wipe .6s 1.5s var(--ease) both }
 .ln.hl { position: relative }
 .ln.hl::after { content: ''; position: absolute; inset: -5px -4px; background: var(--marker-bright); opacity: .55; border-radius: 2px; transform-origin: left; animation: wipe .5s 1.8s var(--ease) both; mix-blend-mode: multiply }
-.scribble { width: 72%; margin-top: auto; overflow: visible }
+.scribble { width: 72%; aspect-ratio: 220 / 70; flex-shrink: 0; overflow: visible }
 .scribble path {
   fill: none; stroke: #1f3a8a; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 600; stroke-dashoffset: 600; animation: draw 1.6s 1.1s var(--ease) forwards;
 }
-.sig-line { display: block; height: 1px; background: #8f8573; width: 78%; margin-top: -4% }
+.sig-line { display: block; height: 1px; background: #8f8573; width: 78% }
 .stamp {
   position: absolute; right: 4%; top: 9%; width: 112px; height: 112px; border-radius: 50%;
   border: 2.5px solid var(--accent); outline: 1px solid var(--accent); outline-offset: -9px;
@@ -897,7 +898,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 
 @media (max-width: 980px) {
   .hero { grid-template-columns: 1fr; text-align: left }
-  .hero-art { height: 300px; max-width: 380px; order: -1; justify-self: start; margin-bottom: -10px }
+  .hero-art { height: 300px; max-width: 380px; order: -1; justify-self: start }
+  .sheet { height: 84% }
   .group-head { grid-template-columns: auto 1fr }
   .group-head p { grid-column: 1 / -1; justify-self: start; text-align: left }
 }
@@ -981,7 +983,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .app-header { padding: 0 14px }
   .logo-word { font-size: 1rem }
   .hero { padding-top: 22px }
-  .hero-art { height: 250px; max-width: 300px }
+  .hero-art { height: 260px; max-width: 300px }
   .stamp { width: 88px; height: 88px }
   .stamp span { font-size: 1.4rem }
   .hero-sub { font-size: 1rem }

@@ -2624,6 +2624,28 @@ test('a wrong password does not offer Try again', async ({ page }) => {
   allowServerOnly();
 });
 
+/* ── The drawing on the home screen ── */
+test('the papers on the home screen never cover the words, on any screen', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [width, height] of [[320, 568], [390, 844], [430, 932], [820, 1180], [1024, 768], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations === 1).map(a => a.finish())));
+    const m = await page.evaluate(() => {
+      const box = e => e.getBoundingClientRect(), words = [...document.querySelectorAll('.hero-copy > *')];
+      const hits = [...document.querySelectorAll('.sheet, .stamp')].flatMap(s => words.filter(w => {
+        const a = box(s), range = document.createRange(); range.selectNodeContents(w); const b = range.getBoundingClientRect();
+        return a.left < b.right && a.right > b.left && a.top < b.bottom + 4 && a.bottom + 4 > b.top;
+      }).map(w => `${s.className} over ${w.className || w.tagName}`));
+      const paper = document.querySelector('.sheet-1');
+      return { hits, spills: paper.scrollHeight - paper.clientHeight, tall: paper.offsetHeight / document.querySelector('.hero-art').offsetHeight };
+    });
+    expect(m.hits, `${width}`).toEqual([]);
+    expect(m.spills, `${width}`).toBeLessThanOrEqual(1);         // or a browser may stretch the paper to fit its lines
+    expect(m.tall, `${width}`).toBeLessThan(0.86);
+  }
+});
+
 /* ── File names in full, and messages that say what to do ── */
 const LONG = 'Tenancy_agreement_between_landlord_and_tenant_signed_final_version_2026_reviewed_copy';
 test.describe('a long file name', () => {
