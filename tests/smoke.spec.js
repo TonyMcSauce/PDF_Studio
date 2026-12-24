@@ -2651,3 +2651,202 @@ test('no style animates layout with transition: all', async () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
   expect(css).not.toMatch(/transition:\s*all\b/);
 });
+
+/* ── Assemble: one honest download button, Compress explained, Merge order, Undo and Cancel ── */
+const names = page => page.locator('#mergeList .merge-item-name').allTextContents();
+async function openMerge(page, list) {
+  await openTool(page, 'merge');
+  await page.setInputFiles('#mergeInput', list);
+  await expect(page.locator('#mergeList .merge-item')).toHaveCount(list.length);
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+}
+const abc = async () => [await makePdf('aaa', 2), await makePdf('bbb', 1), await makePdf('ccc', 1)];
+const mergedNames = async page => (await pageTexts(await download(page, '#mergeBtn'))).map(t => t.split(' ')[0]);
+
+test('tools that make their own file put the shared Download PDF away but keep the preview', async ({ page }) => {
+  for (const [tool, input, btn] of [
+    ['compress', '#compressFileInput', '#compressBtn'], ['split', '#splitFileInput', '#splitBtn'],
+    ['croppdf', '#cropPdfFileInput', '#cropPdfBtn'], ['pdftoimages', '#pdfImgFileInput', '#pdfImgBtn'],
+    ['text', '#textFileInput', '#addTextBtn'],
+  ]) {
+    await page.evaluate(t => showEditor(t), tool);
+    await page.setInputFiles(input, await makePdf(`own-${tool}`, 2));
+    await expect(page.locator(btn)).toBeEnabled();
+    await expect(page.locator('#downloadBtn'), tool).toBeHidden();
+    await expect(page.locator('#downloadBtn'), tool).toBeDisabled();
+    await expect(page.locator('#previewCanvas'), tool).toBeVisible();
+    await expect(page.locator('#pageIndicator'), tool).toHaveText('1 / 2');
+    await page.click('#nextPage');
+    await expect(page.locator('#pageIndicator'), tool).toHaveText('2 / 2');
+    await expect(page.locator('#zoomIn'), tool).toBeEnabled();
+  }
+  await page.evaluate(() => showEditor('watermark'));                       // saves the edited pages, so it keeps the shared button
+  await page.setInputFiles('#watermarkFileInput', await makePdf('own-wm', 1));
+  await expect(page.locator('#downloadBtn')).toBeVisible();
+  await expect(page.locator('#downloadBtn')).toBeEnabled();
+});
+
+test('Ctrl+S in Compress compresses and never saves the uncompressed file', async ({ page }) => {
+  const saved = [];
+  page.on('download', d => saved.push(d.suggestedFilename()));
+  await openTool(page, 'compress');
+  await page.keyboard.press('Control+s');                                   // nothing loaded: nothing happens
+  await page.setInputFiles('#compressFileInput', await makePdf('keys', 1));
+  await expect(page.locator('#compressBtn')).toBeEnabled();
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.locator('input[name="compressQ"]').nth(1).click();             // the focus is now on a choice
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#toast')).toContainText('already compact');
+  expect(saved).toEqual([]);
+  await page.evaluate(() => { S.compressOrigSize = 1e9; });
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  expect(dl.suggestedFilename()).toBe('compressed.pdf');
+});
+
+test('Compress says that pages become pictures before anything is pressed', async ({ page }) => {
+  await openTool(page, 'compress');
+  const note = page.locator('#compressNote');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('turns each page into a picture');
+  await expect(note).toContainText('text can no longer be selected or searched, and links stop working');
+  await expect(page.locator('#panel-compress .panel-desc')).toContainText('on your device');
+  expect((await note.boundingBox()).y).toBeLessThan((await page.locator('#compressBtn').boundingBox()).y);
+});
+
+test('merge: Move up and Move down work by keyboard, keep focus and the open file, and set the output order', async ({ page }) => {
+  await openMerge(page, await abc());
+  await page.locator('#mergeList [data-act="view"]').nth(0).click();        // aaa is the file being previewed
+  const up = i => page.locator('#mergeList [data-act="up"]').nth(i), down = i => page.locator('#mergeList [data-act="down"]').nth(i);
+  await expect(up(0)).toBeDisabled();
+  await expect(down(2)).toBeDisabled();
+  await up(2).focus();
+  await page.keyboard.press('Enter');
+  expect(await names(page)).toEqual(['aaa.pdf', 'ccc.pdf', 'bbb.pdf']);
+  await expect(up(1)).toBeFocused();
+  await expect(page.locator('#mergeStatus')).toHaveText('ccc.pdf is now file 2 of 3.');
+  await page.keyboard.press('Enter');                                       // at the top, the other arrow takes the focus
+  expect(await names(page)).toEqual(['ccc.pdf', 'aaa.pdf', 'bbb.pdf']);
+  await expect(down(0)).toBeFocused();
+  await expect(down(0)).toHaveAttribute('aria-label', 'Move ccc.pdf down');
+  await expect(page.locator('#mergeDocLabel')).toHaveText('aaa.pdf');
+  await expect(page.locator('#mergeDocCount')).toHaveText('File 2 of 3');
+  await expect(page.locator('.merge-item.active .merge-item-name')).toHaveText('aaa.pdf');
+  await expect(page.locator('#mergeHint')).toContainText('To change it');
+  expect(await mergedNames(page)).toEqual(['ccc', 'aaa', 'aaa', 'bbb']);
+});
+
+test('merge: dragging the handle changes the output order, more than once', async ({ page }) => {
+  await openMerge(page, await abc());                                       // ccc is previewed
+  const drag = async (from, to) => {
+    const a = await page.locator('.merge-grip').nth(from).boundingBox(), b = await page.locator('.merge-item').nth(to).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 20, b.y + b.height / 2, { steps: 12 });
+    await page.waitForTimeout(250);                                         // let the rows settle, as a person would
+    await page.mouse.move(b.x + 20, to > from ? b.y + b.height - 3 : b.y + 3, { steps: 6 });
+    await page.mouse.up();
+  };
+  await drag(0, 2);
+  await expect.poll(() => names(page)).toEqual(['bbb.pdf', 'ccc.pdf', 'aaa.pdf']);
+  await expect(page.locator('#mergeDocLabel')).toHaveText('ccc.pdf');
+  await expect(page.locator('#mergeStatus')).toHaveText('aaa.pdf is now file 3 of 3.');
+  await drag(1, 0);
+  await expect.poll(() => names(page)).toEqual(['ccc.pdf', 'bbb.pdf', 'aaa.pdf']);
+  await expect(page.locator('#mergeDocCount')).toHaveText('File 1 of 3');
+  expect(await mergedNames(page)).toEqual(['ccc', 'bbb', 'aaa', 'aaa']);
+});
+
+test('merge: a removed file can be brought back to its place', async ({ page }) => {
+  await openMerge(page, await abc());
+  await page.locator('#mergeList [data-act="view"]').nth(1).click();
+  await page.click('[aria-label="Remove bbb.pdf"]');
+  expect(await names(page)).toEqual(['aaa.pdf', 'ccc.pdf']);
+  await expect(page.locator('[aria-label="Remove ccc.pdf"]')).toBeFocused();
+  await expect(page.locator('#toast')).toContainText('Removed bbb.pdf.');
+  await page.click('.toast-action');
+  expect(await names(page)).toEqual(['aaa.pdf', 'bbb.pdf', 'ccc.pdf']);
+  await expect(page.locator('#mergeDocLabel')).toHaveText('bbb.pdf');
+  await page.click('[aria-label="Remove aaa.pdf"]');                        // removing another file keeps the open one open
+  await expect(page.locator('#mergeDocLabel')).toHaveText('bbb.pdf');
+  await expect(page.locator('#mergeDocCount')).toHaveText('File 1 of 2');
+  await page.click('.toast-action');
+  expect(await mergedNames(page)).toEqual(['aaa', 'aaa', 'bbb', 'ccc']);
+});
+
+test('merge: Cancel stops between copied pages, downloads nothing and keeps the files', async ({ page }) => {
+  const saved = [];
+  page.on('download', d => saved.push(d.suggestedFilename()));
+  await openMerge(page, [await makePdf('long', 1500), await makePdf('tail', 1500)]);
+  await page.click('#mergeBtn');
+  await expect(page.locator('#loadingText')).toContainText('/ 3000');
+  await page.click('#loadingCancel');                                       // a real click: the page has to be repainting
+  await expect(page.locator('#loadingOverlay')).toBeHidden({ timeout: 1000 });
+  await expect(page.locator('#toast')).toContainText('Merge cancelled. Nothing was downloaded');
+  await expect(page.locator('#mergeBtn')).toBeFocused();
+  await page.waitForTimeout(800);
+  await expect(page.locator('#loadingOverlay')).toBeHidden();               // nothing left running brings it back
+  expect(saved).toEqual([]);
+  expect(await names(page)).toEqual(['long.pdf', 'tail.pdf']);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#mergeBtn')]);
+  expect(dl.suggestedFilename()).toBe('merged.pdf');                        // and it can simply be run again
+});
+
+test('compress: Cancel works while pages are drawn and during the final save', async ({ page }) => {
+  const saved = [];
+  page.on('download', d => saved.push(d.suggestedFilename()));
+  await openTool(page, 'compress');
+  await page.setInputFiles('#compressFileInput', await makePdf('drawn', 60));
+  await expect(page.locator('#compressBtn')).toBeEnabled();
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.evaluate(() => { S.compressOrigSize = 1e9; });
+  await page.click('#compressBtn');
+  await expect(page.locator('#loadingText')).toContainText(/ [3-9] \/ 60/);
+  await page.click('#loadingCancel');
+  await expect(page.locator('#toast')).toContainText('Compressing cancelled. Nothing was downloaded');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await expect(page.locator('#pageIndicator')).toHaveText('1 / 60');
+
+  await page.evaluate(() => {                                               // hold the final save open
+    const save = PDFLib.PDFDocument.prototype.save;
+    S.toolPages.compress = S.toolPages.compress.slice(0, 2);
+    PDFLib.PDFDocument.prototype.save = async function (...a) { window.saving = true; await new Promise(r => setTimeout(r, 1500)); const out = await save.apply(this, a); window.savedLate = true; return out; };
+  });
+  await page.click('#compressBtn');
+  await page.waitForFunction(() => window.saving);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#loadingOverlay')).toBeHidden({ timeout: 1000 });
+  await page.waitForFunction(() => window.savedLate);
+  await page.waitForTimeout(200);
+  expect(saved).toEqual([]);
+});
+
+test.describe('assemble on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('shows whole file names with room to spare and 44px controls', async ({ page }) => {
+    const long = await makePdf('Quarterly_financial_report_final_version_signed_2026', 1);
+    await openMerge(page, [long, await makePdf('b', 1)]);
+    const row = page.locator('.merge-item').first();
+    const fit = await row.locator('.merge-item-name').evaluate(e => ({ w: e.clientWidth, over: e.scrollWidth - e.clientWidth }));
+    expect(fit.w).toBeGreaterThan(220);
+    expect(fit.over).toBeLessThanOrEqual(0);
+    const small = await row.locator('button, .merge-grip').evaluateAll(els => els
+      .filter(e => { const r = e.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9; }).map(e => { const r = e.getBoundingClientRect(); return [e.className, r.width, r.height]; }));
+    expect(small).toEqual([]);
+    await row.locator('[data-act="remove"]').click();                        // a long name must not push Undo off the screen
+    await page.click('.toast-action');
+    await expect(page.locator('.merge-item')).toHaveCount(2);
+    expect(await page.evaluate(() => document.scrollingElement.scrollWidth)).toBeLessThanOrEqual(390);
+    // only the handle holds on to a finger; the rest of the row still scrolls the page
+    expect(await page.locator('.merge-grip').first().evaluate(e => getComputedStyle(e).touchAction)).toBe('none');
+    expect(await row.evaluate(e => getComputedStyle(e).touchAction)).not.toBe('none');
+  });
+
+  test('the Compress button waits below the note instead of being pinned over it', async ({ page }) => {
+    await openTool(page, 'compress');
+    await page.setInputFiles('#compressFileInput', await makePdf('pinned', 1));
+    await expect(page.locator('#compressBtn')).toBeEnabled();
+    const note = await page.locator('#compressNote').boundingBox(), btn = await page.locator('#compressBtn').boundingBox();
+    expect(btn.y).toBeGreaterThanOrEqual(note.y + note.height);
+  });
+});

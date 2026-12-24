@@ -14,12 +14,16 @@ $('downloadBtn').addEventListener('click',async()=>{
 /* ── KEYBOARD SHORTCUTS (ignored while typing in a field or text box) ── */
 document.addEventListener('keydown', e => {
   const t = e.target;
-  if (t.closest?.('input, textarea, select, [contenteditable="true"], .img-box')) return;
-  if (e.altKey || $('editorScreen').classList.contains('hidden')) return;
   const mod = e.ctrlKey || e.metaKey;
+  // Compress leaves the focus on a quality choice, which is not typing, so Ctrl/Cmd + S still works from there
+  const choiceSave = mod && e.key.toLowerCase() === 's' && t.matches?.('input[type="radio"]');
+  if (!choiceSave && t.closest?.('input, textarea, select, [contenteditable="true"], .img-box')) return;
+  if (e.altKey || $('editorScreen').classList.contains('hidden')) return;
   if (mod && e.key.toLowerCase() === 's') {            // Ctrl/Cmd + S downloads the current result
     e.preventDefault();
-    if (!$('downloadBtn').disabled) $('downloadBtn').click();
+    if (!$('loadingOverlay').classList.contains('hidden')) return;             // one job at a time
+    const save = $(OWN_SAVE_BTN[S.activeTool] || 'downloadBtn');
+    if (!save.disabled) save.click();
     return;
   }
   if (mod) return;

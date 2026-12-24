@@ -18,44 +18,115 @@ async function addMergeFiles(files) {
   } catch(e) { console.error(e); toast(friendlyError(e, 'open this PDF'), 'error'); }
   finally { loading(false); }
 }
+// Only touch the text when it changed, so screen readers do not hear the same line again
+const setText = (el, txt) => { if (el.textContent !== txt) el.textContent = txt; };
+const mergeSay = txt => setText($('mergeStatus'), txt);
+
 function refreshMergeList() {
-  const list = $('mergeList'); list.innerHTML = '';
+  const list = $('mergeList');
+  // Rebuilding the rows drops the focus, so note which button had it and give it back to the same file
+  const had = document.activeElement?.closest?.('#mergeList [data-act]');
+  const hadSrc = had && had.closest('.merge-item')._src, hadAct = had && had.dataset.act;
+  const last = S.mergeSources.length - 1;
+  list.innerHTML = '';
   S.mergeSources.forEach((src, i) => {
-    const li = document.createElement('li');
+    const li = document.createElement('li'), name = escHtml(src.name);
+    li._src = src;
     li.className = 'merge-item' + (i === S._mergeViewIdx ? ' active' : '');
-    li.innerHTML = `<i class="fa-solid fa-file-pdf"></i>
-      <span class="merge-item-name">${escHtml(src.name)}</span>
+    li.innerHTML = `<span class="merge-grip" title="Drag to change the order" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>
+      <span class="merge-item-name">${name}</span>
       <small class="merge-item-size">${src.pdfJsDoc.numPages} ${src.pdfJsDoc.numPages === 1 ? 'page' : 'pages'}</small>
-      <button class="icon-btn" onclick="viewMergeDoc(${i})" aria-label="Preview ${escHtml(src.name)}" title="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
-      <button class="icon-btn danger" onclick="removeMergeDoc(${i})" aria-label="Remove ${escHtml(src.name)}" title="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
+      <span class="merge-item-actions">
+        <button class="icon-btn" data-act="up" onclick="moveMergeDoc(${i}, -1)" aria-label="Move ${name} up" title="Move up"${i === 0 ? ' disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+        <button class="icon-btn" data-act="down" onclick="moveMergeDoc(${i}, 1)" aria-label="Move ${name} down" title="Move down"${i === last ? ' disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+        <button class="icon-btn" data-act="view" onclick="viewMergeDoc(${i})" aria-label="Preview ${name}" title="Preview"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
+        <button class="icon-btn danger" data-act="remove" onclick="removeMergeDoc(${i})" aria-label="Remove ${name}" title="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+      </span>`;
     list.appendChild(li);
   });
+  if (hadSrc) focusMergeRow(S.mergeSources.indexOf(hadSrc), hadAct);
+  refreshMergeNav();
+}
+/* Puts the focus on one button of a row. At the ends of the list the arrow just used is switched off,
+   so the other arrow takes the focus instead. */
+function focusMergeRow(i, act) {
+  const row = $('mergeList').children[i]; if (!row) return;
+  const btn = a => row.querySelector(`[data-act="${a}"]:not(:disabled)`);
+  (btn(act) || btn(act === 'up' ? 'down' : 'up') || btn('view')).focus({ preventScroll: true });
+}
+// Everything around the list: labels, counters and which buttons can be used
+function refreshMergeNav() {
   $('mergeBtn').disabled = S.mergeSources.length < 2;
   const src = S.mergeSources[S._mergeViewIdx];
   const n = S.mergeSources.length;
-  $('mergeDocLabel').textContent = src ? src.name : 'No PDFs added yet';
-  $('mergeDocCount').textContent = n ? `File ${S._mergeViewIdx + 1} of ${n}` : 'File – of –';
-  $('mergePgCount').textContent  = src ? `Page ${src.curPage} of ${src.pdfJsDoc.numPages}` : 'Page – of –';
+  setText($('mergeDocLabel'), src ? src.name : 'No PDFs added yet');
+  setText($('mergeDocCount'), n ? `File ${S._mergeViewIdx + 1} of ${n}` : 'File – of –');
+  setText($('mergePgCount'), src ? `Page ${src.curPage} of ${src.pdfJsDoc.numPages}` : 'Page – of –');
   $('mergeBtn').title = n < 2 ? 'Add at least 2 PDFs to merge' : '';
-  if ($('mergeHint')) $('mergeHint').textContent = n === 0 ? '' : n === 1 ? 'Add one more PDF to merge.' : 'Files are joined in the order shown above.';
+  setText($('mergeHint'), n === 0 ? '' : n === 1 ? 'Add one more PDF to merge.' : 'Files are joined in the order shown above. To change it, drag a file by its handle or use its arrows.');
   $('mergePrevDoc').disabled = S._mergeViewIdx <= 0;
   $('mergeNextDoc').disabled = S._mergeViewIdx >= S.mergeSources.length - 1;
   $('mergePrevPg').disabled  = !src || src.curPage <= 1;
   $('mergeNextPg').disabled  = !src || src.curPage >= src.pdfJsDoc.numPages;
 }
-window.viewMergeDoc   = i => { S._mergeViewIdx=i; S.mergeSources[i].curPage=1; refreshMergeList(); refreshMergePreview(); };
-window.removeMergeDoc = i => { S.mergeSources.splice(i,1); S._mergeViewIdx=Math.max(0,Math.min(S._mergeViewIdx,S.mergeSources.length-1)); refreshMergeList(); refreshMergePreview(); };
+/* Changes the order and keeps showing whichever file was being previewed */
+function reorderMerge(from, to) {
+  const n = S.mergeSources.length;
+  if (from === to || !(from >= 0 && from < n && to >= 0 && to < n)) return;
+  const viewed = S.mergeSources[S._mergeViewIdx];
+  const [src] = S.mergeSources.splice(from, 1);
+  S.mergeSources.splice(to, 0, src);
+  S._mergeViewIdx = S.mergeSources.indexOf(viewed);
+  refreshMergeList();
+  mergeSay(`${src.name} is now file ${to + 1} of ${n}.`);
+}
+window.moveMergeDoc = (i, by) => { reorderMerge(i, i + by); focusMergeRow(i + by, by < 0 ? 'up' : 'down'); };
+// Only the handle starts a drag, so a finger anywhere else on the list still scrolls the page
+Sortable.create($('mergeList'), {
+  animation: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150,
+  handle: '.merge-grip', draggable: '.merge-item', ghostClass: 'sortable-ghost',
+  onEnd: ev => reorderMerge(ev.oldDraggableIndex, ev.newDraggableIndex),
+});
 
+window.viewMergeDoc   = i => { S._mergeViewIdx=i; S.mergeSources[i].curPage=1; refreshMergeList(); refreshMergePreview(); };
+window.removeMergeDoc = i => {
+  const viewed = S.mergeSources[S._mergeViewIdx];
+  const [src] = S.mergeSources.splice(i, 1);
+  const open = pick => {
+    S._mergeViewIdx = Math.max(0, pick);
+    refreshMergeList(); refreshMergePreview();
+  };
+  const left = S.mergeSources.length;
+  open(src === viewed ? Math.min(i, left - 1) : S.mergeSources.indexOf(viewed));
+  if (left) focusMergeRow(Math.min(i, left - 1), 'remove');
+  else $('mergeUploadZone').querySelector('button').focus({ preventScroll: true });
+  // Nothing is lost by a slip of the finger: the file goes back where it was, and is shown again if it was open
+  toast(`Removed ${src.name}.`, 'success', 4500, { label: 'Undo', run: () => {
+    const now = S.mergeSources[S._mergeViewIdx], at = Math.min(i, S.mergeSources.length);
+    S.mergeSources.splice(at, 0, src);
+    open(src === viewed || !now ? at : S.mergeSources.indexOf(now));
+    focusMergeRow(at, 'remove');
+    toast(`${src.name} restored.`, 'success', 2500);
+  }});
+};
+
+let _mergeDraw = 0, _mergeTask = null;
 async function refreshMergePreview() {
+  const draw = ++_mergeDraw;                          // a newer request replaces one still drawing
+  if (_mergeTask) _mergeTask.cancel();
   const cv=$('mergePreviewCanvas'), ph=$('mergePreviewPlaceholder');
   const src = S.mergeSources[S._mergeViewIdx];
-  if (!src) { hide(cv); show(ph); refreshMergeList(); return; }
+  if (!src) { hide(cv); show(ph); refreshMergeNav(); return; }
   src.curPage = Math.max(1, Math.min(src.curPage, src.pdfJsDoc.numPages));
+  refreshMergeNav();
   const pg = await src.pdfJsDoc.getPage(src.curPage);
+  if (draw !== _mergeDraw) return;
   const vp = pg.getViewport({ scale: CFG.PREVIEW_SCALE });
   cv.width = vp.width; cv.height = vp.height; show(cv); hide(ph);
-  await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
-  refreshMergeList();
+  const task = _mergeTask = pg.render({ canvasContext: cv.getContext('2d'), viewport: vp });
+  try { await task.promise; }
+  catch (e) { if (e?.name !== 'RenderingCancelledException') throw e; }
+  finally { if (_mergeTask === task) _mergeTask = null; }
 }
 
 $('mergeInput').addEventListener('change', async e => { await addMergeFiles(e.target.files); e.target.value=''; });
@@ -69,14 +140,16 @@ $('mergePrevPg').addEventListener('click',()=>{const s=S.mergeSources[S._mergeVi
 $('mergeNextPg').addEventListener('click',()=>{const s=S.mergeSources[S._mergeViewIdx];if(s){s.curPage++;refreshMergePreview();}});
 $('mergeBtn').addEventListener('click', async () => {
   if (S.mergeSources.length < 2) return;
-  loading(true,'Merging…');
   try {
     const descs = S.mergeSources.flatMap(src =>
       Array.from({length:src.pdfJsDoc.numPages},(_,i)=>({pdfJsDoc:src.pdfJsDoc,pageNum:i+1,rotation:0,overlays:[]})));
-    dlBytes(await buildPdf(descs), 'merged.pdf');
+    dlBytes(await withCancel('Merging…', job => buildPdf(descs, undefined, { job })), 'merged.pdf');
     toast(`Merged ${S.mergeSources.length} PDFs. merged.pdf is in your Downloads.`, 'success');
-  } catch(e) { console.error(e); toast(friendlyError(e, 'merge these PDFs'), 'error'); }
-  finally { loading(false); }
+  } catch(e) {
+    if (e.cancelled) toast('Merge cancelled. Nothing was downloaded, and your files are still here.', 'info');
+    else { console.error(e); toast(friendlyError(e, 'merge these PDFs'), 'error'); }
+  }
+  finally { loading(false); $('mergeBtn').focus({ preventScroll: true }); }
 });
 
 /* ── SPLIT ── */
@@ -130,19 +203,24 @@ document.querySelectorAll('.compress-opt').forEach(opt => {
 });
 $('compressBtn').addEventListener('click', async () => {
   const pages = S.toolPages['compress']; if (!pages?.length) return;
-  loading(true,'Compressing…');
   try {
-    const out = await buildPdf(pages, S.compressQuality, { rasterize: true });
+    const out = await withCancel('Compressing…', job => buildPdf(pages, S.compressQuality, { rasterize: true, job }));
     const orig = S.compressOrigSize || 0;
     if (orig && out.byteLength >= orig) {
-      toast('This PDF is already compact, so compressing would make it larger. Your original is unchanged.', 'info');
+      const next = S.compressQuality > 0.35
+        ? 'A stronger setting may help if your PDF is mostly scans or photos.'
+        : 'That is normal for a PDF that is mostly text.';
+      toast(`This PDF is already compact. Compressed, it would be ${fmtSize(out.byteLength)} instead of ${fmtSize(orig)}, so nothing was downloaded. ${next}`, 'info', 9000);
     } else {
       dlBytes(out, 'compressed.pdf');
       toast(orig ? `Compressed: ${fmtSize(orig)} to ${fmtSize(out.byteLength)}` : 'Compressed PDF downloaded!', 'success');
     }
   }
-  catch(e){ console.error(e); toast(friendlyError(e,'compress this PDF'),'error'); }
-  finally { loading(false); }
+  catch(e){
+    if (e.cancelled) toast('Compressing cancelled. Nothing was downloaded, and your PDF is still here.', 'info');
+    else { console.error(e); toast(friendlyError(e,'compress this PDF'),'error'); }
+  }
+  finally { loading(false); $('compressBtn').focus({ preventScroll: true }); }
 });
 
 /* ── IMAGES TO PDF ── */

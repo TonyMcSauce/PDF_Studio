@@ -391,7 +391,7 @@
     <!-- ── MERGE ── -->
     <div id="panel-merge" class="panel active">
       <h2 class="panel-title"><i class="fa-solid fa-layer-group"></i> Merge PDFs</h2>
-      <p class="panel-desc">Add 2 or more PDFs below. Preview each one, then merge into a single file.</p>
+      <p class="panel-desc">Add 2 or more PDFs below. Preview each one, put them in the order you want, then merge into a single file.</p>
 
       <!-- Per-tool upload zone -->
       <div class="tool-upload-zone" id="mergeUploadZone">
@@ -403,7 +403,8 @@
         </button>
       </div>
 
-      <ul id="mergeList" class="merge-list"></ul>
+      <ul id="mergeList" class="merge-list" aria-label="PDFs to merge, in order"></ul>
+      <p id="mergeStatus" class="sr-only" role="status" aria-live="polite"></p>
 
       <div class="merge-preview-block">
         <div class="merge-preview-header">
@@ -466,7 +467,7 @@
     <!-- ── COMPRESS ── -->
     <div id="panel-compress" class="panel">
       <h2 class="panel-title"><i class="fa-solid fa-compress"></i> Compress PDF</h2>
-      <p class="panel-desc">Upload a PDF and reduce its file size by adjusting render quality.</p>
+      <p class="panel-desc">Choose a PDF and how strongly to compress it. It all happens on your device, so your file never leaves it.</p>
 
       <div class="tool-upload-zone" id="compressUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
@@ -501,7 +502,14 @@
           </div>
         </label>
       </div>
-      <button id="compressBtn" class="btn-action" disabled>
+      <div class="compress-note" id="compressNote">
+        <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+        <div>
+          <p><b>Good to know first:</b> compressing turns each page into a picture. In the smaller copy, text can no longer be selected or searched, and links stop working. Your original file is not changed.</p>
+          <p>It works best on scans and PDFs full of photos. A PDF that is mostly text is usually small already and would often get larger. If so, we tell you and download nothing.</p>
+        </div>
+      </div>
+      <button id="compressBtn" class="btn-action" disabled aria-describedby="compressNote">
         <i class="fa-solid fa-compress"></i> Compress &amp; Download
       </button>
     </div>

@@ -545,15 +545,20 @@ function updateNav() {
   $('zoomIn').disabled  = !S.totalPages || S.zoom >= CFG.ZOOM_MAX;
   $('zoomOut').disabled = !S.totalPages || S.zoom <= CFG.ZOOM_MIN;
 }
-// These tools hand back their own converted file, so the main "Download PDF" button stays off for them
-const OWN_DOWNLOAD_TOOLS = new Set(['pdftoword', 'pdftoexcel', 'pdftopptx']);
-// These tools show their own preview and download button, so the shared ones would only be a dead end
-const OWN_PREVIEW_TOOLS = new Set(['merge', 'imagestopdf', 'txttopdf', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
+// These tools make their file with a button of their own. The shared "Download PDF" would save the pages
+// without the tool's work (uncompressed, uncropped, with no password), so it is put away for them. The page
+// preview, page buttons and zoom stay. Ctrl/Cmd+S presses the button named here instead (see init.js).
+const OWN_SAVE_BTN = {
+  merge: 'mergeBtn', split: 'splitBtn', compress: 'compressBtn', croppdf: 'cropPdfBtn', text: 'addTextBtn',
+  pdftoimages: 'pdfImgBtn', imagestopdf: 'imgToPdfBtn', txttopdf: 'txtBtn',
+};
+// The last five send the file to the server, so they have no shortcut: only a deliberate press starts them
+const OWN_DOWNLOAD_TOOLS = new Set([...Object.keys(OWN_SAVE_BTN), 'security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
 function updateDownloadBtn() {
   const btn = $('downloadBtn');
   btn.disabled = !S.pages.length || OWN_DOWNLOAD_TOOLS.has(S.activeTool);
   btn.title = btn.disabled ? 'Add a PDF above to download it' : 'Download (Ctrl+S)';
-  $('previewFooter').classList.toggle('hidden', OWN_PREVIEW_TOOLS.has(S.activeTool));
+  $('previewFooter').classList.toggle('hidden', OWN_DOWNLOAD_TOOLS.has(S.activeTool));
   // Phones hide an empty preview, so the controls are not followed by a blank page and a dead button
   document.querySelector('.preview-area').classList.toggle('is-empty', !S.pages.length);
 }
@@ -781,13 +786,34 @@ function cropBoxFor(box, rotation, frac) {
   }
 }
 
-async function buildPdf(pageDescs, quality = 0.92, { rasterize = false } = {}) {
+/* A long job with a Cancel button. run(job) gets an AbortController to hand to buildPdf. Cancelling rejects
+   straight away with err.cancelled, even while a page or the final file is still being worked on; whatever
+   was under way is thrown away. */
+const cancelErr = () => Object.assign(new Error('Cancelled'), { cancelled: true });
+function withCancel(txt, run) {
+  const job = new AbortController();
+  loading(true, txt, { onCancel: () => job.abort() });
+  const stopped = new Promise((_, rej) => job.signal.addEventListener('abort', () => rej(cancelErr()), { once: true }));
+  return Promise.race([run(job), stopped]);
+}
+// Lets the screen repaint and taps get through. The timer covers tabs where frames are held back.
+const nextFrame = () => new Promise(res => { setTimeout(res, 60); requestAnimationFrame(() => setTimeout(res)); });
+
+/* job is optional, an AbortController from withCancel: it keeps the Cancel button up while pages are added */
+async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = null } = {}) {
   const { PDFDocument, degrees } = PDFLib;
   const doc = await PDFDocument.create();
   const fonts = new Map();
+  let painted = 0;
   for (let i = 0; i < pageDescs.length; i++) {
     const d = pageDescs[i];
-    loading(true, `Building PDF… ${i + 1} / ${pageDescs.length}`);
+    if (job?.signal.aborted) throw cancelErr();
+    loading(true, `Building PDF… ${i + 1} / ${pageDescs.length}`, job ? { onCancel: () => job.abort() } : {});
+    if (job && !document.hidden && performance.now() - painted > 50) {   // copying pages never pauses by itself
+      await nextFrame();
+      if (job.signal.aborted) throw cancelErr();
+      painted = performance.now();
+    }
     const overlays = liveOverlays(d);
     if (rasterize || overlays.some(o => o.type === 'redact')) { await addRasterPage(doc, d, quality); continue; }
 
