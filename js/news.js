@@ -9,6 +9,9 @@
 const NEWS_KEY = 'pdfstudio-seen';
 const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
 const NEWS = [
+  { v: 30, title: 'Tables, one tap at a time', art: 'cells', go: 'edit', button: 'Open Edit PDF',
+    line: 'Tap a cell to change it, step to the next one, and turn a whole row yellow with one button.',
+    more: ['Empty cells can be filled in too.'] },
   { v: 29, title: 'Tables that match your PDF', art: 'table', go: 'pdftoword', button: 'Open PDF to Word',
     line: 'Every word in its own column in Word and Excel, and big tables are ready much sooner.',
     more: ['Sideways pages come out upright in Word, Excel and PowerPoint.', 'You can check for updates yourself, at the bottom of this page.'] },
@@ -22,6 +25,11 @@ const NEWS = [
 
 // Drawn with the app's own paper, ink and proof red. The colours come from .news-art in style.css.
 const NEWS_ART = {
+  cells: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
+    <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
+    <path class="n-rule" d="M32 35h76M32 55h76M32 75h76M58 22v66M84 22v66"/>
+    <path class="n-mark" d="M37 45h15M63 45h14M89 45h13"/><path class="n-ink" d="M37 28h14M63 28h15M89 28h12M37 65h13M89 65h13M37 83h12M63 83h15M89 83h11"/>
+    <rect class="n-red" x="58" y="55" width="26" height="20" rx="2"/>` },
   table: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
     <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
     <rect class="n-red" x="32" y="23" width="76" height="12" rx="2"/>
@@ -73,6 +81,6 @@ function newsFor(seen, current = self.APP_VERSION, releases = NEWS) {
   card.classList.remove('hidden');
 
   const putAway = () => { markSeen(); card.classList.add('hidden'); };
-  $('newsGo').addEventListener('click', () => { putAway(); showEditor(lead.go); });
+  $('newsGo').addEventListener('click', () => { putAway(); if (lead.go === 'edit') wsOpen(); else showEditor(lead.go); });
   $('newsOk').addEventListener('click', () => { putAway(); document.querySelector('.btn-hero').focus({ preventScroll: true }); });
 })();

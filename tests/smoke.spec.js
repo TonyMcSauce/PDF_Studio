@@ -2102,6 +2102,143 @@ async function wsMockApply(page, { report = [], failApply = 0 } = {}) {
 const wsApplied = (over = {}) => ({ id: 'p0l0', status: 'applied', removed: false, fontSource: 'substitute', fontName: 'Carlito', missing: [], scale: 1, reason: null, note: 'Used Carlito, a close match for Calibri', ...over });
 const wsGoDownload = async page => { await page.click('#wsDownload'); await page.click('#wsDialogGo'); };
 
+
+/* ── Tables, cell by cell ── */
+const WS_TABLE = [['Order', 'Task', 'Start'], ['1001', 'Paint the door', '2030-01-02'], ['', 'Oil the hinges', '2030-01-03']];
+const wsTableCells = page => WS_TABLE.flatMap((row, r) => row.map((text, c) => {
+  const x = [50, 130, 330, 430], y = 200 + r * 16;
+  return { id: `p${page}c${r * 3 + c}`, row: r, col: c, box: [x[c], y, x[c + 1], y + 16], text, empty: !text, editable: true, reason: null, font: 'Helvetica', size: 11, color: '#000000',
+    bold: false, italic: false, fit: 1, align: 'left', bases: [y + 12], left: x[c] + 2, right: x[c] + 40 };
+}));
+async function wsTableOn(page) {
+  const joined = { ...WS_LINES[0], id: 'p0l9', bbox: [52, 218, 200, 230], origin: [52, 228], text: '1001 Paint the door', size: 11 };      // two cells stored as one line
+  await wsMockLines(page, () => [0, 1].map(i => ({ ...wsLinePage(i, i ? [] : [WS_LINES[0], joined]), cells: wsTableCells(i), inCells: i ? [] : ['p0l9'] })));
+  await wsWith(page, await makePdf('table', 2));
+  await page.click('[data-ws-tool="edit"]'); await page.click('#wsNoticeGo');
+  await expect(wsLine(page, 'p0c4')).toBeVisible();
+  allowServerOnly();
+}
+const wsCellBtn = (page, what) => page.locator(`#wsCellBar [data-ws-cell="${what}"]`);
+
+test('a table opens cell by cell, and the rest of the page line by line', async ({ page }) => {
+  await wsTableOn(page);
+  await expect(page.locator('#wsHot .ws-line')).toHaveCount(10);                       // nine cells and the headline
+  await expect(wsLine(page, 'p0l9')).toHaveCount(0);
+  await expect(page.locator('#wsCellBar')).toBeHidden();
+  await wsLine(page, 'p0c4').click();
+  await expect(wsEditBox(page)).toHaveText('Paint the door');
+  await expect(page.locator('#wsCellBar')).toBeVisible();
+  await wsLine(page, 'p0c5').click();                                                   // straight from one cell to another
+  await expect(wsEditBox(page)).toHaveText('2030-01-02');
+  await wsLine(page, 'p0l0').click();
+  await expect(page.locator('#wsCellBar')).toBeHidden();
+});
+
+test('the bar steps through cells, saves each one, and carries on to the next page', async ({ page }) => {
+  await wsTableOn(page);
+  await wsLine(page, 'p0c4').click();
+  await wsReplace(page, 'Paint the gate');
+  await wsCellBtn(page, 'next').click();
+  await expect(wsEditBox(page).last()).toHaveText('2030-01-02');
+  await expect(wsEditBox(page).last()).toBeFocused();
+  await wsCellBtn(page, 'next').click();                                               // the empty cell at the start of the next row
+  await expect.poll(() => page.evaluate(() => WS.cell)).toBe('p0c6');
+  await page.keyboard.type('1002');
+  await wsCellBtn(page, 'down').click();
+  await expect.poll(() => page.evaluate(() => [WS.cur, WS.cell])).toEqual([1, 'p1c0']);
+  await wsCellBtn(page, 'back').click();
+  await expect.poll(() => page.evaluate(() => [WS.cur, WS.cell])).toEqual([0, 'p0c8']);
+  await wsCellBtn(page, 'done').click();
+  await expect(page.locator('#wsCellBar')).toBeHidden();
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => [e.id, e.newText]))).toEqual([['p0c4', 'Paint the gate'], ['p0c6', '1002']]);
+  await page.click('#wsUndo'); await page.click('#wsUndo');                            // cells that were only looked at leave no steps behind
+  expect(await page.evaluate(() => [WS.items.length, WS.undo.length])).toEqual([0, 0]);
+});
+
+test('Tab, Enter and Escape work in a table as they do in a spreadsheet', async ({ page }) => {
+  await wsTableOn(page);
+  const at = () => page.evaluate(() => WS.cell);
+  await wsLine(page, 'p0c0').click();
+  for (const [key, id] of [['Tab', 'p0c1'], ['Enter', 'p0c4'], ['Shift+Tab', 'p0c3'], ['Shift+Enter', 'p0c0'], ['Escape', null]]) {
+    await expect(wsEditBox(page).last()).toBeFocused();
+    await page.keyboard.press(key);
+    await expect.poll(at, { message: key }).toBe(id);
+  }
+  await expect(page.locator('#wsCellBar')).toBeHidden();
+});
+
+test('one tap highlights the whole row, another takes it away, and typed words are kept', async ({ page }) => {
+  await wsTableOn(page);
+  await wsLine(page, 'p0c4').click();
+  await wsReplace(page, 'Paint the gate');
+  await wsCellBtn(page, 'row').click();
+  await expect(wsCellBtn(page, 'row')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#wsChanges')).toContainText('Highlighted row: “1001”');
+  await expect(page.locator('#wsChanges')).toContainText('Paint the gate');
+  const [mark, layer] = await Promise.all(['.ws-rowmark', '#wsLayer'].map(q => page.locator(q).boundingBox()));
+  expect(mark.width / layer.width).toBeCloseTo(380 / 595, 2);                           // from the first cell to the last
+  expect(mark.height / layer.height).toBeCloseTo(16 / 842, 2);
+  await wsLine(page, 'p0c5').click();                                                   // the colour is never in the way of a tap
+  await expect(wsEditBox(page).last()).toHaveText('2030-01-02');
+  await wsCellBtn(page, 'row').click();
+  await expect(page.locator('.ws-rowmark')).toHaveCount(0);
+  await page.click('#wsUndo');
+  await expect(page.locator('.ws-rowmark')).toHaveCount(1);
+});
+
+test('a highlighted row is saved as colour under the ink, with the words still text', async ({ page }) => {
+  await wsTableOn(page);
+  await wsLine(page, 'p0c4').click();
+  await wsCellBtn(page, 'row').click();
+  const out = await page.evaluate(async () => {
+    const { bytes } = await wsExport(), doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise, pg = await doc.getPage(1);
+    const vp = pg.getViewport({ scale: 1 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    const ctx = cv.getContext('2d'); await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+    const at = (x, y) => [...ctx.getImageData(x * vp.width / 595, y * vp.height / 842, 1, 1).data].slice(0, 3);
+    const ops = await pg.getOperatorList(), gs = ops.argsArray.flat(3).join(' ');
+    return { row: at(425, 230), above: at(425, 208), text: (await pg.getTextContent()).items.length, pictures: ops.fnArray.filter(f => f === pdfjsLib.OPS.paintImageXObject).length, gs };
+  });
+  expect(out.row).toEqual([255, 255, 0]);
+  expect(out.above).toEqual([255, 255, 255]);
+  expect(out.text).toBeGreaterThan(0);
+  expect(out.pictures).toBe(0);
+  expect(out.gs).toContain('multiply');
+});
+
+test('words too long for a cell shrink first, then the bar says so', async ({ page }) => {
+  await wsTableOn(page);
+  await wsLine(page, 'p0c5').click();
+  const size = () => wsEditBox(page).evaluate(t => parseFloat(getComputedStyle(t).fontSize));
+  const full = await size();
+  await wsReplace(page, 'Second of January');
+  await wsReplace(page, 'The second of January 2030');
+  expect(await size()).toBeLessThan(full);
+  await expect(page.locator('#wsCellNote')).toBeHidden();
+  await wsReplace(page, 'Some time after the second of January 2030, once the paint is dry');
+  await expect(page.locator('#wsCellNote')).toBeVisible();
+});
+
+test.describe('a table on an iPad', () => {
+  test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
+  test('the bar sits above the keyboard with full size buttons, and the cell stays in sight', async ({ page }) => {
+    await wsTableOn(page);
+    await wsLine(page, 'p0c7').tap();
+    await expect(wsEditBox(page)).toBeFocused();
+    await page.evaluate(() => {                                                         // an iPad keyboard covers the page and only shrinks the visual viewport
+      Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 520 });
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    });
+    const bar = await page.locator('#wsCellBar').boundingBox(), cell = await wsEditBox(page).boundingBox();
+    expect(bar.y + bar.height).toBeLessThanOrEqual(520);
+    expect(cell.y + cell.height).toBeLessThanOrEqual(bar.y);
+    const sizes = await page.locator('#wsCellBar button').evaluateAll(els => els.map(e => e.getBoundingClientRect()).map(r => Math.min(r.width, r.height)));
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
+    await wsCellBtn(page, 'back').tap();
+    await expect.poll(() => page.evaluate(() => WS.cell)).toBe('p0c6');
+    await expect(wsEditBox(page).last()).toBeFocused();
+  });
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));
@@ -2756,7 +2893,8 @@ test('the main button on what is new opens the tool it talks about, and the card
   await homeAfter(page, String(VERSION - 1));
   const go = await page.evaluate(() => newsFor(String(self.APP_VERSION - 1)).lead.go);
   await page.click('#newsGo');
-  await expect(page.locator(`#panel-${go}`)).toHaveClass(/active/);
+  if (go === 'edit') await expect(page.locator('#workspaceScreen')).toBeVisible();     // Edit PDF has a screen of its own
+  else await expect(page.locator(`#panel-${go}`)).toHaveClass(/active/);
   await page.click('#homeBtn');
   await expect(page.locator('#homeScreen')).toBeVisible();
   await expect(page.locator('#newsCard')).toBeHidden();
@@ -2789,7 +2927,7 @@ test('what is new shows only unseen releases, newest first, and never a long his
 
 test('every release in what is new has a drawing, a real tool and plain words, and the current version is there', async ({ page }) => {
   await page.goto('/');
-  const list = await page.evaluate(() => NEWS.map(r => ({ v: r.v, art: !!NEWS_ART[r.art]?.draw, tool: !!document.getElementById(`panel-${r.go}`), words: [r.title, r.line, r.button, ...r.more] })));
+  const list = await page.evaluate(() => NEWS.map(r => ({ v: r.v, art: !!NEWS_ART[r.art]?.draw, tool: !!document.getElementById(r.go === 'edit' ? 'workspaceScreen' : `panel-${r.go}`), words: [r.title, r.line, r.button, ...r.more] })));
   expect(list[0].v).toBe(VERSION);
   for (const r of list) {
     expect(r).toMatchObject({ art: true, tool: true });

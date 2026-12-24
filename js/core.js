@@ -798,6 +798,11 @@ async function drawVectorOverlays(doc, page, overlays, total, fonts) {
   const leftover = [];
 
   for (const o of overlays) {
+    if (o.solid) {                                                  // a highlighted row: colour under the ink, and the words stay words
+      const [ax, ay] = map(o.x, o.y), [bx, by] = map(o.x + o.w, o.y + o.h);
+      page.drawRectangle({ x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay), color: hexToRgb(o.color), blendMode: PDFLib.BlendMode.Multiply });
+      continue;
+    }
     const isText = o.type === 'text' || o.type === 'pagenumber' || (o.type === 'watermark' && !o.imgEl);
     if (!isText || !String(o.text || '').trim()) { leftover.push(o); continue; }
     const name = stdFontName(o.type === 'pagenumber' ? 'Arial' : o.font, o.bold, o.italic);
