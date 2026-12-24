@@ -3664,16 +3664,265 @@ test('protect, a wrong password, unlock and Word against the real server (option
   allowServerOnly();
 });
 
-/* ── The app icon: iPad Safari shows a bare letter unless it finds a PNG at the size the page promises ── */
-test('the app icon comes as real pictures, at the sizes the page promises', async ({ page }) => {
+/* ── The app icon: an iPad shows a bare letter when it cannot fetch the picture, so that one is built into the page ── */
+test('the app icon is built into the page, and every other icon exists at the size it promises', async ({ page }) => {
+  const root = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f));
+  const size = png => { expect(png.subarray(1, 4).toString()).toBe('PNG'); return `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`; };
+  // In the HTML as served, not added later by a script, and the same picture as the backup file
+  const touch = read('index.html').toString().match(/<link rel="apple-touch-icon"[^>]*href="data:image\/png;base64,([^"]+)"/g);
+  expect(touch).toHaveLength(1);
+  const png = Buffer.from(touch[0].match(/base64,([^"]+)"/)[1], 'base64');
+  expect(size(png)).toBe('180x180');
+  expect(png.equals(read('apple-touch-icon.png'))).toBe(true);
+  for (const i of JSON.parse(read('manifest.webmanifest')).icons) if (i.type === 'image/png') expect(size(read(i.src)), i.src).toBe(i.sizes);
   await page.goto('/');
-  const icons = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel="icon"][type="image/png"], link[rel="apple-touch-icon"]')].map(async l => {
-    const img = new Image(); img.src = l.href; await img.decode();
-    return { rel: l.rel, promised: l.getAttribute('sizes'), real: `${img.naturalWidth}x${img.naturalHeight}` };
-  })));
-  expect(icons.map(i => i.rel)).toEqual(['icon', 'icon', 'apple-touch-icon']);
-  for (const i of icons) expect(i.real).toBe(i.promised);
-  expect((await page.request.get('/favicon.ico')).ok()).toBe(true);
+  const seen = await page.evaluate(async () => {
+    const pixels = async src => {
+      const img = new Image(); img.src = src; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0); return x.getImageData(0, 0, c.width, c.height);
+    };
+    const t = await pixels(document.querySelector('link[rel="apple-touch-icon"]').href);
+    const m = await pixels('icon-maskable-512.png'); let cut = 0;             // pale paper a round crop would lose; the red field has far less blue
+    for (let i = 0; i < m.data.length; i += 4) {
+      const x = i / 4 % m.width - m.width / 2, y = Math.floor(i / 4 / m.width) - m.height / 2;
+      if (Math.hypot(x, y) > m.width * .4 && m.data[i + 2] > 170) cut++;
+    }
+    const tabs = await Promise.all([...document.querySelectorAll('link[rel="icon"][type="image/png"]')].map(async l => { const p = await pixels(l.href); return `${p.width}x${p.height}` === l.getAttribute('sizes'); }));
+    return { solid: t.data.every((v, i) => i % 4 !== 3 || v === 255), cut, tabs };
+  });
+  expect(seen).toEqual({ solid: true, cut: 0, tabs: [true, true] });
+});
+
+test('the logo in the header is the app icon', async ({ page }) => {
+  await page.goto('/');
+  const logo = page.locator('#goHome .logo-mark');
+  await expect(logo).toHaveAttribute('src', 'icon-192.png');
+  expect(await logo.evaluate(async i => { await i.decode(); const r = i.getBoundingClientRect(); return [i.naturalWidth, r.width, r.height]; })).toEqual([192, 40, 40]);
+  await expect(page.getByRole('button', { name: 'PDF Studio home' })).toBeVisible();
+});
+
+/* ── Files without a type label, and notices that stay out of the way ── */
+// Hands files over the way some phones and apps do, with whatever type we say, through an input or by dropping on a zone
+const handOver = (page, sel, files) => page.evaluate(([to, list]) => {
+  const dt = new DataTransfer(), el = document.querySelector(to);
+  list.forEach(f => dt.items.add(new File([Uint8Array.from(atob(f.b64), c => c.charCodeAt(0))], f.name, { type: f.type })));
+  if (el.type === 'file') { el.files = dt.files; el.dispatchEvent(new Event('change', { bubbles: true })); }
+  else el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+}, [sel, files.map(f => ({ name: f.name, type: f.type || '', b64: fs.readFileSync(f.file).toString('base64') }))]);
+const notAPdf = () => { const f = path.join(tmp, 'shopping.txt'); fs.writeFileSync(f, 'milk, bread, tea'); return f; };
+const NOT_PDF = 'shopping.txt is not a PDF. Please choose a PDF. To make one from photos or text, use Images to PDF or TXT to PDF.';
+const officeServer = async (page, seen) => mockServer(page, (route, headers) => {
+  seen.push(route.request().postDataBuffer().toString('latin1'));
+  return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: Buffer.from('x').toString('base64'), mime: 'text/plain', filename: 'out.docx' }) });
+});
+
+for (const [what, name, type] of [['no type', 'plain.pdf', ''], ['a vague type', 'vague.pdf', 'application/octet-stream'], ['an old type', 'old.pdf', 'application/x-pdf'], ['no type and no extension', 'statement', '']]) {
+  test(`a PDF with ${what} opens in every kind of tool`, async ({ page }) => {
+    await quietServer(page);
+    const f = { file: await makePdf('unlabelled', 2), name, type };
+    for (const [tool, to] of [['split', '#splitFileInput'], ['watermark', '#watermarkUploadZone'], ['pdftoword', '#pdftowordUploadZone']]) {
+      await page.evaluate(t => { followSource(null); showEditor(t); }, tool);                  // nothing follows here: the file must open by itself
+      await handOver(page, to, [f]);
+      await expect(page.locator(`#panel-${tool} .fi-name`), tool).toHaveText(name);
+      await expect(page.locator('#pageIndicator'), tool).toHaveText('1 / 2');
+      await expect(page.locator('#loadingOverlay')).toBeHidden();
+    }
+    await page.evaluate(() => showEditor('unlock'));
+    await handOver(page, '#unlockUploadZone', [f]);
+    await expect(page.locator('#unlockFileInfo .fi-name')).toHaveText(name);
+    await page.evaluate(() => { followSource(null); wsOpen(); });
+    await handOver(page, '#wsDrop', [f]);
+    await expect(page.locator('#wsFileName')).toHaveText(`${name} · 2 pages`);
+    allowServerOnly();
+  });
+}
+
+test('merge takes a mix of labelled and unlabelled PDFs in the order chosen, and names what it left out', async ({ page }) => {
+  await openTool(page, 'merge');
+  const broken = path.join(tmp, 'broken.pdf'); fs.writeFileSync(broken, 'not really');
+  await handOver(page, '#mergeInput', [
+    { file: await makePdf('first', 1), name: 'first' }, { file: notAPdf(), name: 'shopping.txt', type: 'text/plain' }, { file: broken, name: 'broken.pdf' },
+    { file: await makePdf('second', 1), name: 'second.pdf', type: 'application/pdf' }, { file: await makePdf('third', 1), name: 'third.pdf' },
+  ]);
+  await expect(page.locator('.merge-item-name')).toHaveText(['first', 'second.pdf', 'third.pdf']);
+  await expect(page.locator('#toast')).toContainText(NOT_PDF);
+  await expect(page.locator('#toast')).toContainText("broken.pdf: We couldn't read this file as a PDF.");
+  const texts = await pageTexts(await download(page, '#mergeBtn'));
+  expect(texts.map(t => t.split(' ')[0])).toEqual(['first', 'second', 'third']);
+  errors.length = 0;                                                                           // the unreadable file is logged
+});
+
+test('a file that is not a PDF gets the same helpful message in every tool', async ({ page }) => {
+  await quietServer(page);
+  const f = [{ file: notAPdf(), name: 'shopping.txt', type: 'text/plain' }];
+  for (const [tool, to] of [['split', '#splitFileInput'], ['merge', '#mergeInput'], ['pdftoexcel', '#pdftoexcelUploadZone'], ['unlock', '#unlockFileInput'], ['edit', '#wsFileInput']]) {
+    await page.evaluate(t => (t === 'edit' ? wsOpen() : showEditor(t)), tool);
+    await handOver(page, to, f);
+    await expect(page.locator('#toast'), tool).toBeVisible();
+    await expect(page.locator('#toast'), tool).toHaveText(NOT_PDF);
+  }
+  expect(await page.evaluate(() => CARRY.src)).toBeNull();
+  allowServerOnly();
+});
+
+test('an unlabelled PDF reaches the server labelled as a PDF, straight away or from another tool', async ({ page }) => {
+  const sent = [];
+  await officeServer(page, sent);
+  const f = { file: await makePdf('label', 1), name: 'statement' };
+  await openTool(page, 'pdftoword');
+  await handOver(page, '#pdftowordUploadZone', [f]);
+  await download(page, '#pdftowordBtn');
+  await page.evaluate(() => { followSource(null); showEditor('split'); });
+  await handOver(page, '#splitFileInput', [f]);
+  await expect(page.locator('#splitFileInfo .fi-name')).toHaveText('statement');
+  await page.evaluate(() => showEditor('pdftopptx'));                                          // the file follows
+  await download(page, '#pdftopptxBtn');
+  expect(sent).toHaveLength(2);
+  for (const body of sent) expect(body).toMatch(/filename="statement\.pdf"\r\nContent-Type: application\/pdf\r\n/);   // .pdf so the result gets a proper name
+  allowServerOnly();
+});
+
+test('protect and the workspace send unlabelled PDFs labelled too', async ({ page }) => {
+  const sent = [];
+  await officeServer(page, sent);
+  const f = { file: await makePdf('label2', 1), name: 'statement' };
+  await openTool(page, 'security');
+  await handOver(page, '#securityFileInput', [f]);
+  await page.fill('#userPassword', 'pw');
+  await download(page, '#applyPwdBtn');
+  await page.evaluate(() => { followSource(null); wsOpen(); });
+  await handOver(page, '#wsFileInput', [f]);
+  await expect(page.locator('#wsFileName')).toContainText('statement');
+  await page.evaluate(() => wsServerLines(WS.bytes, WS.name));
+  expect(sent).toHaveLength(2);
+  for (const body of sent) expect(body).toMatch(/filename="[^"]+"\r\nContent-Type: application\/pdf\r\n/);
+  allowServerOnly();
+});
+
+test('every PDF chooser offers files by type and by name', async ({ page }) => {
+  const accepts = await page.$$eval('input[type=file][accept*="pdf"]', els => els.map(e => e.accept));
+  expect(accepts).toHaveLength(16);
+  expect([...new Set(accepts)]).toEqual(['application/pdf,.pdf']);
+});
+
+// How much of the visible toast lies over each main button, as a list of the buttons it covers
+const toastCovers = page => page.evaluate(() => {
+  const t = document.getElementById('toast').getBoundingClientRect();
+  if (!t.height) return ['no toast'];
+  return [...document.querySelectorAll('.btn-action, .download-btn, .btn-primary, .ws-btn, .ws-zoombar')].filter(b => {
+    const r = b.getBoundingClientRect();
+    return r.height && r.top < t.bottom && r.bottom > t.top && r.left < t.right && r.right > t.left;
+  }).map(b => b.id || b.className);
+});
+for (const [width, height] of [[390, 844], [375, 667]]) {
+  test.describe(`notices on a ${width}x${height} phone`, () => {
+    test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+
+    test('never cover the main button, wherever the page is scrolled', async ({ page }) => {
+      const say = () => page.evaluate(() => toast('Loaded "a-long-file-name-for-a-quarterly-report.pdf", 12 pages.', 'success', 20000));
+      await quietServer(page);
+      const pdf = await makePdf('cover', 3);
+      for (const tool of ['watermark', 'split', 'pages']) {
+        await page.evaluate(t => showEditor(t), tool);
+        if (tool === 'watermark') await page.setInputFiles('#watermarkFileInput', pdf);                 // it follows to the others
+        await expect(page.locator('#previewCanvas')).toBeVisible();
+        if (tool === 'pages') await expect(page.locator('.page-thumb')).toHaveCount(3);
+        await expect(page.locator('#loadingOverlay')).toBeHidden();
+        for (const y of [0, 60, 150, 300, 5000]) {
+          await page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), y);
+          await say();
+          expect(await toastCovers(page), `${tool} at ${y}`).toEqual([]);
+        }
+        await page.evaluate(() => window.scrollTo({ top: 100, behavior: 'instant' }));         // moving on while it is up
+        await expect.poll(() => toastCovers(page), { message: `${tool} after scrolling` }).toEqual([]);
+      }
+      await page.evaluate(() => showEditor('merge'));
+      await page.setInputFiles('#mergeInput', [pdf, await makePdf('cover2', 1)]);
+      await expect(page.locator('#mergeBtn')).toBeEnabled();
+      await say();
+      expect(await toastCovers(page), 'merge').toEqual([]);
+      await page.evaluate(() => wsOpen());
+      await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '0');
+      await say();
+      expect(await toastCovers(page), 'workspace').toEqual([]);
+      allowServerOnly();
+    });
+
+    test('let a tap through to what is underneath, but keep Undo tappable', async ({ page }) => {
+      await openTool(page, 'split');
+      await page.setInputFiles('#splitFileInput', await makePdf('tap', 1));
+      await expect(page.locator('#toast')).toHaveText('Loaded "tap.pdf", 1 page.');
+      const under = () => page.evaluate(() => {
+        const r = document.getElementById('toast').getBoundingClientRect();
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#toast');
+      });
+      expect(await under()).toBe(false);
+      await expect(page.locator('#loadingOverlay')).toBeHidden();
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.tap('#splitBtn')]);
+      expect(dl.suggestedFilename()).toBe('pages_1-1.pdf');
+      await page.evaluate(() => toast('Removed.', 'success', 4500, { label: 'Undo', run: () => { window.undone = true; } }));
+      expect(await under()).toBe(true);
+      await page.tap('#toast .toast-action');
+      expect(await page.evaluate(() => window.undone)).toBe(true);
+      await expect(page.locator('#toast')).toBeHidden();
+    });
+  });
+}
+
+test('a notice about a file that loaded is brief, and an error stays long enough to read', async ({ page }) => {
+  await openTool(page, 'split');
+  await page.setInputFiles('#splitFileInput', await makePdf('brief', 1));
+  await expect(page.locator('#toast')).toBeVisible();
+  await expect(page.locator('#toast')).toBeHidden({ timeout: 3200 });
+  await handOver(page, '#splitFileInput', [{ file: notAPdf(), name: 'shopping.txt' }]);
+  await page.waitForTimeout(6500);
+  await expect(page.locator('#toast')).toBeVisible();
+  await expect(page.locator('#toast')).toHaveAttribute('role', 'status');
+  await expect(page.locator('#toast')).toHaveAttribute('aria-live', 'polite');
+});
+
+test('a notice stays behind when the person moves to another screen', async ({ page }) => {
+  const toast = page.locator('#toast');
+  const say = () => page.evaluate(() => toast('Said here.', 'success', 20000));
+  await openTool(page, 'split');
+  await say();
+  await page.evaluate(() => activatePanel('split'));                                           // the app redrawing is not leaving
+  await expect(toast).toBeVisible();
+  await flowRail(page, 'split');
+  await expect(toast).toBeVisible();
+  for (const go of [() => flowRail(page, 'merge'), () => page.click('#homeBtn'), () => page.click('#openWorkspace'), () => page.goBack()]) {
+    await go();
+    await expect(toast).toBeHidden();
+    await say();
+    await expect(toast).toBeVisible();
+  }
+});
+
+test('Undo works on its own screen and never follows the person to another', async ({ page }) => {
+  await opened(page, 'pages', '#pagesFileInput', await makePdf('leaveundo', 3));
+  const remove = async () => {
+    await page.locator('.page-thumb').first().click();
+    await page.click('#deleteSelectedBtn');
+    await expect(page.locator('.page-thumb')).toHaveCount(2);
+    await expect(page.locator('#toast .toast-action')).toBeVisible();
+  };
+  await remove();
+  await page.click('#toast .toast-action');
+  await expect(page.locator('.page-thumb')).toHaveCount(3);
+  await remove();
+  await flowRail(page, 'merge');
+  await expect(page.locator('#toast')).toBeHidden();
+  expect(await page.evaluate(() => S.toolPages.pages.length)).toBe(2);
+});
+
+test('the notice raised by arriving shows on the new screen, in place of the last one', async ({ page }) => {
+  await flowOpen(page, 'watermark', await makePdf('arrive', 1));
+  await flowWatermark(page);
+  await flowRail(page, 'split');
+  await page.waitForTimeout(400);
+  await expect(page.locator('#toast')).toBeVisible();
+  await expect(page.locator('#toast')).toHaveText('This is the original file. Changes made in Watermark are not included.');
 });
 
 /* ── Phone reach: the next step is on screen, one pinned bar, and every control answers a full 44px touch ── */

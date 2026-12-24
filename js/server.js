@@ -63,8 +63,9 @@ function ulReset() {
   $('unlockFileInput').value = '';
   show($('unlockUploadZone')); hide($('unlockFileInfo')); hide($('unlockControls'));
 }
-function ulSetFile(file) {
-  if (!file || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name))) { toast('Please select a valid PDF.', 'error'); return; }
+async function ulSetFile(picked) {
+  const file = await asPdf(picked);
+  if (!file) { toast(notPdf(...(picked ? [picked.name] : [])), 'error'); return; }
   if (!okSize(file)) return;
   UL.file = file;
   $('unlockFileInfo').innerHTML = `
@@ -143,7 +144,7 @@ async function previewServerFile(tool, file) {
   // Create a fresh file input dynamically, avoids hidden input issues across browsers
   function makeInput() {
     const inp = document.createElement('input');
-    inp.type = 'file'; inp.accept = 'application/pdf';
+    inp.type = 'file'; inp.accept = PDF_ACCEPT;
     inp.style.cssText = 'position:fixed;top:-999px;left:-999px;opacity:0;';
     document.body.appendChild(inp);
     inp.addEventListener('change', () => {
@@ -183,12 +184,13 @@ async function previewServerFile(tool, file) {
     useSource(tool, src); S.previewNote[tool] = null; S.toolPages[tool] = sourcePages(src);
   } };
 
-  function handleFile(file) {
-    if (!file || file.type !== 'application/pdf') { toast('Please select a valid PDF.', 'error'); return; }
+  async function handleFile(picked) {
+    const file = await asPdf(picked);
+    if (!file) { toast(notPdf(picked.name), 'error'); return; }
     if (!okSize(file)) return;
     setFile(file);
     previewServerFile(tool, file);
-    toast(`Loaded "${file.name}".`, 'success');
+    toast(`Loaded "${file.name}".`, 'success', 2500);
   }
 
   // Whole zone is clickable
@@ -219,7 +221,8 @@ async function previewServerFile(tool, file) {
     try {
       const json = await srvRequest({
         path: endpoint, working: `Converting to ${label}…`, timeoutMs: 180000,
-        form: () => { const f = new FormData(); f.append('file', file, file.name); return f; },
+        // The server names the result by swapping .pdf for the new ending, so the name it gets must end in .pdf
+        form: () => { const f = new FormData(); f.append('file', file, /\.pdf$/i.test(file.name) ? file.name : `${file.name}.pdf`); return f; },
       });
       const blob = new Blob([srvBytes(json.data)], { type: json.mime });
       const url  = URL.createObjectURL(blob);

@@ -55,6 +55,7 @@ const WS_HELP = {
 
 /* ── Opening and closing ── */
 function wsOpen() {
+  leaveToast('edit');
   leaveHome(); leaveTools();
   hide($('homeScreen')); hide($('editorScreen')); show($('workspaceScreen')); show($('homeBtn'));
   S.activeTool = null;
@@ -67,8 +68,9 @@ function wsOpen() {
 function wsExit() { wsCloseTop(); hide($('workspaceScreen')); wsLockViewport(false); }
 
 /* ── Loading a PDF ── */
-async function wsLoad(file) {
-  if (!file || (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name))) { toast('Please select a valid PDF.', 'error'); return; }
+async function wsLoad(picked) {
+  const file = await asPdf(picked);
+  if (!file) { toast(notPdf(...(picked ? [picked.name] : [])), 'error'); return; }
   if (!okSize(file)) return;
   loading(true, 'Loading PDF…');
   try {
