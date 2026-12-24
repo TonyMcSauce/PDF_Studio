@@ -2616,6 +2616,8 @@ test.describe('on a phone, the page itself', () => {
     await openTool(page, 'split');
     expect(await page.evaluate(() => window.scrollY)).toBe(0);                          // a tool starts at its top
     await page.setInputFiles('#panel-split input[type=file]', await makePdf('scroll', 2));
+    await expect(page.locator('#previewCanvas')).toBeVisible();                         // opening a file starts at the top again
+    await expect(page.locator('#loadingOverlay')).toBeHidden();
     await page.mouse.wheel(0, 800);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
     const rail = await page.locator('.sidebar').evaluate(r => r.getBoundingClientRect().top);
@@ -3672,4 +3674,164 @@ test('the app icon comes as real pictures, at the sizes the page promises', asyn
   expect(icons.map(i => i.rel)).toEqual(['icon', 'icon', 'apple-touch-icon']);
   for (const i of icons) expect(i.real).toBe(i.promised);
   expect((await page.request.get('/favicon.ico')).ok()).toBe(true);
+});
+
+/* ── Phone reach: the next step is on screen, one pinned bar, and every control answers a full 44px touch ── */
+const REACH_INPUT = { ...FLOW_INPUT, unlock: 'unlockFileInput' };
+// What a person does first in each tool once a file is open. Anything not named here starts with the tool's own button.
+const REACH_FIRST = { signature: '#sigCanvas', image: '#overlayImageInput', compress: '.compress-opt', pages: '.page-thumb', security: '#userPassword', unlock: '#unlockPassword' };
+const REACH_MAIN = { split: '#splitBtn', croppdf: '#cropPdfBtn', annotate: '#annotateApplyBtn', text: '#addTextBtn', image: '#addImageBtn', watermark: '#wmBtn',
+  pagenumbers: '#pnBtn', redact: '#redactApplyBtn', signature: '#addSigBtn', security: '#applyPwdBtn', pdftoimages: '#pdfImgBtn', unlock: '#unlockBtn' };
+const reachOpen = async (page, tool, pdf) => {
+  await page.evaluate(t => showEditor(t), tool);
+  if (await page.locator(`#panel-${tool} .tool-file-info`).isHidden()) await page.setInputFiles('#' + REACH_INPUT[tool], pdf);
+  await expect(page.locator(`#panel-${tool} .tool-file-info`)).toBeVisible();
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished)));
+  await page.waitForTimeout(150);
+};
+// Fully on screen between the tool rail and the pinned bar (or in it), and not covered by anything
+const reachable = (page, sel) => page.locator(sel).first().evaluate(e => {
+  const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && e.contains(hit);
+});
+// Scrolls every control to the middle and touches 21px left, right, above and below its centre: all four must reach it
+const missedTouches = (page, scope = 'body') => page.evaluate(scope => {
+  const missed = [];
+  for (const el of document.querySelector(scope).querySelectorAll('button, select, textarea, a[href], input, [role="button"]')) {
+    const target = el.matches('[type=checkbox], [type=radio]') ? el.closest('label') || el : el;
+    if (el.disabled || !el.getClientRects().length || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || el.style.top === '-999px') continue;
+    target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    const r = target.getClientRects()[0], x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const bad = [[-21, 0], [21, 0], [0, -21], [0, 21]].filter(([dx, dy]) => !target.contains(document.elementFromPoint(x + dx, y + dy)));
+    if (bad.length) missed.push(`${el.id || el.className || el.textContent.trim()} ${Math.round(r.width)}x${Math.round(r.height)} ${JSON.stringify(bad)}`);
+  }
+  return missed;
+}, scope);
+
+for (const [width, height] of [[390, 844], [375, 667]]) {
+  test.describe(`reach at ${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+
+    test('with a file open, each tool shows its next step without scrolling, with one pinned bar that never hides the end', async ({ page }) => {
+      test.setTimeout(120000);
+      await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
+      const pdf = await makePdf('reach', 2);
+      for (const tool of Object.keys(REACH_INPUT)) {
+        await reachOpen(page, tool, pdf);
+        expect(await page.evaluate(() => window.scrollY), tool).toBe(0);
+        if (REACH_FIRST[tool]) expect(await reachable(page, REACH_FIRST[tool]), `${tool}: first step`).toBe(true);
+        if (REACH_MAIN[tool]) expect(await reachable(page, REACH_MAIN[tool]), `${tool}: main button`).toBe(true);
+        const state = () => page.evaluate(t => {
+          const seen = e => e.checkVisibility() && !e.closest('.hidden');
+          const pinned = [...document.querySelectorAll('#editorScreen *')].filter(e => seen(e) &&
+            (getComputedStyle(e).position === 'fixed' || getComputedStyle(e).position === 'sticky' && e.matches('.btn-action')));
+          const bar = pinned[0] && pinned[0].getBoundingClientRect();
+          const last = [...document.querySelector(`#panel-${t}`).querySelectorAll('button, input, select, textarea, .hint, .carry-note')].filter(e => seen(e) && e.getClientRects().length).pop();
+          const page = $('previewCanvas'), lowest = Math.max(last.getBoundingClientRect().bottom, seen(page) ? page.getBoundingClientRect().bottom : 0);
+          return { bars: pinned.length, clear: !bar || pinned[0].contains(last) || lowest <= bar.top, wide: document.scrollingElement.scrollWidth };
+        }, tool);
+        expect((await state()).bars, `${tool}: pinned bars`).toBeLessThanOrEqual(1);
+        await page.evaluate(() => window.scrollTo({ top: 1e6, behavior: 'instant' }));
+        expect(await state(), `${tool}: scrolled to the end`).toMatchObject({ clear: true, wide: width });
+      }
+      await page.evaluate(() => showEditor('merge'));                                  // merge pins its own button, and the bar steps aside
+      await expect(page.locator('#previewFooter')).toBeHidden();
+      allowServerOnly();
+    });
+
+    test('opening a file starts at the top, however far down the person had scrolled', async ({ page }) => {
+      await page.evaluate(() => { showEditor('compress'); window.scrollTo({ top: 60, behavior: 'instant' }); });
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(20);
+      await page.setInputFiles('#compressFileInput', await makePdf('top', 1));
+      await expect(page.locator('#previewCanvas')).toBeVisible();
+      await expect(page.locator('#loadingOverlay')).toBeHidden();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    });
+
+    test('Sign from start to finish: draw, see it on the page, place it, download', async ({ page }) => {
+      await reachOpen(page, 'signature', await makePdf('deal', 1));
+      await expect(page.locator('#addSigBtn')).toBeDisabled();                         // nothing drawn yet
+      expect(await reachable(page, '#sigCanvas')).toBe(true);
+      const pad = await page.locator('#sigCanvas').boundingBox();
+      await page.mouse.move(pad.x + 60, pad.y + 40); await page.mouse.down();
+      await page.mouse.move(pad.x + 220, pad.y + 80, { steps: 8 }); await page.mouse.up();
+      await expect(page.locator('#addSigBtn')).toHaveText(/^\s*Place on the Page$/, { useInnerText: true });
+      await page.click('#addSigBtn');                                                  // the page comes into view; nothing is signed out of sight
+      expect(await page.evaluate(() => S.pages[0].overlays.length)).toBe(0);
+      await expect(page.locator('#addSigBtn')).toHaveText(/^\s*Embed Signature$/, { useInnerText: true });
+      const box = await page.locator('.sig-box').boundingBox(), bar = await page.locator('#previewFooter').boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+      await page.mouse.move(box.x + 20, box.y + 8); await page.mouse.down();
+      await page.mouse.move(box.x + 60, box.y - 40, { steps: 5 }); await page.mouse.up();
+      await page.click('#addSigBtn');
+      await expect(page.locator('#toast')).toContainText('Signature added to page 1');
+      const out = await download(page, '#downloadBtn');
+      expect((await pageTexts(out))[0]).toContain('deal page 1');
+      const o = await page.evaluate(() => S.pages[0].overlays.map(({ type, x, y }) => ({ type, x, y })));
+      expect(o.map(s => s.type)).toEqual(['signature']);
+      const scale = 842 / await page.evaluate(() => $('previewCanvas').offsetHeight);
+      expect(Math.abs(o[0].x - (595 * 0.05 + 40 * scale))).toBeLessThan(6);             // where it was dragged to
+      const ink = await renderStats(page, out, [Math.round(o[0].x), Math.round(o[0].y), 178, 84]);
+      expect(ink.dark).toBeGreaterThan(0);
+    });
+
+    test('Watermark from start to finish, from the pinned bar', async ({ page }) => {
+      await reachOpen(page, 'watermark', await makePdf('mark', 2));
+      await page.fill('#wmText', 'DRAFT ONLY');
+      expect(await reachable(page, '#wmBtn')).toBe(true);                               // the bar stays while the field is in use
+      await page.click('#wmBtn');
+      await expect(page.locator('#toast')).toContainText('Watermark added to 2 pages');
+      const texts = await pageTexts(await download(page, '#downloadBtn'));
+      expect(texts).toHaveLength(2);
+      for (const t of texts) expect(t.match(/DRAFT ONLY/g)).toHaveLength(1);
+    });
+  });
+}
+
+test.describe('touch targets', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('every control in every tool, the home page and the workspace answers 21px from its centre on all sides', async ({ page }) => {
+    test.setTimeout(180000);
+    await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
+    const all = {}, look = async (name, scope) => { const m = await missedTouches(page, scope); if (m.length) all[name] = m; };
+    await look('home', 'body');
+    const pdf = await makePdf('touch', 2);
+    for (const tool of POLISH_TOOLS) {
+      if (REACH_INPUT[tool]) await reachOpen(page, tool, pdf);
+      else await page.evaluate(t => showEditor(t), tool);
+      if (tool === 'merge') await page.setInputFiles('#mergeInput', [pdf, pdf]);
+      if (tool === 'image') await page.setInputFiles('#overlayImageInput', path.join(__dirname, '..', 'icon-192.png'));
+      if (tool === 'redact') await page.evaluate(() => { rdCreateBox(.2, .2, .4, .1); rdCreateBox(.2, .6, .4, .1); });
+      if (tool === 'text') await page.evaluate(() => { tbCreate(100, 200); });
+      await page.waitForTimeout(tool === 'merge' ? 900 : 400);
+      await look(tool, 'body');
+      if (tool === 'watermark') { await page.click('.tab-btn[data-wtab="image"]'); await look('watermark image', '#panel-watermark'); }
+    }
+    await page.evaluate(() => { showHome(); wsOpen(); });
+    await page.setInputFiles('#wsFileInput', pdf);
+    await expect(page.locator('#wsStage')).toBeVisible();
+    await expect(page.locator('#loadingOverlay')).toBeHidden();
+    await wsTextItem(page, {});
+    for (const tool of ['select', 'text', 'image', 'redact', 'sign', 'mark']) {
+      await page.evaluate(t => document.querySelector(`[data-ws-tool="${t}"]`).click(), tool);
+      await look('workspace ' + tool, '#workspaceScreen');
+    }
+    for (const id of ['wsSignDialog', 'wsNotice', 'wsReport', 'wsFail', 'wsDialog']) {
+      await page.evaluate(i => show($(i)), id);
+      await look(id, '#' + id);
+      await page.evaluate(i => hide($(i)), id);
+    }
+    expect(all).toEqual({});
+    allowServerOnly();
+  });
+
+  test('quick double taps never zoom, pinch still can, and drawing surfaces keep the finger', async ({ page }) => {
+    const touch = await page.evaluate(() => Object.fromEntries(['body', '#goHome', '.tool-card', '#wmText', '#wsStage', '#drawingLayer', '#sigCanvas', '#wsSignPad', '#cropLayer']
+      .map(s => [s, getComputedStyle(document.querySelector(s)).touchAction])));
+    expect(touch).toEqual({ body: 'manipulation', '#goHome': 'manipulation', '.tool-card': 'manipulation', '#wmText': 'manipulation',
+      '#wsStage': 'pan-x pan-y', '#drawingLayer': 'none', '#sigCanvas': 'none', '#wsSignPad': 'none', '#cropLayer': 'none' });
+    expect(await page.locator('meta[name="viewport"]').getAttribute('content')).not.toMatch(/user-scalable|maximum-scale/);
+  });
 });

@@ -77,8 +77,9 @@ function tbPositionBar(boxEl) {
   const br  = boxEl.getBoundingClientRect();
   const fbH = fb.offsetHeight || 42;
   const fbW = fb.offsetWidth  || 310;
-  let top  = br.top - fbH - 10;
-  if (top < 60) top = br.bottom + 10;                 // flip below if no space
+  const gap = window.matchMedia('(pointer: coarse)').matches ? 24 : 10;                   // clear of the larger touch handles
+  let top  = br.top - fbH - gap;
+  if (top < 60) top = br.bottom + gap;                // flip below if no space
   let left = br.left;
   if (left + fbW > window.innerWidth - 8) left = window.innerWidth - fbW - 8;
   fb.style.top  = Math.max(4, top) + 'px';

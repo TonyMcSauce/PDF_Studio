@@ -136,6 +136,7 @@ function sigShowBox(clickX, clickY) {
   layer.appendChild(box);
   SIG.boxEl = box;
   $('addSigBtn').disabled = false;
+  sigAway();
 }
 
 function sigActivate() {
@@ -155,6 +156,7 @@ function sigActivate() {
   // Show box if signature already drawn
   const px = sigCtx.getImageData(0, 0, sigCv.width, sigCv.height);
   if (px.data.some(v => v > 0)) sigShowBox();
+  else $('addSigBtn').disabled = true;
 }
 
 function sigLayerClick(e) {
@@ -187,6 +189,7 @@ async function sigApply() {
 
   const px = sigCtx.getImageData(0, 0, sigCv.width, sigCv.height);
   if (!px.data.some(v => v > 0)) { toast('Draw a signature first.', 'error'); return; }
+  if (showPage()) { toast('Drag your signature into place, then choose Embed Signature.', 'info'); return; }   // never sign out of sight
 
   // Convert box position to PDF coordinates
   const cv      = $('previewCanvas');
@@ -218,6 +221,9 @@ async function sigApply() {
   return true;
 }
 $('addSigBtn').addEventListener('click', sigApply);
+// On phones the page is below the pad, so until it is in view the button says that it goes there first
+const sigAway = () => $('addSigBtn').classList.toggle('is-away', pageAway());
+new IntersectionObserver(sigAway, { rootMargin: '-110px 0px -69px', threshold: Array.from({ length: 21 }, (_, i) => i / 20) }).observe($('previewWrap'));
 
 // Undo / Clear
 $('sigUndoBtn').addEventListener('click', async () => {
