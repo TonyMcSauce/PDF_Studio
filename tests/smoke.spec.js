@@ -2752,6 +2752,7 @@ test('what is new shows once after an update, and Got it puts it away for good',
 });
 
 test('the main button on what is new opens the tool it talks about, and the card does not return', async ({ page }) => {
+  await quietServer(page);                                            // the tool may be one that wakes the server
   await homeAfter(page, String(VERSION - 1));
   const go = await page.evaluate(() => newsFor(String(self.APP_VERSION - 1)).lead.go);
   await page.click('#newsGo');

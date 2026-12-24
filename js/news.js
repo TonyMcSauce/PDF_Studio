@@ -9,6 +9,9 @@
 const NEWS_KEY = 'pdfstudio-seen';
 const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
 const NEWS = [
+  { v: 29, title: 'Big tables, much sooner', art: 'table', go: 'pdftoword', button: 'Open PDF to Word',
+    line: 'PDFs full of tables now turn into Word files in a fraction of the time.',
+    more: ['Sideways pages come out upright in Word, Excel and PowerPoint.', 'You can check for updates yourself, at the bottom of this page.'] },
   { v: 28, title: 'Every file, by its full name', art: 'names', go: 'merge', button: 'Open Merge',
     line: 'Long names now show in full, so you can always tell which file is which.',
     more: ['When something goes wrong, the message tells you what to do next.', 'Less to read on every screen, so the next step stands out.'] },
@@ -19,6 +22,11 @@ const NEWS = [
 
 // Drawn with the app's own paper, ink and proof red. The colours come from .news-art in style.css.
 const NEWS_ART = {
+  table: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
+    <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
+    <rect class="n-red" x="32" y="23" width="76" height="12" rx="2"/>
+    <path class="n-rule" d="M32 49h76M32 63h76M32 77h76M58 35v52M84 35v52"/>
+    <path class="n-ink" d="M37 42h14M63 42h15M89 42h12M37 70h15M63 70h12M89 70h14M37 83h12M63 83h15M89 83h11"/><path class="n-mark" d="M37 56h15M63 56h14M89 56h13"/>` },
   names: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
     <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
     <rect class="n-red" x="34" y="25" width="13" height="16" rx="2"/><path class="n-ink" d="M54 28h50M54 37h38"/>
