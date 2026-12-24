@@ -252,7 +252,7 @@ $('overlayImageInput').addEventListener('change', async e => {
   } catch (err) { toast(friendlyError(err, 'open that image'), 'error'); }
 });
 
-$('addImageBtn').addEventListener('click', async () => {
+async function imApply() {
   const pages = S.toolPages['image']; if (!pages?.length) return;
   if (!IM.imgEl || !IM.boxEl) { toast('Choose an image first.', 'error'); return; }
   imReadGeometry(); imClamp();
@@ -270,7 +270,9 @@ $('addImageBtn').addEventListener('click', async () => {
     imDiscard();
     await previewMain(S.curPage);
     imRenderList();
-    toast(targets.length > 1 ? `Image placed on all ${targets.length} pages.` : `Image placed on page ${S.curPage}.`, 'success');
+    toast(`Image placed on ${targets.length > 1 ? `all ${targets.length} pages` : `page ${S.curPage}`}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+    return true;
   } catch (e) { toast(friendlyError(e, 'place that image'), 'error'); }
   finally { loading(false); }
-});
+}
+$('addImageBtn').addEventListener('click', imApply);

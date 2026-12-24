@@ -132,13 +132,18 @@ function fmtSize(b) {
   if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
   return (b / 1048576).toFixed(2) + ' MB';
 }
+/* How every success message counts things and says where a file went. We cannot see where a browser
+   puts a download (iPhones ask, others use a chosen folder), so we name the file and never the folder. */
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const lookFor = name => `Look for ${name} where your browser saves downloads.`;
+const NEXT_DOWNLOAD = 'When you are ready, choose Download PDF.';
 function okSize(f) {
   if (f.size / 1048576 > CFG.MAX_MB) { toast(`Too large (max ${CFG.MAX_MB} MB).`, 'error'); return false; }
   return true;
 }
 function okPage(n) {
   if (!Number.isFinite(n) || n < 1 || n > S.totalPages) {
-    toast(`Page must be 1–${S.totalPages}.`, 'error'); return false;
+    toast(`Page must be 1 to ${S.totalPages}.`, 'error'); return false;
   }
   return true;
 }
@@ -163,6 +168,7 @@ function dlBytes(bytes, name) {
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 15000);
+  toolDownloaded();
 }
 
 /* ── THEME ── */
@@ -187,25 +193,33 @@ $('themeToggle').addEventListener('click', () => applyTheme(!S.isDark));
    window, so this does nothing there. */
 let _homeScrollY = 0;
 const scrollPage = y => window.scrollTo({ top: y, behavior: 'instant' });
-function showHome() {
-  const fromElsewhere = $('homeScreen').classList.contains('hidden');
-  show($('homeScreen')); hide($('editorScreen'));
-  if (fromElsewhere) requestAnimationFrame(() => scrollPage(_homeScrollY));
-  hide($('homeBtn'));
+function leaveHome() { if (!$('homeScreen').classList.contains('hidden')) _homeScrollY = window.scrollY; }
+// Takes every tool's drawing layers off the shared preview
+function leaveTools() {
   exitAnnotateMode(); exitRedactMode();
   if (typeof wmDeactivate === 'function') wmDeactivate();
   if (typeof sigDeactivate === 'function') sigDeactivate();
   if (typeof tbExit === 'function') tbExit();
   if (typeof imDeactivate === 'function') imDeactivate();
   if (typeof cpDeactivate === 'function') cpDeactivate();
+}
+function showHome() {
+  const fromElsewhere = $('homeScreen').classList.contains('hidden');
+  show($('homeScreen')); hide($('editorScreen'));
+  if (fromElsewhere) requestAnimationFrame(() => scrollPage(_homeScrollY));
+  hide($('homeBtn'));
+  leaveTools();
   if (typeof wsExit === 'function') wsExit();
+  navShown('home');
 }
 function showEditor(tool) {
-  if (!$('homeScreen').classList.contains('hidden')) _homeScrollY = window.scrollY;
+  leaveHome();
+  if (!$('workspaceScreen').classList.contains('hidden')) wsExit();
   hide($('homeScreen')); show($('editorScreen'));
   scrollPage(0);
   show($('homeBtn'));
   activatePanel(tool);
+  navShown(tool);
 }
 $('goHome').addEventListener('click', showHome);
 $('homeBtn').addEventListener('click', showHome);
@@ -214,8 +228,13 @@ document.querySelectorAll('.tool-card, [data-open-tool]').forEach(card => {
 });
 
 /* ── PANEL ACTIVATION ── */
-function activatePanel(name) {
+/* fresh: a file was just added to this tool, so start at its first page and fit it to the screen.
+   Resolves once the page is drawn. */
+function activatePanel(name, fresh = false) {
   S.activeTool = name;
+  if (carryInto(name)) fresh = true;                               // no file here yet: use the one opened last
+  if (PDF_TOOLS[name]) carryNote(name);
+  let shown = Promise.resolve();
   updatePlaceholder();
   if (SERVER_TOOLS.has(name)) wakeServer();
   document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.panel === name));
@@ -223,35 +242,46 @@ function activatePanel(name) {
 
   // Sync preview to this tool's pages if loaded
   if (S.pages.length) {
-    S.curPage = Math.max(1, Math.min(S.curPage, S.totalPages));
-    previewMain(S.curPage);
+    S.curPage = fresh ? 1 : Math.max(1, Math.min(S.curPage, S.totalPages));
+    shown = showToolPage(name, fresh);
     updateDownloadBtn();
   } else {
+    previewRun++;                                                  // a page still being drawn belongs to the tool just left
     hide($('previewCanvas')); show($('previewPlaceholder'));
     $('pageIndicator').textContent = '- / -';
     updateDownloadBtn();
   }
 
-  if (name === 'pages' && S.pages.length) renderGrid();
+  if (name === 'pages' && S.pages.length) shown = Promise.all([shown, renderGrid()]);
   if (name === 'merge') refreshMergePreview();
   if (name === 'annotate' && S.pages.length) enterAnnotateMode(); else exitAnnotateMode();
   if (name === 'redact'   && S.pages.length) enterRedactMode();   else exitRedactMode();
   if (typeof tbCheckEnter === 'function') tbCheckEnter();
 
-  // Each tool owns its own preview layers; switch them over cleanly however
-  // the tool was opened (rail, home grid or hero button).
+  // Each tool owns its own preview layers. Take the others off now, and put this tool's on once its page is
+  // drawn, however the tool was opened (rail, home grid, a link or a file that followed the person here).
   $('previewWrap').scrollTop = 0;
-  if (typeof wmDeactivate === 'function') {
-    if (name === 'watermark' && S.toolPages.watermark?.length) setTimeout(wmActivate, 50); else wmDeactivate();
-  }
-  if (typeof sigDeactivate === 'function') {
-    if (name === 'signature' && S.toolPages.signature?.length) setTimeout(() => { if (!SIG.active) sigActivate(); }, 50); else sigDeactivate();
-  }
-  if (typeof imDeactivate === 'function') { if (name === 'image' && S.toolPages.image?.length) setTimeout(imActivate, 50); else imDeactivate(); }
-  if (typeof cpDeactivate === 'function') { if (name === 'croppdf' && S.toolPages.croppdf?.length) setTimeout(cpActivate, 50); else cpDeactivate(); }
+  if (name !== 'watermark') wmDeactivate();
+  if (name !== 'signature') sigDeactivate();
+  if (name !== 'image')     imDeactivate();
+  if (name !== 'croppdf')   cpDeactivate();
+  shown.then(() => activateLayer(name), e => console.warn(e));
   if (S.placeMode && typeof setPlaceMode === 'function') setPlaceMode(null);
   if (typeof photoActivate === 'function') photoActivate(name);
   if (name === 'pdftoimages' && typeof piUpdate === 'function') piUpdate();
+  return shown;
+}
+async function showToolPage(name, fit) {
+  if (fit) { await fitZoomToWidth(S.pages[0]); if (S.activeTool !== name) return; }
+  await previewMain(S.curPage);
+}
+// Each layer goes on once, and only if its tool is still the one on screen
+function activateLayer(name) {
+  if (S.activeTool !== name || !S.pages.length || $('editorScreen').classList.contains('hidden')) return;
+  if (name === 'watermark' && !WM.active)  wmActivate();
+  if (name === 'signature' && !SIG.active) sigActivate();
+  if (name === 'image'     && !IM.active)  imActivate();
+  if (name === 'croppdf'   && !CP.active)  cpActivate();
 }
 
 document.querySelectorAll('.tool-btn').forEach(btn => {
@@ -266,8 +296,10 @@ document.querySelectorAll('.tool-btn').forEach(btn => {
  * zoneId:   drop zone div id
  * infoId:   file info badge div id
  * controlsId: controls to reveal after upload (optional)
- * onLoaded:  callback after pages built
+ * A file the person adds and a file that follows them from another tool both go through attach().
  */
+// Every tool that works on one PDF: { infoId, attach(source) }. The Office tools (server.js) join in here too.
+const PDF_TOOLS = {};
 // Map each toolName to its action button id
 const TOOL_ACTION_BTN = {
   split:       'splitBtn',
@@ -290,51 +322,41 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
   const zone  = $(zoneId);
   const info  = $(infoId);
 
+  function attach(src) {
+    useSource(toolName, src);
+    if (toolName === 'compress') S.compressOrigSize = src.size;
+    if (toolName === 'pages') S.selectedPgs.clear();
+    S.toolFileNames[toolName] = src.name;
+    S.toolPages[toolName] = sourcePages(src);
+    // Show file badge
+    info.innerHTML = `
+        <i class="fa-solid fa-file-pdf fi-icon"></i>
+        <div style="flex:1;min-width:0">
+          <div class="fi-name">${escHtml(src.name)}</div>
+          <div class="fi-size">${fmtSize(src.size)} · ${plural(src.doc.numPages, 'page')}</div>
+        </div>
+        <button class="fi-change" onclick="resetToolUpload('${toolName}','${inputId}','${zoneId}','${infoId}','${controlsId}')">Change</button>`;
+    hide(zone); show(info);
+    if (controlsId) show($(controlsId));
+
+    // Enable this tool's action button
+    const btnId = TOOL_ACTION_BTN[toolName];
+    if (btnId) { const b = $(btnId); if (b) b.disabled = false; }
+    if (toolName === 'split') updateSplitHint();
+    if (toolName === 'pdftoimages' && typeof piLoaded === 'function') piLoaded();
+  }
+  PDF_TOOLS[toolName] = { infoId, attach };
+
   async function handleFile(file) {
     if (!file || file.type !== 'application/pdf') { toast('Please select a valid PDF.', 'error'); return; }
     if (!okSize(file)) return;
     loading(true, 'Loading PDF…');
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const doc   = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
-      if (toolName === 'compress') S.compressOrigSize = file.size;
-      S.toolFileNames[toolName] = file.name;
-      S.toolPages[toolName] = Array.from({ length: doc.numPages }, (_, i) => ({
-        pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [],
-      }));
-      // Show file badge
-      info.innerHTML = `
-        <i class="fa-solid fa-file-pdf fi-icon"></i>
-        <div style="flex:1;min-width:0">
-          <div class="fi-name">${escHtml(file.name)}</div>
-          <div class="fi-size">${fmtSize(file.size)} · ${doc.numPages} pages</div>
-        </div>
-        <button class="fi-change" onclick="resetToolUpload('${toolName}','${inputId}','${zoneId}','${infoId}','${controlsId}')">Change</button>`;
-      hide(zone); show(info);
-      if (controlsId) show($(controlsId));
-
-      // Enable this tool's action button
-      const btnId = TOOL_ACTION_BTN[toolName];
-      if (btnId) { const b = $(btnId); if (b) b.disabled = false; }
-
-      // If this is the active tool, update preview
-      if (S.activeTool === toolName) {
-        S.curPage = 1;
-        await fitZoomToWidth(S.toolPages[toolName][0]);
-        await previewMain(1);
-        updateDownloadBtn();
-        if (toolName === 'pages')    { show($('pagesToolbar')); renderGrid(); }
-        if (toolName === 'annotate') enterAnnotateMode();
-        if (toolName === 'redact')   enterRedactMode();
-        if (toolName === 'split')    updateSplitHint();
-        if (toolName === 'text')     tbCheckEnter();
-        if (toolName === 'watermark') setTimeout(() => { if (typeof wmActivate==='function') wmActivate(); }, 50);
-        if (toolName === 'signature') setTimeout(() => { if (typeof sigActivate==='function') sigActivate(); }, 50);
-        if (toolName === 'image') setTimeout(() => { if (typeof imActivate==='function') imActivate(); }, 50);
-        if (toolName === 'croppdf') setTimeout(() => { if (typeof cpActivate==='function') cpActivate(); }, 50);
-      }
-      if (toolName === 'pdftoimages' && typeof piLoaded === 'function') piLoaded();
-      toast(`Loaded "${file.name}", ${doc.numPages} pages`, 'success');
+      const src = await openPdfSource(file, toolName);
+      attach(src);
+      followSource(src);                                           // this is now the file other tools open with
+      if (S.activeTool === toolName) await activatePanel(toolName, true);
+      toast(`Loaded "${file.name}", ${plural(src.doc.numPages, 'page')}.`, 'success');
     } catch (e) { console.error(e); toast(friendlyError(e, `open ${file.name}`), 'error'); }
     finally { loading(false); }
   }
@@ -349,6 +371,7 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
 }
 
 window.resetToolUpload = (toolName, inputId, zoneId, infoId, controlsId) => {
+  dropSource(toolName);
   S.toolPages[toolName] = [];
   $(inputId).value = '';
   show($(zoneId)); hide($(infoId));
@@ -356,13 +379,14 @@ window.resetToolUpload = (toolName, inputId, zoneId, infoId, controlsId) => {
   // Disable the tool's action button
   const btnId = TOOL_ACTION_BTN[toolName];
   if (btnId) { const b = $(btnId); if (b) b.disabled = true; }
+  carryNote(toolName);
+  if (toolName === 'split') updateSplitHint();
   if (S.activeTool === toolName) {
+    previewRun++;
     hide($('previewCanvas')); show($('previewPlaceholder'));
     $('pageIndicator').textContent = '- / -';
     updateDownloadBtn();
-    exitAnnotateMode(); exitRedactMode();
-    if (toolName === 'watermark' && typeof wmDeactivate === 'function') wmDeactivate();
-    if (toolName === 'croppdf' && typeof cpDeactivate === 'function') cpDeactivate();
+    leaveTools();
   }
 };
 
@@ -473,13 +497,18 @@ function drawAnnotation(ctx, o, sc) {
   }
 }
 
+let previewRun = 0;            // the latest preview asked for; an older one that finishes late is dropped
 async function previewMain(pg) {
   if (!S.pages.length) return;
+  const run = ++previewRun;
   // Show the preview before anything measures it, or fit-to-width sees a zero width on phones
   document.querySelector('.preview-area').classList.remove('is-empty');
   pg = Math.max(1, Math.min(pg ?? S.curPage, S.totalPages));
   S.curPage = pg;
-  const { canvas } = await renderPageToCanvas(S.pages[pg - 1], CFG.PREVIEW_SCALE * S.zoom);
+  let canvas;
+  try { ({ canvas } = await renderPageToCanvas(S.pages[pg - 1], CFG.PREVIEW_SCALE * S.zoom)); }
+  catch (e) { if (run !== previewRun) return; throw e; }
+  if (run !== previewRun) return;
   const cv = $('previewCanvas');
   cv.width = canvas.width; cv.height = canvas.height;
   cv.getContext('2d').drawImage(canvas, 0, 0);
@@ -506,6 +535,7 @@ async function previewMain(pg) {
     if (typeof tbSyncToPage === 'function') tbSyncToPage(pg);
     if (typeof imSync === 'function') imSync();
     if (typeof cpSync === 'function') cpSync();
+    if (S.activeTool === 'annotate') redrawAnnoteLayer();       // resizing the layer wiped what was not applied yet
 
     // Keep watermark preview canvas in sync
     const wmc = $('wmPreviewCanvas');
@@ -545,15 +575,20 @@ function updateNav() {
   $('zoomIn').disabled  = !S.totalPages || S.zoom >= CFG.ZOOM_MAX;
   $('zoomOut').disabled = !S.totalPages || S.zoom <= CFG.ZOOM_MIN;
 }
-// These tools hand back their own converted file, so the main "Download PDF" button stays off for them
-const OWN_DOWNLOAD_TOOLS = new Set(['pdftoword', 'pdftoexcel', 'pdftopptx']);
-// These tools show their own preview and download button, so the shared ones would only be a dead end
-const OWN_PREVIEW_TOOLS = new Set(['merge', 'imagestopdf', 'txttopdf', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
+// These tools make their file with a button of their own. The shared "Download PDF" would save the pages
+// without the tool's work (uncompressed, uncropped, with no password), so it is put away for them. The page
+// preview, page buttons and zoom stay. Ctrl/Cmd+S presses the button named here instead (see init.js).
+const OWN_SAVE_BTN = {
+  merge: 'mergeBtn', split: 'splitBtn', compress: 'compressBtn', croppdf: 'cropPdfBtn', text: 'addTextBtn',
+  pdftoimages: 'pdfImgBtn', imagestopdf: 'imgToPdfBtn', txttopdf: 'txtBtn',
+};
+// The last five send the file to the server, so they have no shortcut: only a deliberate press starts them
+const OWN_DOWNLOAD_TOOLS = new Set([...Object.keys(OWN_SAVE_BTN), 'security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
 function updateDownloadBtn() {
   const btn = $('downloadBtn');
   btn.disabled = !S.pages.length || OWN_DOWNLOAD_TOOLS.has(S.activeTool);
   btn.title = btn.disabled ? 'Add a PDF above to download it' : 'Download (Ctrl+S)';
-  $('previewFooter').classList.toggle('hidden', OWN_PREVIEW_TOOLS.has(S.activeTool));
+  $('previewFooter').classList.toggle('hidden', OWN_DOWNLOAD_TOOLS.has(S.activeTool));
   // Phones hide an empty preview, so the controls are not followed by a blank page and a dead button
   document.querySelector('.preview-area').classList.toggle('is-empty', !S.pages.length);
 }
@@ -611,7 +646,7 @@ function setPlaceMode(mode, btnId) {
     $('previewWrap').classList.add('placement-active');
     const b=$(btnId);
     if(b){b.classList.add('active-pick');b.innerHTML='<i class="fa-solid fa-xmark"></i> Cancel';}
-    toast('Click on the preview to set position.','info',3000);
+    toast('Tap or click the page to set the position.','info',3000);
   } else { clearPlacementOverlay(); }
 }
 
@@ -781,18 +816,52 @@ function cropBoxFor(box, rotation, frac) {
   }
 }
 
-async function buildPdf(pageDescs, quality = 0.92, { rasterize = false } = {}) {
+/* A long job with a Cancel button. run(job) gets an AbortController to hand to buildPdf. Cancelling rejects
+   straight away with err.cancelled, even while a page or the final file is still being worked on; whatever
+   was under way is thrown away. */
+const cancelErr = () => Object.assign(new Error('Cancelled'), { cancelled: true });
+function withCancel(txt, run) {
+  const job = new AbortController();
+  loading(true, txt, { onCancel: () => job.abort() });
+  const stopped = new Promise((_, rej) => job.signal.addEventListener('abort', () => rej(cancelErr()), { once: true }));
+  return Promise.race([run(job), stopped]);
+}
+// Lets the screen repaint and taps get through. The timer covers tabs where frames are held back.
+const nextFrame = () => new Promise(res => { setTimeout(res, 60); requestAnimationFrame(() => setTimeout(res)); });
+
+/* Copies one page. doc.copyPages would start afresh on every call and repeat whatever the pages share, such as
+   fonts and a logo, once per page. Keeping one copier per source file stores those once. */
+function copyPageInto(doc, src, index, copiers) {
+  const { PDFObjectCopier, PDFPage, PDFName, PDFArray } = PDFLib;
+  let c = copiers.get(src);
+  if (!c || c.used.has(index)) copiers.set(src, c = { copier: PDFObjectCopier.for(src.context, doc.context), used: new Set() });   // a page used twice needs its own copy
+  c.used.add(index);
+  const node = c.copier.copy(src.getPage(index).node);
+  // Pages may share one list of drawing steps; give this page its own, so an overlay cannot land on the others
+  const steps = node.Contents();
+  if (steps instanceof PDFArray) node.set(PDFName.of('Contents'), steps.clone(doc.context));
+  return PDFPage.of(node, doc.context.register(node), doc);
+}
+
+/* job is optional, an AbortController from withCancel: it keeps the Cancel button up while pages are added */
+async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = null } = {}) {
   const { PDFDocument, degrees } = PDFLib;
   const doc = await PDFDocument.create();
-  const fonts = new Map();
+  const fonts = new Map(), copiers = new Map();
+  let painted = 0;
   for (let i = 0; i < pageDescs.length; i++) {
     const d = pageDescs[i];
-    loading(true, `Building PDF… ${i + 1} / ${pageDescs.length}`);
+    if (job?.signal.aborted) throw cancelErr();
+    loading(true, `Building PDF… ${i + 1} / ${pageDescs.length}`, job ? { onCancel: () => job.abort() } : {});
+    if (job && !document.hidden && performance.now() - painted > 50) {   // copying pages never pauses by itself
+      await nextFrame();
+      if (job.signal.aborted) throw cancelErr();
+      painted = performance.now();
+    }
     const overlays = liveOverlays(d);
     if (rasterize || overlays.some(o => o.type === 'redact')) { await addRasterPage(doc, d, quality); continue; }
 
-    const src = await libDocFor(d.pdfJsDoc);
-    const [page] = await doc.copyPages(src, [d.pageNum - 1]);
+    const page = copyPageInto(doc, await libDocFor(d.pdfJsDoc), d.pageNum - 1, copiers);
     const total = (((page.getRotation().angle + d.rotation) % 360) + 360) % 360;
     page.setRotation(degrees(total));
     doc.addPage(page);

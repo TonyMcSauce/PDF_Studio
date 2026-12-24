@@ -166,7 +166,7 @@ function sigLayerClick(e) {
   // Check ink
   const px = sigCtx.getImageData(0, 0, sigCv.width, sigCv.height);
   if (!px.data.some(v => v > 0)) {
-    toast('Draw your signature first, then click to place it.', 'info');
+    toast('Draw your signature first, then tap or click the page to place it.', 'info');
     return;
   }
   sigShowBox(cx, cy);
@@ -180,33 +180,8 @@ function sigDeactivate() {
   $('addSigBtn').disabled = true;
 }
 
-// Hook into tool switching
-document.querySelectorAll('.tool-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (btn.dataset.panel === 'signature') {
-      setTimeout(() => { if (S.toolPages['signature']?.length) sigActivate(); }, 50);
-    } else {
-      sigDeactivate();
-    }
-  });
-});
-
-// Hook PDF load
-const _origWirePdfSig = wirePdfUpload;
-(function() {
-  const obs = new MutationObserver(() => {
-    if (!$('signatureControls').classList.contains('hidden') && S.activeTool === 'signature' && !SIG.active) {
-      sigActivate();
-    }
-  });
-  obs.observe($('signatureControls'), { attributes:true, attributeFilter:['class'] });
-})();
-
-// Re-sync layer position on page change
-const _sigPreviewHook = previewMain;
-
 // Embed signature button
-$('addSigBtn').addEventListener('click', async () => {
+async function sigApply() {
   const pages = S.toolPages['signature']; if (!pages?.length) return;
   if (!SIG.boxEl) { toast('Place your signature on the page first.', 'error'); return; }
 
@@ -239,8 +214,10 @@ $('addSigBtn').addEventListener('click', async () => {
   await previewMain(S.curPage);
   S.activeTool = prevTool;
   sigUpdateBtns();
-  toast('Signature embedded!', 'success');
-});
+  toast(`Signature added to page ${S.curPage}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+  return true;
+}
+$('addSigBtn').addEventListener('click', sigApply);
 
 // Undo / Clear
 $('sigUndoBtn').addEventListener('click', async () => {

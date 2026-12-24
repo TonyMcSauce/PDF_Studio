@@ -35,7 +35,7 @@ $('applyPwdBtn').addEventListener('click', async () => {
     dlBytes(srvBytes(json.data), 'protected.pdf');
     $('userPassword').value  = '';
     $('ownerPassword').value = '';
-    toast('Your protected PDF is ready. protected.pdf is in your Downloads.', 'success');
+    toast(`Your PDF now needs a password to open. ${lookFor('protected.pdf')}`, 'success', 6000);
   } catch (e) {
     srvReportFailure(e, 'protect this PDF', () => $('applyPwdBtn').click());
   }
@@ -49,7 +49,7 @@ async function unlockPdf(file, password) {
     path: '/decrypt', working: 'Removing the password…', timeoutMs: 90000,
     form: () => {
       const f = new FormData();
-      f.append('file', file, file.name);
+      f.append('file', new File([file], file.name, { type: 'application/pdf' }));   // some systems give a .pdf no type, which the server refuses
       f.append('password', password);               // sent exactly as typed
       return f;
     },
@@ -91,9 +91,13 @@ $('unlockBtn').addEventListener('click', async () => {
   const btn = $('unlockBtn');
   btn.disabled = true;
   try {
-    dlBytes(await unlockPdf(UL.file, $('unlockPassword').value), `${IK.baseName(UL.file.name)}-unlocked.pdf`);
+    const bytes = await unlockPdf(UL.file, $('unlockPassword').value), name = `${IK.baseName(UL.file.name)}-unlocked.pdf`;
+    // The unlocked copy is the file other tools open with from here on. Set before the download, so a quick switch cannot pick up an older file
+    try { followSource(await openPdfSource(new File([bytes], name, { type: 'application/pdf' }), 'unlock')); carryShown(); }
+    catch (e) { console.warn(e); }
+    dlBytes(bytes, name);
     $('unlockPassword').value = '';
-    toast(`Unlocked. ${IK.baseName(UL.file.name)}-unlocked.pdf is in your Downloads.`, 'success');
+    toast(`Your PDF no longer needs a password. ${lookFor(name)}`, 'success', 6000);
   } catch (e) {
     srvReportFailure(e, 'unlock this PDF', () => btn.click());
   } finally {
@@ -108,9 +112,10 @@ async function previewServerFile(tool, file) {
   const run = serverPreviewSeq[tool] = (serverPreviewSeq[tool] || 0) + 1;
   S.previewNote[tool] = null; S.toolPages[tool] = [];
   try {
-    const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-    if (run !== serverPreviewSeq[tool]) return;                    // a newer file was chosen meanwhile
-    S.toolPages[tool] = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
+    const src = await openPdfSource(file, tool);
+    if (run !== serverPreviewSeq[tool]) { releaseSource(src); return; }      // a newer file was chosen meanwhile
+    useSource(tool, src); S.toolPages[tool] = sourcePages(src);
+    followSource(src);                                             // only a file that opens can follow, so never a locked one
   } catch (e) {
     if (run !== serverPreviewSeq[tool]) return;
     console.warn(e);
@@ -118,9 +123,8 @@ async function previewServerFile(tool, file) {
       ? 'This PDF is locked, so there is no preview. Unlock it first, then convert it.'
       : 'No preview is available for this file.';
   }
-  if (S.activeTool !== tool) return;
-  if (S.toolPages[tool].length) { S.curPage = 1; await fitZoomToWidth(S.toolPages[tool][0]); }
-  activatePanel(tool);                                             // redraws the preview, placeholder and buttons
+  if (S.activeTool !== tool) { carryShown(); return; }
+  activatePanel(tool, true);                                             // redraws the preview, placeholder and buttons
 }
 
 /* ══════════════════════════════════════════════════
@@ -157,9 +161,8 @@ async function previewServerFile(tool, file) {
     show(el);
   }
 
-  function handleFile(file) {
-    if (!file || file.type !== 'application/pdf') { toast('Please select a valid PDF.', 'error'); return; }
-    if (!okSize(file)) return;
+  // Puts a file in the tool without sending it anywhere: only the Convert button does that
+  function setFile(file) {
     storedFile = file;
     $(infoId).innerHTML = `
       <i class="fa-solid fa-file-pdf fi-icon"></i>
@@ -168,12 +171,24 @@ async function previewServerFile(tool, file) {
         <div class="fi-size">${fmtSize(file.size)}</div>
       </div>
       <button class="fi-change" id="change-${tool}">Change</button>`;
-    $(`change-${tool}`).addEventListener('click', () => resetServerTool(tool, zoneId, infoId, btnId, statusId));
+    $(`change-${tool}`).addEventListener('click', () => { storedFile = null; resetServerTool(tool, zoneId, infoId, btnId, statusId); });
     hide($(zoneId)); show($(infoId));
     $(btnId).disabled = false;
     setStatus(null);
+  }
+  // A file that followed the person from another tool: already open, so there is nothing to wait for
+  PDF_TOOLS[tool] = { infoId, attach(src) {
+    serverPreviewSeq[tool] = (serverPreviewSeq[tool] || 0) + 1;
+    setFile(src.file);
+    useSource(tool, src); S.previewNote[tool] = null; S.toolPages[tool] = sourcePages(src);
+  } };
+
+  function handleFile(file) {
+    if (!file || file.type !== 'application/pdf') { toast('Please select a valid PDF.', 'error'); return; }
+    if (!okSize(file)) return;
+    setFile(file);
     previewServerFile(tool, file);
-    toast(`Loaded "${file.name}"`, 'success');
+    toast(`Loaded "${file.name}".`, 'success');
   }
 
   // Whole zone is clickable
@@ -211,8 +226,8 @@ async function previewServerFile(tool, file) {
       const a    = Object.assign(document.createElement('a'), { href: url, download: json.filename });
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 15000);
-      setStatus('done', `Done. ${json.filename} is in your Downloads.`);
-      toast(`Your ${label} file is ready. Look for it in your Downloads.`, 'success');
+      setStatus('done', `Your ${label} file is ready. ${lookFor(json.filename)}`);
+      toast(`Your ${label} file is ready. ${lookFor(json.filename)}`, 'success', 6000);
     } catch (err) {
       const msg = srvReportFailure(err, `convert this PDF to ${label}`, () => $(btnId).click());
       if (!(err instanceof SrvCancelled)) setStatus('fail', msg);
@@ -227,6 +242,7 @@ function resetServerTool(tool, zoneId, infoId, btnId, statusId) {
   $(btnId).disabled = true;
   hide($(statusId));
   serverPreviewSeq[tool] = (serverPreviewSeq[tool] || 0) + 1;      // ignore a preview still loading
+  dropSource(tool);
   S.toolPages[tool] = []; S.previewNote[tool] = null;
   if (S.activeTool === tool) activatePanel(tool);
 }

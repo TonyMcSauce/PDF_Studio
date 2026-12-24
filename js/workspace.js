@@ -44,23 +44,27 @@ const WS_FONTS = {
 };
 
 const WS_HELP = {
-  edit:   ['Edit text', 'Click a line of text to change its words. The server keeps the page\'s font when it can, otherwise a close match, and tells you what it used at Download.'],
-  select: ['Select', 'Pick a tool on the left. All of them work on this same document, so you can add text, place images and redact without leaving.'],
-  text:   ['Add text', 'Click the page to place a text box, then type.'],
-  image:  ['Image', 'Choose a picture, then click the page to place it. Drag the round handle to move it and the square corner to resize.'],
-  redact: ['Redact', 'Click a line to redact it, or drag a box over anything else, such as a picture. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
-  sign:   ['Sign', 'Click where the signature should go. Draw it once and place it as often as you like.'],
-  mark:   ['Mark up', 'Click a line of text to highlight it. Click the highlight again to take it away.'],
+  edit:   ['Edit text', 'Tap or click a line of text to change its words. The server keeps the page\'s font when it can, otherwise a close match, and tells you what it used at Download.'],
+  select: ['Select', 'Pick a tool to start. All of them work on this same document, so you can add text, place images and redact without leaving.'],
+  text:   ['Add text', 'Tap or click the page to place a text box, then type.'],
+  image:  ['Image', 'Choose a picture, then tap or click the page to place it. Drag the round handle to move it and the square corner to resize.'],
+  redact: ['Redact', 'Tap or click a line to redact it, or drag a box over anything else, such as a picture. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
+  sign:   ['Sign', 'Tap or click where the signature should go. Draw it once and place it as often as you like.'],
+  mark:   ['Mark up', 'Tap or click a line of text to highlight it. Do the same on the highlight to take it away.'],
 };
 
 /* ── Opening and closing ── */
 function wsOpen() {
+  leaveHome(); leaveTools();
   hide($('homeScreen')); hide($('editorScreen')); show($('workspaceScreen')); show($('homeBtn'));
   S.activeTool = null;
   wsLockViewport(true);
   wsRenderPanels();
+  carryNote('edit');
+  navShown('edit');
+  wsCarryIn();
 }
-function wsExit() { hide($('workspaceScreen')); wsLockViewport(false); }
+function wsExit() { wsCloseTop(); hide($('workspaceScreen')); wsLockViewport(false); }
 
 /* ── Loading a PDF ── */
 async function wsLoad(file) {
@@ -68,25 +72,40 @@ async function wsLoad(file) {
   if (!okSize(file)) return;
   loading(true, 'Loading PDF…');
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
-    const old = WS.pages.length ? WS.pages[0].pdfJsDoc : null;
-    wsCloseDialog(false); wsCloseSign(); wsCloseNotice(false, false);
-    WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
-    wsDisarmChange();
-    WS.pages = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
-    WS.cur = 0; WS.zoom = 1; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name; WS.textCache = {};
-    WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
-    $('wsFileName').textContent = `${file.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
-    hide($('wsDrop')); show($('wsStage'));
-    wsBuildThumbs();
-    if (old && old !== doc) old.destroy().catch(() => {});             // free the previous document
-    await wsGoto(0);
-    wsChanged();
+    const src = await openPdfSource(file, 'edit');
+    await wsUseSource(src, await src.doc.getData());
   } catch (e) {
     if (e && e.name === 'PasswordException') toast('This PDF is locked. Use Unlock PDF first.', 'error');
     else { console.warn(e); toast(friendlyError(e, 'open this PDF'), 'error'); }
   } finally { loading(false); }
+}
+
+// The one way a document gets into the workspace: chosen here, or following the person from another tool
+async function wsUseSource(src, bytes) {
+  const doc = src.doc;
+  wsCloseDialog(false); wsCloseSign(); wsCloseNotice(false, false);
+  WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
+  wsDisarmChange();
+  WS.pages = sourcePages(src);
+  WS.cur = 0; WS.zoom = 1; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = src.name; WS.textCache = {};
+  WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
+  $('wsFileName').textContent = `${src.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
+  hide($('wsDrop')); show($('wsStage'));
+  wsBuildThumbs();
+  useSource('edit', src); followSource(src);                           // also frees the previous document if nothing else uses it
+  carryNote('edit');
+  await wsGoto(0);
+  wsChanged();
+}
+// An empty workspace opens with the PDF used last. Stays on this device, like every other way of opening one.
+async function wsCarryIn() {
+  const src = CARRY.src;
+  if (!src || WS.pages.length) return;
+  try {
+    const bytes = await src.doc.getData();
+    if (WS.pages.length || CARRY.src !== src || $('workspaceScreen').classList.contains('hidden')) return;     // they moved on
+    await wsUseSource(src, bytes);
+  } catch (e) { console.warn(e); }                                     // the empty workspace still asks for a file
 }
 
 /* ── Pages ── */
@@ -259,7 +278,7 @@ function wsTextPanel(it) {
   const colours = `<button class="ws-chip" type="button" data-ws-color="match" aria-pressed="${spec.color === 'match'}">Page</button>` +
     swatches.map(c => `<button class="ws-swatch" type="button" style="background:${c}" data-ws-color="${c}" aria-label="Colour ${c}" aria-pressed="${spec.color === c}"></button>`).join('');
   return `<h3>${it ? 'Text style <span class="ws-badge">This box</span>' : 'Add text <span class="ws-badge">On this device</span>'}</h3>` +
-    `<p>${it ? 'Change anything and this box updates.' : 'Click the page to place a box. It copies the text nearest to where you click, so it fits in.'}</p>` +
+    `<p>${it ? 'Change anything and this box updates.' : 'Tap or click the page to place a box. It copies the text nearest to that spot, so it fits in.'}</p>` +
     (ref.note ? `<p class="ws-note">${escHtml(ref.note)}</p>` : '') +
     '<div class="ws-ctl">' +
     `<div class="ws-crow"><span class="ws-lab">Font</span><select data-ws-k="font" aria-label="Font">${fonts}</select></div>` +
@@ -286,7 +305,7 @@ function wsRenderInspector() {
   const [title, help] = WS_HELP[WS.tool] || WS_HELP.select;
   let extra = '';
   if (WS.tool === 'image') extra = WS.pendingImage
-    ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
+    ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Tap or click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
     : '<button class="ws-btn" type="button" data-ws-choose>Choose a picture</button>';
   if (WS.tool === 'redact') extra = `<label class="ws-find"><span>Find text to redact</span><input id="wsFindText" type="search" autocomplete="off" placeholder="A name, a number, a phrase" value="${escHtml(WS.findQuery)}"></label><button class="ws-btn" type="button" data-ws-find>Mark all matches</button><p id="wsFindNote" class="ws-note" aria-live="polite">${escHtml(WS.findNote)}</p><p class="ws-hint">Check each box before you download. Text that is split across two lines is not matched, and scanned pages have no text to find.</p>`;
   if (WS.tool === 'sign' && WS.sig) extra = '<button class="ws-link" type="button" data-ws-newsig>Draw a new signature</button>';
@@ -723,7 +742,7 @@ $('wsInspector').addEventListener('click', e => {
   else if (e.target.closest('[data-ws-reset]')) { wsSetSpec({ size: 'match' }); wsRefocusText(); }
   else if (e.target.closest('[data-ws-usedefault]')) { WS.defaults = { ...spec }; toast('New text boxes will use this style.'); }
   else if (e.target.closest('[data-ws-choose]')) { $('wsImageInput').click(); }
-  else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Click the page to draw a new signature.', 'info'); }
+  else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Tap or click the page to draw a new signature.', 'info'); }
 });
 $('wsInspector').addEventListener('change', e => {
   const k = e.target.dataset && e.target.dataset.wsK;
@@ -799,7 +818,7 @@ $('wsImageInput').addEventListener('change', async e => {
       keep = cv.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.9); source = cv;
     }
     WS.pendingImage = { src: keep, thumb: wsThumbOf(source), ratio: h / w, name: file.name };
-    wsRenderInspector(); toast('Click the page to place it.', 'info');
+    wsRenderInspector(); toast('Tap or click the page to place it.', 'info');
   } catch (err) { toast(friendlyError(err, 'open this picture'), 'error'); }
 });
 
@@ -862,13 +881,16 @@ document.addEventListener('keydown', e => {
   else if (e.shiftKey && i === 0) { e.preventDefault(); f[f.length - 1].focus(); }
   else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
 });
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (wsChoice) { e.preventDefault(); wsEndChoice('cancel'); }
-  else if (!$('wsNotice').classList.contains('hidden')) { e.preventDefault(); wsCloseNotice(false); }
-  else if (!$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); }
-  else if (!$('wsDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseDialog(); }
-});
+// Closes whichever dialog is open, as its Cancel would. True if there was one. Escape and the Back button both use it.
+function wsCloseTop() {
+  if (wsChoice) wsEndChoice('cancel');
+  else if (!$('wsNotice').classList.contains('hidden')) wsCloseNotice(false);
+  else if (!$('wsSignDialog').classList.contains('hidden')) wsCloseSign();
+  else if (!$('wsDialog').classList.contains('hidden')) wsCloseDialog();
+  else return false;
+  return true;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && wsCloseTop()) e.preventDefault(); });
 
 /* ── Edit text: the server notice and line detection ── */
 let wsNoticeAnswer = null;                       // resolves true or false when the notice is answered
@@ -1150,6 +1172,7 @@ async function wsRunDownloadFor(bytes, name) {
   for (;;) {
     if (WS.bytes !== bytes) return;                          // another PDF was opened: this result is no longer wanted
     loading(true, 'Building PDF…');
+    const mark = toolMark('edit');
     let out;
     try { out = await wsExport({ skipServer }); }
     catch (e) {
@@ -1167,8 +1190,10 @@ async function wsRunDownloadFor(bytes, name) {
     loading(false);
     if (WS.bytes !== bytes) return;
     if (out.report.length && (await wsShowReport(out.report)) !== 'go') return;
-    dlBytes(out.bytes, name.replace(/\.pdf$/i, '') + '-edited.pdf');
-    toast('Downloaded. Your changes are still here if you want to keep editing.', 'success');
+    const outName = name.replace(/\.pdf$/i, '') + '-edited.pdf';
+    dlBytes(out.bytes, outName);
+    if (!skipServer || !wsEditJobs().edits.length) CARRY.saved.edit = mark;       // text edits left out are still only here
+    toast(`Your PDF is ready. ${lookFor(outName)} Your changes are still here if you want to keep editing.`, 'success', 7000);
     return;
   }
 }

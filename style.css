@@ -443,6 +443,13 @@ a { color: inherit }
   font-size: .76rem; font-weight: 600; color: var(--ink); transition: var(--tr-ui);
 }
 .fi-change:hover { border-color: var(--ink) }
+/* where the file came from, and a clear warning when edits made elsewhere are not part of it */
+.carry-note { margin-top: -6px; font-size: .82rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere }
+.carry-note.is-warning { margin-top: 0; padding: 10px 12px; font-size: .88rem; color: var(--ink); background: color-mix(in srgb, var(--marker) 16%, transparent); border: 1px solid var(--marker); border-left-width: 4px; border-radius: var(--r) }
+.ws-bar .carry-note { flex: 1 0 100%; margin: 0 }
+/* a link straight to a tool never shows the home page first */
+html[data-opening] #homeScreen { display: none }
+#tools:focus { outline: none }
 
 /* forms */
 .form-row { display: flex; gap: 10px }
@@ -501,14 +508,23 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .active-pick { border-color: var(--accent) !important; color: var(--accent) !important; background: var(--accent-soft) !important }
 
 /* merge */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 .merge-list { list-style: none; display: flex; flex-direction: column; gap: 6px }
 .merge-item, .img-to-pdf-item {
   display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 12px;
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); cursor: grab;
   font-size: .84rem; transition: border-color var(--tr);
 }
+.merge-item { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; padding: 8px 6px 4px 4px; cursor: default }
+.merge-item.active { border-color: var(--accent) }
+.merge-grip { grid-row: 1 / 3; align-self: stretch; width: 30px; display: grid; place-items: center; color: var(--muted); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+.merge-grip:active { cursor: grabbing }
+.merge-item:only-child .merge-grip, .merge-item:only-child [data-act="up"], .merge-item:only-child [data-act="down"] { display: none }
+.merge-item:only-child { padding-left: 12px }
+.merge-item-name { grid-column: 2 / 4 }
+.merge-item-size { align-self: center }
+.merge-item-actions { grid-column: 3; display: flex; justify-content: flex-end }
 .merge-item:hover, .img-to-pdf-item:hover { border-color: var(--rule-strong) }
-.merge-item i.fa-file-pdf { color: var(--accent) }
 .merge-item-name, .img-to-pdf-item span { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; font-weight: 600 }
 .merge-item-size { font-family: var(--mono); font-size: .7rem; color: var(--dim) }
 .img-to-pdf-list { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto }
@@ -538,6 +554,10 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .compress-opt input { accent-color: var(--accent); width: 15px; height: 15px; flex-shrink: 0 }
 .compress-opt-name { display: block; font-weight: 650; font-size: .88rem }
 .compress-opt-desc { display: block; font-size: .78rem; color: var(--muted); margin-top: 2px }
+
+.compress-note { display: flex; gap: 11px; align-items: flex-start; padding: 12px 14px; background: var(--teal-soft); border-left: 3px solid var(--teal); border-radius: 0 var(--r) var(--r) 0; font-size: .84rem; line-height: 1.55; color: var(--ink-soft) }
+.compress-note i { color: var(--teal); margin-top: 4px }
+.compress-note p + p { margin-top: 8px }
 
 /* pages grid */
 .panel-pages.active { min-height: 100% }
@@ -769,6 +789,7 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
   /* 44px is the smallest target a thumb hits reliably the first time */
   .btn-secondary, .btn-danger, .btn-primary, .tstyle-btn, .icon-btn, .home-nav-btn { min-height: 44px }
   .icon-btn, .home-nav-btn { min-width: 44px; justify-content: center }
+  .merge-grip { width: 44px }
 }
 
 /* ═══ LOADING / TOAST ═══ */
@@ -794,13 +815,14 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 .spinner::after { top: 50%; left: -9px; right: -9px; height: 2px; margin-top: -1px }
 .toast {
   position: fixed; left: 50%; bottom: 26px; z-index: 9995; transform: translateX(-50%);
-  max-width: min(540px, calc(100vw - 32px)); padding: 12px 18px 12px 16px;
+  width: max-content; max-width: min(540px, calc(100vw - 32px)); padding: 12px 18px 12px 16px;
   background: var(--ink); color: var(--bg); border-left: 4px solid var(--teal); border-radius: var(--r);
   font-family: var(--mono); font-size: .78rem; line-height: 1.5; box-shadow: var(--shadow-lg);
   pointer-events: none; animation: toastIn .35s var(--ease) both;
 }
 body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .toast.has-action { display: flex; align-items: center; gap: 14px; pointer-events: auto }
+.toast > span { min-width: 0; overflow-wrap: anywhere }   /* a long file name must not push Undo off the screen */
 .toast-action {
   flex-shrink: 0; min-height: 36px; padding: 0 12px; border: 1px solid currentColor; border-radius: var(--r);
   background: transparent; color: inherit; font: inherit; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; cursor: pointer;
@@ -888,6 +910,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .panel.active > .btn-action:not(:disabled) {
     position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 350;
   }
+  /* except Compress: its button waits under the note about what compressing does, so the note is seen first */
+  #compressBtn.btn-action:not(:disabled) { position: static }
   .preview-footer { position: sticky; bottom: 0; z-index: 300; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)) }
   .page-grid { grid-template-columns: repeat(3, 1fr) }
   .privacy-strip { grid-template-columns: 1fr }
@@ -1082,7 +1106,9 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .ws-side { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--rule); overflow: visible }
 }
 @media (max-width: 560px) {
-  .ws-screen { grid-template-columns: minmax(0, 1fr) }
+  /* The tool strip scrolls sideways, and a grid lets an auto row holding a scroller shrink to nothing.
+     On short screens that cut the labels off, so its row always takes the full height of the buttons. */
+  .ws-screen { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto max-content auto auto }
   .ws-tools { flex-direction: row; overflow-x: auto; overflow-y: hidden; flex-shrink: 0; padding: 8px 6px 6px; border-right: 0; border-bottom: 1px solid var(--rule) }
   .ws-tool { flex: 0 0 64px; min-height: 68px; align-self: stretch }
   .ws-stage { padding: 12px }
@@ -1219,4 +1245,72 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   :root :is(input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), select, textarea) {
     font-size: max(16px, 1em) !important;
   }
+}
+
+/* ═══ Words for a mouse, words for a finger ═══ */
+.on-touch { display: none }
+@media (hover: none) and (pointer: coarse) {
+  .on-touch { display: inline }
+  .on-mouse { display: none }
+}
+
+/* ═══ Tool rail: fade the edge that has more tools behind it ═══ */
+.sidebar { scroll-padding: 48px }
+.tool-nav { flex: none }
+.sidebar::before, .sidebar::after {
+  content: ''; position: sticky; z-index: 2; flex: none; pointer-events: none; opacity: 0; transition: opacity var(--tr);
+  width: 100%; height: 44px;
+}
+.sidebar::before { top: 0; margin-bottom: -44px; background: linear-gradient(var(--surface) 15%, transparent) }
+.sidebar::after { bottom: 0; margin-top: -44px; background: linear-gradient(transparent, var(--surface) 85%) }
+.sidebar.more-before::before, .sidebar.more-after::after { opacity: 1 }
+@media (max-width: 860px) {
+  .sidebar::before, .sidebar::after { width: 44px; height: auto; align-self: stretch; margin: 0 }
+  .sidebar::before { left: 0; margin-right: -44px; background: linear-gradient(90deg, var(--surface) 15%, transparent) }
+  .sidebar::after { right: 0; margin-left: -44px; background: linear-gradient(90deg, transparent, var(--surface) 85%) }
+}
+
+/* ═══ Find a tool ═══ */
+.finder { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 6px 0 34px }
+.finder-label { font: 400 clamp(1.7rem, 3vw, 2.2rem)/1 var(--display); letter-spacing: -.01em; margin-right: 22px }
+.finder-field { position: relative; display: flex; align-items: center; border-bottom: 1.5px solid var(--ink); transition: border-color var(--tr), box-shadow var(--tr) }
+.finder-field:focus-within { border-color: var(--accent); box-shadow: 0 1.5px 0 var(--accent) }
+.finder-field > i { color: var(--accent); font-size: 1.05rem; padding: 0 4px 0 2px }
+#toolSearch {
+  flex: 1; min-width: 0; height: 52px; padding: 0 10px; background: transparent; border: 0; border-radius: 0; outline: none;
+  font: 500 1.15rem var(--ui); color: var(--ink); -webkit-appearance: none; appearance: none;
+}
+#toolSearch::placeholder { color: var(--muted); opacity: 1; font-weight: 400 }
+#toolSearch::-webkit-search-cancel-button { display: none }
+.finder-clear { flex: none; width: 44px; height: 44px; display: grid; place-items: center; background: transparent; border: 0; color: var(--muted); font-size: 1rem }
+.finder-clear:hover { color: var(--ink) }
+.finder-count { font: 500 .72rem var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap }
+.finder-count:not(:empty) { margin-left: 22px }
+.tool-sections.is-settled .tool-card { animation: none }
+/* Keep the page tall while filtering, so the field stays put under the thumb */
+.tool-sections.is-finding { min-height: 90vh; min-height: 90dvh }
+.is-finding .tool-group { padding: 22px 0 20px }
+.is-finding .group-head { margin-bottom: 14px }
+.is-finding .group-head p { display: none }
+.tool-card.is-first { border-color: var(--gc); box-shadow: inset 0 -3px 0 var(--gc) }
+.finder-ws {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 18px; width: 100%; min-height: 60px;
+  margin-bottom: 22px; padding: 14px 18px; text-align: left; background: var(--surface); border: 1.5px solid var(--ink); border-radius: var(--r); color: var(--ink);
+}
+.finder-ws-title { font: 400 1.62rem/1 var(--display) }
+.finder-ws-desc { color: var(--muted); font-size: .9rem; line-height: 1.45 }
+.finder-ws i { color: var(--accent) }
+.finder-ws.is-first { box-shadow: inset 0 -3px 0 var(--accent) }
+.finder-none { padding: 30px 0 40px; border-top: 1px solid var(--rule) }
+.finder-none-title { font: 400 1.7rem/1.15 var(--display); margin-bottom: 8px; overflow-wrap: anywhere }
+.finder-none p:not(.finder-none-title) { color: var(--muted); margin-bottom: 18px }
+@media (max-width: 860px) {
+  #tools { scroll-margin-top: calc(var(--hh) + 12px) }
+}
+@media (max-width: 560px) {
+  .finder { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 26px }
+  .finder-field { grid-column: 1 / -1; grid-row: 2 }
+  .finder-ws { grid-template-columns: minmax(0, 1fr) auto }
+  .finder-ws-desc { grid-column: 1; grid-row: 2 }
+  .finder-ws i { grid-column: 2; grid-row: 1 / span 2 }
 }

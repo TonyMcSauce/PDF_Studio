@@ -154,20 +154,6 @@ function wmDeactivate() {
   ctx.clearRect(0, 0, wmc.width, wmc.height);
 }
 
-// Hook into tool switching
-const _origActivatePanel = typeof activatePanel === 'function' ? activatePanel : null;
-document.querySelectorAll('.tool-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (btn.dataset.panel === 'watermark') {
-      setTimeout(() => {
-        if (S.toolPages['watermark']?.length) wmActivate();
-      }, 100);
-    } else {
-      wmDeactivate();
-    }
-  });
-});
-
 // ── Update undo/remove button states ──────────────
 function wmUpdateUndoBtns() {
   const pages   = S.toolPages['watermark'] || [];
@@ -211,15 +197,15 @@ $('wmClearBtn').addEventListener('click', async () => {
   wmUpdateUndoBtns();
   toast('All watermarks removed.', 'success');
 });
-$('wmBtn').addEventListener('click', async () => {
+async function wmApply() {
   const pages = S.toolPages['watermark'];
   if (!pages?.length) return;
 
   const desc   = wmGetDesc();
-  const isImg  = !!desc.imgEl;
+  const isImg  = !$('wmImageTab').classList.contains('hidden');
   const filter = $('wmPages').value;
 
-  if (isImg && !desc.imgEl) { toast('Select a watermark image.', 'error'); return; }
+  if (isImg && !desc.imgEl) { toast('Choose a watermark image first.', 'error'); return; }
   if (!isImg && !desc.text.trim()) { toast('Enter watermark text.', 'error'); return; }
 
   const pdfPage  = await pages[0].pdfJsDoc.getPage(pages[0].pageNum);
@@ -229,6 +215,7 @@ $('wmBtn').addEventListener('click', async () => {
 
   loading(true, 'Applying watermark…');
   try {
+    let marked = 0;
     pages.forEach((p, i) => {
       const n = i + 1;
       const match = filter === 'all'
@@ -236,13 +223,17 @@ $('wmBtn').addEventListener('click', async () => {
         || (filter === 'even'  && n % 2 === 0)
         || (filter === 'first' && n === 1);
       if (match) {
+        marked++;
         p.overlays.push({ ...desc, xFrac: WM.xFrac, yFrac: WM.yFrac, xPdf, yPdf });
       }
     });
     await previewMain(S.curPage);
     wmUpdateUndoBtns();
-    toast('Watermark applied!', 'success');
+    if (marked) toast(`Watermark added to ${plural(marked, 'page')}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+    else toast(`This PDF has no ${filter} pages, so nothing was added.`, 'info');
+    return true;
   } finally {
     loading(false);
   }
-});
+}
+$('wmBtn').addEventListener('click', wmApply);

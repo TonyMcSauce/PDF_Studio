@@ -2640,6 +2640,7 @@ test.describe('on a phone, the page itself', () => {
   test('gives every control a 44px target', async ({ page }) => {
     await openTool(page, 'merge');
     await page.setInputFiles('#mergeInput', [await makePdf('t1', 1), await makePdf('t2', 1)]);
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(x => x.effect.getTiming().iterations !== Infinity).map(x => x.finished)));   // measure once the panel has settled
     const small = await page.$$eval('button, select, input:not([type=hidden]):not([type=file])', els => els
       .filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && !e.closest('.hidden') && (r.width < 44 || r.height < 44); })
       .map(e => e.id || e.className));
@@ -2650,4 +2651,1013 @@ test.describe('on a phone, the page itself', () => {
 test('no style animates layout with transition: all', async () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
   expect(css).not.toMatch(/transition:\s*all\b/);
+});
+
+/* ── Assemble: one honest download button, Compress explained, Merge order, Undo and Cancel ── */
+const names = page => page.locator('#mergeList .merge-item-name').allTextContents();
+async function openMerge(page, list) {
+  await openTool(page, 'merge');
+  await page.setInputFiles('#mergeInput', list);
+  await expect(page.locator('#mergeList .merge-item')).toHaveCount(list.length);
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+}
+const abc = async () => [await makePdf('aaa', 2), await makePdf('bbb', 1), await makePdf('ccc', 1)];
+const mergedNames = async page => (await pageTexts(await download(page, '#mergeBtn'))).map(t => t.split(' ')[0]);
+
+test('tools that make their own file put the shared Download PDF away but keep the preview', async ({ page }) => {
+  for (const [tool, input, btn] of [
+    ['compress', '#compressFileInput', '#compressBtn'], ['split', '#splitFileInput', '#splitBtn'],
+    ['croppdf', '#cropPdfFileInput', '#cropPdfBtn'], ['pdftoimages', '#pdfImgFileInput', '#pdfImgBtn'],
+    ['text', '#textFileInput', '#addTextBtn'],
+  ]) {
+    await page.evaluate(t => showEditor(t), tool);
+    await page.setInputFiles(input, await makePdf(`own-${tool}`, 2));
+    await expect(page.locator(btn)).toBeEnabled();
+    await expect(page.locator('#downloadBtn'), tool).toBeHidden();
+    await expect(page.locator('#downloadBtn'), tool).toBeDisabled();
+    await expect(page.locator('#previewCanvas'), tool).toBeVisible();
+    await expect(page.locator('#pageIndicator'), tool).toHaveText('1 / 2');
+    await page.click('#nextPage');
+    await expect(page.locator('#pageIndicator'), tool).toHaveText('2 / 2');
+    await expect(page.locator('#zoomIn'), tool).toBeEnabled();
+  }
+  await page.evaluate(() => showEditor('watermark'));                       // saves the edited pages, so it keeps the shared button
+  await page.setInputFiles('#watermarkFileInput', await makePdf('own-wm', 1));
+  await expect(page.locator('#downloadBtn')).toBeVisible();
+  await expect(page.locator('#downloadBtn')).toBeEnabled();
+});
+
+test('Ctrl+S in Compress compresses and never saves the uncompressed file', async ({ page }) => {
+  const saved = [];
+  page.on('download', d => saved.push(d.suggestedFilename()));
+  await openTool(page, 'compress');
+  await page.keyboard.press('Control+s');                                   // nothing loaded: nothing happens
+  await page.setInputFiles('#compressFileInput', await makePdf('keys', 1));
+  await expect(page.locator('#compressBtn')).toBeEnabled();
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.locator('input[name="compressQ"]').nth(1).click();             // the focus is now on a choice
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#toast')).toContainText('already compact');
+  expect(saved).toEqual([]);
+  await page.evaluate(() => { S.compressOrigSize = 1e9; });
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  expect(dl.suggestedFilename()).toBe('compressed.pdf');
+});
+
+test('Compress says that pages become pictures before anything is pressed', async ({ page }) => {
+  await openTool(page, 'compress');
+  const note = page.locator('#compressNote');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('turns each page into a picture');
+  await expect(note).toContainText('text can no longer be selected or searched, and links stop working');
+  await expect(page.locator('#panel-compress .panel-desc')).toContainText('on your device');
+  expect((await note.boundingBox()).y).toBeLessThan((await page.locator('#compressBtn').boundingBox()).y);
+});
+
+test('merge: Move up and Move down work by keyboard, keep focus and the open file, and set the output order', async ({ page }) => {
+  await openMerge(page, await abc());
+  await page.locator('#mergeList [data-act="view"]').nth(0).click();        // aaa is the file being previewed
+  const up = i => page.locator('#mergeList [data-act="up"]').nth(i), down = i => page.locator('#mergeList [data-act="down"]').nth(i);
+  await expect(up(0)).toBeDisabled();
+  await expect(down(2)).toBeDisabled();
+  await up(2).focus();
+  await page.keyboard.press('Enter');
+  expect(await names(page)).toEqual(['aaa.pdf', 'ccc.pdf', 'bbb.pdf']);
+  await expect(up(1)).toBeFocused();
+  await expect(page.locator('#mergeStatus')).toHaveText('ccc.pdf is now file 2 of 3.');
+  await page.keyboard.press('Enter');                                       // at the top, the other arrow takes the focus
+  expect(await names(page)).toEqual(['ccc.pdf', 'aaa.pdf', 'bbb.pdf']);
+  await expect(down(0)).toBeFocused();
+  await expect(down(0)).toHaveAttribute('aria-label', 'Move ccc.pdf down');
+  await expect(page.locator('#mergeDocLabel')).toHaveText('aaa.pdf');
+  await expect(page.locator('#mergeDocCount')).toHaveText('File 2 of 3');
+  await expect(page.locator('.merge-item.active .merge-item-name')).toHaveText('aaa.pdf');
+  await expect(page.locator('#mergeHint')).toContainText('To change it');
+  expect(await mergedNames(page)).toEqual(['ccc', 'aaa', 'aaa', 'bbb']);
+});
+
+test('merge: dragging the handle changes the output order, more than once', async ({ page }) => {
+  await openMerge(page, await abc());                                       // ccc is previewed
+  const drag = async (from, to) => {
+    const a = await page.locator('.merge-grip').nth(from).boundingBox(), b = await page.locator('.merge-item').nth(to).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 20, b.y + b.height / 2, { steps: 12 });
+    await page.waitForTimeout(250);                                         // let the rows settle, as a person would
+    await page.mouse.move(b.x + 20, to > from ? b.y + b.height - 3 : b.y + 3, { steps: 6 });
+    await page.mouse.up();
+  };
+  await drag(0, 2);
+  await expect.poll(() => names(page)).toEqual(['bbb.pdf', 'ccc.pdf', 'aaa.pdf']);
+  await expect(page.locator('#mergeDocLabel')).toHaveText('ccc.pdf');
+  await expect(page.locator('#mergeStatus')).toHaveText('aaa.pdf is now file 3 of 3.');
+  await drag(1, 0);
+  await expect.poll(() => names(page)).toEqual(['ccc.pdf', 'bbb.pdf', 'aaa.pdf']);
+  await expect(page.locator('#mergeDocCount')).toHaveText('File 1 of 3');
+  expect(await mergedNames(page)).toEqual(['ccc', 'bbb', 'aaa', 'aaa']);
+});
+
+test('merge: a removed file can be brought back to its place', async ({ page }) => {
+  await openMerge(page, await abc());
+  await page.locator('#mergeList [data-act="view"]').nth(1).click();
+  await page.click('[aria-label="Remove bbb.pdf"]');
+  expect(await names(page)).toEqual(['aaa.pdf', 'ccc.pdf']);
+  await expect(page.locator('[aria-label="Remove ccc.pdf"]')).toBeFocused();
+  await expect(page.locator('#toast')).toContainText('Removed bbb.pdf.');
+  await page.click('.toast-action');
+  expect(await names(page)).toEqual(['aaa.pdf', 'bbb.pdf', 'ccc.pdf']);
+  await expect(page.locator('#mergeDocLabel')).toHaveText('bbb.pdf');
+  await page.click('[aria-label="Remove aaa.pdf"]');                        // removing another file keeps the open one open
+  await expect(page.locator('#mergeDocLabel')).toHaveText('bbb.pdf');
+  await expect(page.locator('#mergeDocCount')).toHaveText('File 1 of 2');
+  await page.click('.toast-action');
+  expect(await mergedNames(page)).toEqual(['aaa', 'aaa', 'bbb', 'ccc']);
+});
+
+test('merge: Cancel stops between copied pages, downloads nothing and keeps the files', async ({ page }) => {
+  const saved = [];
+  page.on('download', d => saved.push(d.suggestedFilename()));
+  await openMerge(page, [await makePdf('long', 1500), await makePdf('tail', 1500)]);
+  await page.click('#mergeBtn');
+  await expect(page.locator('#loadingText')).toContainText('/ 3000');
+  await page.click('#loadingCancel');                                       // a real click: the page has to be repainting
+  await expect(page.locator('#loadingOverlay')).toBeHidden({ timeout: 1000 });
+  await expect(page.locator('#toast')).toContainText('Merge cancelled. Nothing was downloaded');
+  await expect(page.locator('#mergeBtn')).toBeFocused();
+  await page.waitForTimeout(800);
+  await expect(page.locator('#loadingOverlay')).toBeHidden();               // nothing left running brings it back
+  expect(saved).toEqual([]);
+  expect(await names(page)).toEqual(['long.pdf', 'tail.pdf']);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#mergeBtn')]);
+  expect(dl.suggestedFilename()).toBe('merged.pdf');                        // and it can simply be run again
+});
+
+test('compress: Cancel works while pages are drawn and during the final save', async ({ page }) => {
+  const saved = [];
+  page.on('download', d => saved.push(d.suggestedFilename()));
+  await openTool(page, 'compress');
+  await page.setInputFiles('#compressFileInput', await makePdf('drawn', 60));
+  await expect(page.locator('#compressBtn')).toBeEnabled();
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.evaluate(() => { S.compressOrigSize = 1e9; });
+  await page.click('#compressBtn');
+  await expect(page.locator('#loadingText')).toContainText(/ [3-9] \/ 60/);
+  await page.click('#loadingCancel');
+  await expect(page.locator('#toast')).toContainText('Compressing cancelled. Nothing was downloaded');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await expect(page.locator('#pageIndicator')).toHaveText('1 / 60');
+
+  await page.evaluate(() => {                                               // hold the final save open
+    const save = PDFLib.PDFDocument.prototype.save;
+    S.toolPages.compress = S.toolPages.compress.slice(0, 2);
+    PDFLib.PDFDocument.prototype.save = async function (...a) { window.saving = true; await new Promise(r => setTimeout(r, 1500)); const out = await save.apply(this, a); window.savedLate = true; return out; };
+  });
+  await page.click('#compressBtn');
+  await page.waitForFunction(() => window.saving);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#loadingOverlay')).toBeHidden({ timeout: 1000 });
+  await page.waitForFunction(() => window.savedLate);
+  await page.waitForTimeout(200);
+  expect(saved).toEqual([]);
+});
+
+test.describe('assemble on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('shows whole file names with room to spare and 44px controls', async ({ page }) => {
+    const long = await makePdf('Quarterly_financial_report_final_version_signed_2026', 1);
+    await openMerge(page, [long, await makePdf('b', 1)]);
+    const row = page.locator('.merge-item').first();
+    const fit = await row.locator('.merge-item-name').evaluate(e => ({ w: e.clientWidth, over: e.scrollWidth - e.clientWidth }));
+    expect(fit.w).toBeGreaterThan(220);
+    expect(fit.over).toBeLessThanOrEqual(0);
+    const small = await row.locator('button, .merge-grip').evaluateAll(els => els
+      .filter(e => { const r = e.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9; }).map(e => { const r = e.getBoundingClientRect(); return [e.className, r.width, r.height]; }));
+    expect(small).toEqual([]);
+    await row.locator('[data-act="remove"]').click();                        // a long name must not push Undo off the screen
+    await page.click('.toast-action');
+    await expect(page.locator('.merge-item')).toHaveCount(2);
+    expect(await page.evaluate(() => document.scrollingElement.scrollWidth)).toBeLessThanOrEqual(390);
+    // only the handle holds on to a finger; the rest of the row still scrolls the page
+    expect(await page.locator('.merge-grip').first().evaluate(e => getComputedStyle(e).touchAction)).toBe('none');
+    expect(await row.evaluate(e => getComputedStyle(e).touchAction)).not.toBe('none');
+  });
+
+  test('the Compress button waits below the note instead of being pinned over it', async ({ page }) => {
+    await openTool(page, 'compress');
+    await page.setInputFiles('#compressFileInput', await makePdf('pinned', 1));
+    await expect(page.locator('#compressBtn')).toBeEnabled();
+    const note = await page.locator('#compressNote').boundingBox(), btn = await page.locator('#compressBtn').boundingBox();
+    expect(btn.y).toBeGreaterThanOrEqual(note.y + note.height);
+  });
+});
+
+/* ── Polish: tool rail, workspace tool strip, honest wording, toasts, field names, tool search ── */
+const POLISH_TOOLS = ['merge', 'split', 'compress', 'imagestopdf', 'pages', 'croppdf', 'txttopdf', 'annotate', 'text', 'image', 'watermark',
+  'pagenumbers', 'redact', 'signature', 'security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx',
+  'heic', 'convertimg', 'resizeimg', 'cleanimg', 'pdftoimages', 'rotateimg', 'cropimg'];
+const POLISH_SERVER = ['security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx'];
+const railState = page => page.evaluate(() => {
+  const r = document.querySelector('.sidebar').getBoundingClientRect(), b = document.querySelector('.tool-btn.active').getBoundingClientRect();
+  return { inside: b.left >= r.left && b.right <= r.right && b.top >= r.top && b.bottom <= r.bottom, page: [window.scrollX, window.scrollY, document.body.scrollTop] };
+});
+
+for (const [name, use] of [
+  ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
+  ['desktop', { viewport: { width: 1280, height: 800 } }],
+]) {
+  test.describe(`the tool rail on a ${name}`, () => {
+    test.use(use);
+    test('brings the open tool into view without moving the page', async ({ page }) => {
+      await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
+      for (const tool of ['signature', 'cropimg', 'merge', 'pdftoword']) {                 // straight from code, both directions
+        await page.evaluate(t => showEditor(t), tool);
+        await expect.poll(() => railState(page), { message: tool }).toEqual({ inside: true, page: [0, 0, 0] });
+      }
+      await page.click('#homeBtn');
+      await page.click('.tool-card[data-tool="signature"]');                                // and from its card
+      await expect.poll(() => railState(page)).toEqual({ inside: true, page: [0, 0, 0] });
+      await expect(page.locator('.sidebar')).toHaveClass(/more-before/);                    // both ends hint at more tools
+      await expect(page.locator('.sidebar')).toHaveClass(/more-after/);
+      allowServerOnly();
+    });
+    test('jumps instead of gliding when motion is reduced', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.evaluate(() => {
+        window.asked = []; const el = document.querySelector('.sidebar'), real = el.scrollTo.bind(el);
+        el.scrollTo = o => { window.asked.push(o.behavior); real(o); };
+      });
+      await openTool(page, 'merge');
+      await page.evaluate(() => showEditor('cropimg'));
+      await expect.poll(() => railState(page)).toMatchObject({ inside: true });
+      expect(await page.evaluate(() => [...new Set(window.asked)])).toEqual(['instant']);
+    });
+  });
+}
+
+for (const [width, height] of [[390, 664], [390, 844], [360, 640], [1280, 800]]) {
+  test(`the workspace shows its tool labels and Server badges in full at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.click('#openWorkspace');
+    await page.setInputFiles('#wsFileInput', await makePdf('labels', 2));
+    await expect(page.locator('#wsStage')).toBeVisible();
+    const cut = await page.evaluate(() => {
+      const strip = document.getElementById('wsTools').getBoundingClientRect();
+      return [...document.querySelectorAll('#wsTools .ws-tool, #wsTools .ws-tool span')]
+        .filter(e => { const r = e.getBoundingClientRect(); return !r.height || r.bottom > strip.bottom || r.top < strip.top; }).map(e => e.textContent);
+    });
+    expect(cut).toEqual([]);
+  });
+}
+
+test('the promise in the header is true for whatever is open', async ({ page }) => {
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
+  const line = page.locator('#tagline');
+  await expect(line).toHaveText('Most tools run on your device · No sign-up · No tracking');
+  for (const tool of POLISH_TOOLS) {
+    await page.evaluate(t => showEditor(t), tool);
+    if (POLISH_SERVER.includes(tool)) {
+      await expect(line, tool).toContainText('Uses our server');
+      const notice = page.locator(`#panel-${tool} .server-notice`);                       // readable before a file is even chosen
+      await expect(notice, tool).toBeVisible();
+      await expect(notice, tool).toContainText('only when you press');
+    } else await expect(line, tool).toContainText('This tool runs on your device');
+  }
+  await page.click('#homeBtn');
+  await expect(line).toContainText('Most tools');
+  await page.click('#openWorkspace');
+  await expect(line).toContainText('except steps marked Server');
+  allowServerOnly();
+});
+
+test('nothing on the page or in its description claims more privacy than the tools give', async ({ page }) => {
+  const claims = await page.evaluate(() => [document.title, ...[...document.querySelectorAll('meta[content]')].map(m => m.content),
+    ...['.hero', '.app-header', '#wsDrop', '#wsNotice'].map(s => document.querySelector(s).textContent)].join('\n'));
+  expect(claims).not.toMatch(/no uploads?\b|your files stay on|Everything stays|^Runs on your device ·/im);
+});
+
+test('no tool asks people to upload or click where that is not what happens', async ({ page }) => {
+  const zones = await page.$$eval('.tool-upload-zone p', ps => ps.map(p => p.textContent));
+  expect(zones.length).toBe(25);
+  expect(zones.join('\n')).not.toMatch(/upload|click/i);
+  expect((await page.$$eval('.panel-desc', ps => ps.map(p => p.textContent))).join('\n')).not.toMatch(/upload a|click/i);
+  await openTool(page, 'split');
+  await expect(page.locator('#splitUploadZone .on-mouse')).toBeVisible();
+  await expect(page.locator('#splitUploadZone .on-touch')).toBeHidden();
+});
+test.describe('on a touch screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('file choosers do not mention dropping', async ({ page }) => {
+    await openTool(page, 'split');
+    expect(await page.locator('#splitUploadZone p').evaluate(p => p.innerText)).toBe('Choose a PDF to get started');
+  });
+});
+
+test('success messages say what happened and what to do next', async ({ page }) => {
+  const toast = page.locator('#toast');
+  await openTool(page, 'split');
+  await page.setInputFiles('#splitFileInput', await makePdf('one', 1));
+  await expect(toast).toHaveText('Loaded "one.pdf", 1 page.');
+  await download(page, '#splitBtn');
+  await expect(toast).toHaveText('Extracted 1 page. Look for pages_1-1.pdf where your browser saves downloads.');
+  await page.click('.tool-btn[data-panel="watermark"]');
+  await page.setInputFiles('#watermarkFileInput', await makePdf('three', 3));
+  await page.click('#wmBtn');                                                               // applied, not downloaded yet
+  await expect(toast).toHaveText('Watermark added to 3 pages. When you are ready, choose Download PDF.');
+  await download(page, '#downloadBtn');
+  await expect(toast).toContainText('Your PDF is ready. Look for edited.pdf');
+  const png = path.join(tmp, 'dot.png');
+  fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  await page.click('.tool-btn[data-panel="imagestopdf"]');
+  await page.setInputFiles('#imgToPdfInput', png);
+  await download(page, '#imgToPdfBtn');
+  await expect(toast).toContainText('Put 1 image into one PDF.');
+});
+
+test('annotating with nothing drawn says so instead of claiming success', async ({ page }) => {
+  await openTool(page, 'annotate');
+  await page.setInputFiles('#annotateFileInput', await makePdf('blank', 1));
+  await page.click('#annotateApplyBtn');
+  await expect(page.locator('#toast')).toContainText('Draw something on the page first');
+});
+
+test('no message shouts, ticks itself off, or guesses the download folder', async () => {
+  const dir = path.join(__dirname, '..', 'js');
+  for (const f of fs.readdirSync(dir)) {
+    const calls = fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(l => /\btoast\(|setStatus\(/.test(l)).join('\n');
+    expect(calls, f).not.toMatch(/\w!['"`]|✓|\(s\)|in your Downloads/);
+  }
+});
+
+test('every control in every panel has a name', async ({ page }) => {
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
+  const nameless = () => page.evaluate(() => {
+    const say = s => (s || '').replace(/\s+/g, ' ').trim();
+    const real = s => /[\p{L}\p{N}]{2}/u.test(s);                                        // "×" or "B" is not a name
+    const byId = ids => ids.split(/\s+/).map(i => document.getElementById(i)?.textContent || '').join(' ');
+    return [...document.querySelectorAll('button, input, select, textarea, a[href], [role="button"], [role="textbox"], [contenteditable="true"]')]
+      // These file inputs are never shown or focusable in any state: the button beside them is the control
+      .filter(e => !(e.type === 'file' && (e.hidden || e.style.top === '-999px')) && e.type !== 'hidden')
+      .filter(e => {
+        const label = say(e.getAttribute('aria-label') || (e.getAttribute('aria-labelledby') && byId(e.getAttribute('aria-labelledby'))));
+        if (label) return !real(label);
+        if (e.labels && e.labels.length) return !real([...e.labels].map(l => l.textContent).join(' '));
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) || e.isContentEditable) return true;
+        const text = [...e.childNodes].filter(n => !(n.getAttribute && n.getAttribute('aria-hidden') === 'true')).map(n => n.textContent).join(' ');
+        return !real(say(text)) && !/^\d+$/.test(say(text));
+      }).map(e => e.id || e.outerHTML.slice(0, 120));
+  });
+  const pdf = await makePdf('names', 2);
+  for (const tool of POLISH_TOOLS) {
+    await page.evaluate(t => showEditor(t), tool);
+    const input = page.locator(`#panel-${tool} input[type=file][accept^="application/pdf"]`);
+    if (await input.count()) { await input.first().setInputFiles(tool === 'merge' ? [pdf, pdf] : pdf); await expect(page.locator('#loadingOverlay')).toBeHidden(); }
+    else if (await page.locator(`#${tool}Input`).count()) { await page.setInputFiles(`#${tool}Input`, fixture('gps.jpg')); await expect(page.locator('.photo-card')).toHaveCount(1); }
+    if (tool === 'imagestopdf') { await page.setInputFiles('#imgToPdfInput', fixture('gps.jpg')); await expect(page.locator('#imgToPdfList button')).toHaveCount(1); }
+    if (tool === 'redact') {
+      await page.evaluate(() => rdCreateBox(.2, .2, .2, .1, '#000'));
+      await expect(page.locator('#redactBoxList button')).toHaveAttribute('aria-label', 'Remove box 1 from page 1');
+    }
+    if (tool === 'text') { await page.waitForTimeout(200); await page.click('#textBoxLayer', { position: { x: 120, y: 160 } }); await expect(page.locator('.tb-content')).toHaveCount(1); }
+    expect(await nameless(), tool).toEqual([]);
+  }
+  await page.click('#homeBtn');
+  await page.click('#openWorkspace');
+  await page.setInputFiles('#wsFileInput', pdf);
+  await expect(page.locator('#wsStage')).toBeVisible();
+  for (const tool of ['text', 'image', 'redact', 'sign', 'mark']) {
+    await page.click(`[data-ws-tool="${tool}"]`);
+    expect(await nameless(), `workspace ${tool}`).toEqual([]);
+  }
+  allowServerOnly();
+});
+
+test('a wait for the server is not promised to happen only once', async ({ page }) => {
+  const hint = await page.evaluate(() => SRV_HINT.waking);
+  expect(hint).not.toMatch(/first time/);
+  expect(hint).toContain('up to a minute');
+});
+
+const shownTools = page => page.$$eval('.tool-card', cs => cs.filter(c => c.getClientRects().length).map(c => c.dataset.tool));
+test('tool search finds tools by everyday words', async ({ page }) => {
+  for (const [q, want, first] of [
+    ['combine', ['merge'], 'merge'], ['shrink', ['compress', 'resizeimg'], 'compress'], ['password', ['security', 'unlock'], 'security'],
+    ['docx', ['pdftoword'], 'pdftoword'], ['Word', ['pdftoword'], 'pdftoword'], ['e-sign', ['signature'], 'signature'], ['signatures', ['signature'], 'signature'],
+    ['heic', ['heic', 'imagestopdf', 'convertimg'], null], ['jpg', ['heic', 'convertimg', 'pdftoimages', 'imagestopdf'], null],
+    ['how to remove pages', ['pages'], null], ['gps', ['cleanimg'], 'cleanimg'],
+  ]) {
+    await page.fill('#toolSearch', q);
+    const got = await shownTools(page);
+    for (const t of want) expect(got, q).toContain(t);
+    if (first) expect(got[0], q).toBe(first);
+    expect(got.length, q).toBeLessThan(12);
+  }
+  await page.fill('#toolSearch', 'word');
+  expect(await shownTools(page)).toEqual(['pdftoword']);                                   // "password" is not "word"
+  await expect(page.locator('#finderWorkspace')).toBeHidden();
+  expect(await page.evaluate(() => [...document.querySelectorAll('.tool-card')].filter(c => !FINDER_WORDS[c.dataset.tool]).length)).toBe(0);
+});
+
+test('tool search hides empty groups, announces results, and clears with Escape', async ({ page }) => {
+  const box = page.locator('#toolSearch');
+  expect(await page.evaluate(() => document.activeElement.id)).not.toBe('toolSearch');
+  await box.fill('password');
+  await expect(page.locator('.tool-group:visible')).toHaveCount(1);
+  await expect(page.locator('#finderLive')).toHaveText('2 tools found. Press Enter to open Protect PDF.');
+  await box.press('Escape');
+  await expect(box).toHaveValue('');
+  expect(await shownTools(page)).toHaveLength(26);
+  await expect(page.locator('.tool-group:visible')).toHaveCount(5);
+  await box.fill('zzzz');
+  await expect(page.locator('#finderNone')).toContainText('Nothing matches');
+  await expect(page.locator('.tool-group:visible')).toHaveCount(0);
+  await page.click('#finderReset');
+  expect(await shownTools(page)).toHaveLength(26);
+  await expect(box).toBeFocused();
+});
+
+test('tool search opens the first match with Enter and is empty again on return', async ({ page }) => {
+  await page.fill('#toolSearch', 'combine pdf');
+  await page.press('#toolSearch', 'Enter');
+  await expect(page.locator('#panel-merge')).toBeVisible();
+  await page.click('#homeBtn');
+  await expect(page.locator('#toolSearch')).toHaveValue('');
+  expect(await shownTools(page)).toHaveLength(26);
+  await page.fill('#toolSearch', 'typo');                                                  // the workspace is a result too
+  await expect(page.locator('#finderNone')).toBeHidden();
+  await page.press('#toolSearch', 'Enter');
+  await expect(page.locator('#workspaceScreen')).toBeVisible();
+});
+
+/* ── Download always matches the preview, and shared parts are stored once ── */
+const dragOn = async (page, sel, from, to) => {
+  await page.locator(sel).scrollIntoViewIfNeeded();
+  const b = await page.locator(sel).boundingBox();
+  await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1]);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * to[0], b.y + b.height * to[1], { steps: 6 });
+  await page.mouse.up();
+};
+const opened = async (page, tool, input, file) => {
+  await openTool(page, tool);
+  await page.setInputFiles(input, file);
+  await expect(page.locator('#downloadBtn')).toBeEnabled();
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.waitForTimeout(200);                                           // the tool's own layer switches on just after
+};
+
+test('redact: Download removes what is under boxes that were drawn but not applied', async ({ page }) => {
+  await opened(page, 'redact', '#redactFileInput', await makePdf('secret', 2));
+  await dragOn(page, '#redactLayer', [0.03, 0.03], [0.9, 0.12]);
+  await expect(page.locator('#redactBoxList .rdbox-item')).toHaveCount(1);
+  const texts = await pageTexts(await download(page, '#downloadBtn'));      // Apply was never pressed
+  expect(texts[0]).not.toContain('secret');
+  expect(texts[1]).toContain('secret page 2');
+});
+
+test('annotate: strokes stay with their own page and are in the download without Apply', async ({ page }) => {
+  await opened(page, 'annotate', '#annotateFileInput', await makePdf('notes', 2));
+  await dragOn(page, '#drawingLayer', [0.2, 0.3], [0.5, 0.32]);
+  await page.click('#nextPage');
+  await expect(page.locator('#pageIndicator')).toHaveText('2 / 2');
+  await dragOn(page, '#drawingLayer', [0.2, 0.3], [0.5, 0.32]);
+  await dragOn(page, '#drawingLayer', [0.2, 0.4], [0.5, 0.42]);
+  await download(page, '#downloadBtn');
+  expect(await page.evaluate(() => S.pages.map(p => p.overlays.length))).toEqual([1, 2]);
+});
+
+test('sign, watermark, page numbers and image: Download includes what is on screen, once', async ({ page }) => {
+  await opened(page, 'signature', '#signatureFileInput', await makePdf('sg', 1));
+  await dragOn(page, '#sigCanvas', [0.2, 0.3], [0.7, 0.6]);
+  await expect(page.locator('#addSigBtn')).toBeEnabled();
+  await download(page, '#downloadBtn');
+  await download(page, '#downloadBtn');
+  expect(await page.evaluate(() => S.pages[0].overlays.map(o => o.type))).toEqual(['signature']);
+
+  await page.evaluate(() => showEditor('watermark'));
+  await page.setInputFiles('#watermarkFileInput', await makePdf('wk', 1));
+  await page.fill('#wmText', 'DRAFTCOPY');
+  await page.waitForTimeout(200);
+  await download(page, '#downloadBtn');
+  let texts = await pageTexts(await download(page, '#downloadBtn'));
+  expect(texts[0].match(/DRAFTCOPY/g)).toHaveLength(1);
+
+  await page.evaluate(() => showEditor('pagenumbers'));
+  await page.setInputFiles('#pnFileInput', await makePdf('pn', 1));
+  await page.selectOption('#pnFormat', 'of');
+  texts = await pageTexts(await download(page, '#downloadBtn'));
+  expect(texts[0]).toContain('1 of 1');
+
+  await page.evaluate(() => showEditor('image'));
+  await page.setInputFiles('#pdfImageFileInput', await makePdf('im', 1));
+  await page.waitForTimeout(200);
+  await page.setInputFiles('#overlayImageInput', path.join(__dirname, '..', 'icon-192.png'));
+  await expect(page.locator('#addImageBtn')).toBeEnabled();
+  await download(page, '#downloadBtn');
+  expect(await page.evaluate(() => S.pages[0].overlays.map(o => o.type))).toEqual(['image']);
+});
+
+test('watermark: the Image tab with no picture chosen says what is missing', async ({ page }) => {
+  await opened(page, 'watermark', '#watermarkFileInput', await makePdf('noimg', 1));
+  await page.evaluate(() => { $('wmImageTab').classList.remove('hidden'); });
+  await page.click('#wmBtn');
+  await expect(page.locator('#toast')).toHaveText('Choose a watermark image first.');
+});
+
+test('merge: a picture shared by every page is stored once, and overlays stay on their own page', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  const noise = require('crypto').randomBytes(150000);
+  const shared = doc.context.register(doc.context.stream(noise, { Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, ColorSpace: 'DeviceGray', BitsPerComponent: 8 }));
+  const { PDFName } = require('pdf-lib');
+  const steps = doc.context.register(doc.context.obj([doc.context.register(doc.context.stream('q Q'))]));
+  for (let i = 0; i < 12; i++) {
+    const p = doc.addPage([400, 400]);
+    p.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Logo: shared } }));
+    p.node.set(PDFName.of('Contents'), steps);                              // all pages share one list of drawing steps
+  }
+  const big = path.join(tmp, 'shared.pdf');
+  fs.writeFileSync(big, await doc.save());
+  await openMerge(page, [big, await makePdf('tiny', 1)]);
+  const out = await download(page, '#mergeBtn');
+  expect(await pageTexts(out)).toHaveLength(13);
+  expect(fs.statSync(out).size).toBeLessThan(fs.statSync(big).size * 1.3);
+
+  await page.evaluate(() => showEditor('pagenumbers'));
+  await page.setInputFiles('#pnFileInput', big);
+  await page.click('#pnBtn');
+  const texts = await pageTexts(await download(page, '#downloadBtn'));
+  expect(texts.map(t => t.trim())).toEqual(Array.from({ length: 12 }, (_, i) => String(i + 1)));
+});
+
+test('split: the same page listed in two merged copies still comes out right', async ({ page }) => {
+  const file = await makePdf('twice', 2);
+  await openMerge(page, [file, file]);
+  expect((await pageTexts(await download(page, '#mergeBtn'))).map(t => t.trim())).toEqual([1, 2, 1, 2].map(n => `twice page ${n} selectable`));
+});
+
+/* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
+const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
+  image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',
+  pdftoimages: 'pdfImgFileInput', croppdf: 'cropPdfFileInput', security: 'securityFileInput' };
+const flowRail = (page, tool) => page.click(`.tool-btn[data-panel="${tool}"]`);
+const flowNote = (page, tool) => page.locator(`#carryNote-${tool}`);
+async function flowOpen(page, tool, pdf) {
+  await openTool(page, tool);
+  await page.setInputFiles('#' + FLOW_INPUT[tool], pdf);
+  await expect(page.locator('#toast')).toContainText('Loaded');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+}
+async function flowWatermark(page) {
+  await page.fill('#wmText', 'DRAFT');
+  await page.click('#wmBtn');
+  await expect(page.locator('#toast')).toContainText('Watermark added');
+}
+const flowHash = page => page.evaluate(() => location.hash);
+// Resolves whether closing the page asks first, and leaves the page open when it does
+async function flowLeaving(page) {
+  await page.mouse.click(5, 5);                    // browsers only ask once the person has used the page
+  return page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+}
+
+test('a PDF opened in one tool is ready in every other PDF tool, and nothing is sent', async ({ page }) => {
+  const posts = [];
+  page.on('request', r => { if (r.method() !== 'GET') posts.push(r.url()); });
+  await quietServer(page);
+  await flowOpen(page, 'compress', await makePdf('follow', 3));
+  for (const tool of [...Object.keys(FLOW_INPUT), 'pdftoword', 'pdftoexcel', 'pdftopptx']) {
+    if (tool === 'compress') continue;
+    await flowRail(page, tool);
+    await expect(page.locator(`#panel-${tool} .fi-name`)).toHaveText('follow.pdf');
+    await expect(page.locator('#previewCanvas')).toBeVisible();
+    await expect(page.locator('#pageIndicator')).toHaveText('1 / 3');
+    await expect(flowNote(page, tool)).toHaveText('Using follow.pdf from Compress PDF.');
+    await expect(page.locator('#loadingOverlay')).toBeHidden();
+  }
+  expect(await page.evaluate(() => new Set(Object.values(S.toolPages).filter(p => p.length).map(p => p[0].pdfJsDoc)).size)).toBe(1);     // parsed once
+  await expect(page.locator('#pdftopptxBtn')).toBeEnabled();
+  await page.click('#homeBtn');
+  await page.click('#openWorkspace');
+  await expect(page.locator('#wsFileName')).toContainText('follow.pdf · 3 pages');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '0');
+  await expect(flowNote(page, 'edit')).toHaveText('Using follow.pdf from Compress PDF.');
+  expect(posts).toEqual([]);
+  allowServerOnly();                               // only the wake-up ping
+});
+
+test('the file follows from the workspace and from the Office tools too', async ({ page }) => {
+  await quietServer(page);
+  await wsWith(page, await makePdf('fromws', 2));
+  await page.click('#homeBtn');
+  await openTool(page, 'split');
+  await expect(page.locator('#splitPageCount')).toHaveText('Document has 2 pages');
+  await expect(page.locator('#splitTo')).toHaveValue('2');
+  const out = await download(page, '#splitBtn');
+  expect(await pageTexts(out)).toHaveLength(2);
+  await flowRail(page, 'pdftoword');
+  await page.click('#change-pdftoword');
+  await chooseFor(page, 'pdftowordUploadZone', await makePdf('fromword', 1));
+  await expect(page.locator('#previewCanvas')).toBeVisible();
+  await flowRail(page, 'watermark');
+  await expect(page.locator('#panel-watermark .fi-name')).toHaveText('fromword.pdf');
+  allowServerOnly();
+});
+
+test('a carried file is converted only when the person asks, with the right file', async ({ page }) => {
+  let sent = '';
+  await page.route(`${SERVER}/**`, route => {
+    const headers = { 'access-control-allow-origin': '*' };
+    if (route.request().url().endsWith('/ping')) return route.fulfill({ status: 200, headers, body: 'ok' });
+    sent = route.request().postDataBuffer().toString('latin1');
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: Buffer.from('x').toString('base64'), mime: 'text/plain', filename: 'asked.docx' }) });
+  });
+  await flowOpen(page, 'split', await makePdf('asked', 1));
+  await flowRail(page, 'pdftoword');
+  await expect(page.locator('#pdftowordBtn')).toBeEnabled();
+  await page.waitForTimeout(300);
+  expect(sent).toBe('');
+  await download(page, '#pdftowordBtn');
+  expect(sent).toContain('filename="asked.pdf"');
+  allowServerOnly();
+});
+
+test('a tool with its own file keeps it, and Change is not undone by coming back', async ({ page }) => {
+  await flowOpen(page, 'split', await makePdf('mine', 1));
+  await flowRail(page, 'compress');
+  await page.click('#compressFileInfo .fi-change');
+  await expect(page.locator('#compressUploadZone')).toBeVisible();
+  await flowRail(page, 'split');
+  await flowRail(page, 'compress');
+  await expect(page.locator('#compressUploadZone')).toBeVisible();                 // the removed file is not pushed back
+  await page.setInputFiles('#compressFileInput', await makePdf('newer', 2));
+  await expect(page.locator('#toast')).toContainText('Loaded "newer.pdf"');
+  await flowRail(page, 'split');
+  await expect(page.locator('#splitFileInfo .fi-name')).toHaveText('mine.pdf');      // its own file stays
+  await flowRail(page, 'redact');
+  await expect(page.locator('#redactFileInfo .fi-name')).toHaveText('newer.pdf');    // an empty tool gets the latest
+});
+
+test('edits stay in their own tool, and the other tools say so plainly', async ({ page }) => {
+  await quietServer(page);
+  await flowOpen(page, 'watermark', await makePdf('marked', 2));
+  await flowRail(page, 'pagenumbers');
+  await expect(flowNote(page, 'pagenumbers')).toHaveText('Using marked.pdf from Watermark.');
+  await flowRail(page, 'watermark');
+  await flowWatermark(page);
+  await flowRail(page, 'security');
+  await expect(flowNote(page, 'security')).toHaveClass(/is-warning/);
+  await expect(flowNote(page, 'security')).toContainText('Changes made in Watermark are not included');
+  await expect(page.locator('#toast')).toContainText('Changes made in Watermark are not included');
+  await flowRail(page, 'pagenumbers');
+  await expect(flowNote(page, 'pagenumbers')).toHaveClass(/is-warning/);             // also in a tool that had the file already
+  await page.click('#pnBtn');
+  await expect(page.locator('#toast')).toContainText('Page numbers added');
+  await flowRail(page, 'watermark');
+  await expect(flowNote(page, 'watermark')).toContainText('Changes made in Page Numbers are not included');
+  const texts = await pageTexts(await download(page, '#downloadBtn'));
+  expect(texts[0]).toContain('DRAFT'); expect(texts[0]).not.toContain('Page 1');
+  await page.click('#wmClearBtn');
+  await flowRail(page, 'security');
+  await expect(flowNote(page, 'security')).not.toContainText('Watermark are');       // removed again: nothing to warn about
+  await expect(flowNote(page, 'security')).toContainText('Page Numbers');
+  allowServerOnly();
+});
+
+test('workspace items, page order and a cropped copy are named as not included', async ({ page }) => {
+  await wsWith(page, await makePdf('names', 3));
+  await wsAddRedact(page);
+  await page.click('#homeBtn');
+  await openTool(page, 'pages');
+  await expect(flowNote(page, 'pages')).toContainText('Changes made in Edit PDF are not included');
+  await expect(page.locator('.page-thumb')).toHaveCount(3);
+  await page.locator('.page-thumb').first().click();
+  await page.click('#rotateRightBtn');
+  await expect(page.locator('.page-rotation-badge')).toHaveCount(1);
+  await flowRail(page, 'croppdf');
+  await expect(flowNote(page, 'croppdf')).toContainText('Edit PDF and');
+  await page.fill('#cropLeft', '10');
+  await download(page, '#cropPdfBtn');
+  await flowRail(page, 'split');
+  expect(await page.evaluate(() => S.toolPages.split.every(p => p.rotation === 0 && !p.overlays.length && !p.crop))).toBe(true);
+  await expect(flowNote(page, 'split')).toContainText('Crop PDF');
+});
+
+test('the unlocked copy follows, a locked PDF never does, and Merge stays empty', async ({ page }) => {
+  const plain = fs.readFileSync(await makePdf('secret', 2)).toString('base64');
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: plain }) }));
+  await openTool(page, 'pdftoword');
+  await chooseFor(page, 'pdftowordUploadZone', fixture('locked.pdf'));
+  await expect(page.locator('#previewPlaceholderText')).toContainText('locked');
+  await flowRail(page, 'split');
+  await expect(page.locator('#splitUploadZone')).toBeVisible();
+  await flowRail(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fixture('locked.pdf'));
+  await page.fill('#unlockPassword', 'x');
+  await download(page, '#unlockBtn');
+  await expect.poll(() => page.evaluate(() => CARRY.src?.name)).toBe('locked-unlocked.pdf');
+  await flowRail(page, 'split');
+  await expect(page.locator('#splitFileInfo .fi-name')).toHaveText('locked-unlocked.pdf');
+  await flowRail(page, 'merge');
+  await expect(page.locator('#mergeList li')).toHaveCount(0);
+  allowServerOnly();
+});
+
+test('a shared document closes only when no tool needs it', async ({ page }) => {
+  const alive = () => page.evaluate(() => !window.__doc.loadingTask.destroyed);
+  await flowOpen(page, 'split', await makePdf('shared', 2));
+  await page.evaluate(() => { window.__doc = CARRY.src.doc; });
+  await page.click('#homeBtn');
+  await page.click('#openWorkspace');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '0');
+  await page.setInputFiles('#wsFileInput', await makePdf('other', 1));
+  await expect(page.locator('#wsFileName')).toContainText('other.pdf');
+  expect(await alive()).toBe(true);                                                  // Split still uses it
+  await page.click('#homeBtn');
+  await openTool(page, 'split');
+  await expect(page.locator('#previewCanvas')).toBeVisible();
+  await page.click('#splitFileInfo .fi-change');
+  expect(await alive()).toBe(false);
+});
+
+test('switching tools quickly never puts one tool\'s layers on another', async ({ page }) => {
+  await flowOpen(page, 'watermark', await makePdf('quick', 2));
+  await page.evaluate(() => {
+    window.__on = { wm: 0, sig: 0, im: 0, cp: 0 };
+    const count = (name, key) => { const real = window[name]; window[name] = (...a) => { window.__on[key]++; return real(...a); }; };
+    count('wmActivate', 'wm'); count('sigActivate', 'sig'); count('imActivate', 'im'); count('cpActivate', 'cp');
+    ['signature', 'image', 'croppdf', 'watermark', 'signature', 'merge', 'image', 'split', 'croppdf'].forEach(t => showEditor(t));
+  });
+  await expect(page.locator('#cropLayer')).toHaveClass(/active/);
+  await page.waitForTimeout(400);
+  for (const id of ['wmPreviewCanvas', 'sigPlacementLayer', 'imgPlacementLayer', 'redactLayer', 'drawingLayer', 'textBoxLayer']) await expect(page.locator('#' + id)).not.toHaveClass(/active/);
+  expect(await page.evaluate(() => window.__on)).toEqual({ wm: 0, sig: 0, im: 0, cp: 1 });     // once, for the tool that stayed
+  await page.evaluate(() => { showEditor('signature'); showEditor('merge'); });
+  await page.waitForTimeout(300);
+  await expect(page.locator('#previewCanvas')).toBeHidden();                         // a late page does not appear under Merge
+});
+
+test('Back and Forward move between home and a tool, and the rail does not pile up steps', async ({ page }) => {
+  const start = await page.evaluate(() => history.length);
+  await openTool(page, 'merge');
+  expect(await flowHash(page)).toBe('#merge');
+  await expect(page).toHaveTitle('Merge PDF · PDF Studio');
+  await flowRail(page, 'split'); await flowRail(page, 'pdftoimages'); await flowRail(page, 'signature');
+  expect(await flowHash(page)).toBe('#sign');
+  expect(await page.evaluate(() => history.length)).toBe(start + 1);
+  await page.goBack();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  expect(await flowHash(page)).toBe('');
+  await expect(page).toHaveTitle(/^PDF Studio · Free/);
+  await page.goForward();
+  await expect(page.locator('#panel-signature')).toBeVisible();
+  for (let i = 0; i < 4; i++) {                                                      // in and out with the app's own button
+    await page.click('#homeBtn');
+    await expect.poll(() => flowHash(page)).toBe('');
+    await page.click('#openWorkspace');
+    await expect.poll(() => flowHash(page)).toBe('#edit');
+  }
+  expect(await page.evaluate(() => history.length)).toBe(start + 1);
+  await page.goBack();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  await expect(page.locator('#workspaceScreen')).toBeHidden();
+});
+
+test('opening a tool straight after pressing Home keeps the address right', async ({ page }) => {
+  await openTool(page, 'merge');
+  await page.evaluate(() => { $('homeBtn').click(); showEditor('redact'); });
+  await expect.poll(() => flowHash(page)).toBe('#redact');
+  await expect(page.locator('#panel-redact')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+});
+
+test('a link opens its tool with no flash of home, and an unknown one falls back to home', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__homeSeen = false;
+    const look = () => { const h = document.getElementById('homeScreen'); if (h && h.getClientRects().length) window.__homeSeen = true; if (document.readyState !== 'complete') requestAnimationFrame(look); };
+    requestAnimationFrame(look);
+  });
+  await page.goto('about:blank'); await page.goto('/#page-numbers');
+  await expect(page.locator('#panel-pagenumbers')).toBeVisible();
+  expect(await page.evaluate(() => window.__homeSeen)).toBe(false);
+  await page.click('#homeBtn');
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  expect(await flowHash(page)).toBe('');
+  await page.goto('about:blank'); await page.goto('/#edit');
+  await expect(page.locator('#workspaceScreen')).toBeVisible();
+  await page.goto('about:blank'); await page.goto('/#no-such-tool');
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  expect(await page.evaluate(() => location.href.endsWith('/'))).toBe(true);
+  await page.evaluate(() => { location.hash = '#compress'; });                       // typed into the address bar
+  await expect(page.locator('#panel-compress')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+});
+
+test('every tool has its own address, and the hero link is not a step in history', async ({ page }) => {
+  const tools = await page.$$eval('.tool-card', els => els.map(e => e.dataset.tool));
+  const slugs = await page.evaluate(() => NAV_SLUGS);
+  expect(tools.filter(t => !slugs[t])).toEqual([]);
+  expect(new Set(Object.values(slugs)).size).toBe(Object.keys(slugs).length);
+  expect(Object.values(slugs)).not.toContain('tools');
+  const before = await page.evaluate(() => history.length);
+  await page.click('a.btn-ghost[href="#tools"]');
+  await expect(page.locator('.tool-card[data-tool="merge"]')).toBeInViewport();
+  expect(await page.evaluate(() => history.length)).toBe(before);
+});
+
+test('Back closes a dialog first, and cancels a wait on the server', async ({ page }) => {
+  await wsWith(page, await makePdf('dialog', 1));
+  await wsAddRedact(page);
+  await page.click('#wsDownload');
+  await expect(page.locator('#wsDialog')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#wsDialog')).toBeHidden();
+  await expect(page.locator('#workspaceScreen')).toBeVisible();
+  await expect.poll(() => flowHash(page)).toBe('#edit');
+  await page.goBack();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+
+  let release; const held = new Promise(r => { release = r; });
+  await mockServer(page, async route => { await held; await route.abort().catch(() => {}); });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#loadingCancel')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await expect(page.locator('#toast')).toContainText('Cancelled');
+  await expect(page.locator('#panel-unlock')).toBeVisible();
+  release();
+  await page.goBack();
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  errors.length = 0; allowServerOnly();
+});
+
+test('leaving asks only while there is work that was not downloaded', async ({ page }) => {
+  await flowOpen(page, 'watermark', await makePdf('leave', 2));
+  expect(await flowLeaving(page)).toBe(false);                                       // a file is open, nothing more
+  await flowWatermark(page);
+  expect(await flowLeaving(page)).toBe(true);
+  await flowRail(page, 'split');
+  expect(await flowLeaving(page)).toBe(true);                                        // wherever the person is now
+  await flowRail(page, 'watermark');
+  await download(page, '#downloadBtn');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  expect(await flowLeaving(page)).toBe(false);
+  await flowRail(page, 'pages');
+  await expect(page.locator('.page-thumb')).toHaveCount(2);
+  await page.locator('.page-thumb').first().click();
+  await page.click('#deleteSelectedBtn');
+  await expect(page.locator('.page-thumb')).toHaveCount(1);
+  expect(await flowLeaving(page)).toBe(true);
+  await page.click('#toast .toast-action');                                          // Undo: nothing to lose any more
+  await expect(page.locator('.page-thumb')).toHaveCount(2);
+  expect(await flowLeaving(page)).toBe(false);
+});
+
+test('leaving the workspace with items asks, and not after the download', async ({ page }) => {
+  await wsWith(page, await makePdf('wsleave', 1));
+  await wsTextItem(page, {});
+  expect(await flowLeaving(page)).toBe(true);
+  await wsExportFile(page);
+  expect(await flowLeaving(page)).toBe(false);
+  await wsTextItem(page, { text: 'more' });
+  expect(await flowLeaving(page)).toBe(true);
+});
+
+test('the browser really asks before leaving, and moving inside the app never does', async ({ page }) => {
+  const asked = [];
+  page.on('dialog', d => asked.push(d.type()));                                      // beforeEach accepts it
+  await flowOpen(page, 'watermark', await makePdf('really', 1));
+  await flowWatermark(page);
+  await page.click('#homeBtn');
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  await page.goForward();
+  await expect(page.locator('#panel-watermark')).toBeVisible();
+  expect(asked).toEqual([]);
+  await page.reload();
+  expect(asked).toEqual(['beforeunload']);
+  await expect(page.locator('#panel-watermark')).toBeVisible();                      // the address brings the tool back
+  await page.reload();
+  expect(asked).toEqual(['beforeunload']);
+});
+
+test.describe('on a phone, going back', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('returns to the same place in the tool list, from a tool and from the workspace', async ({ page }) => {
+    for (const view of ['redact', 'edit']) {
+      await page.evaluate(() => window.scrollTo({ top: 1400, behavior: 'instant' }));
+      await page.evaluate(v => (v === 'edit' ? wsOpen() : showEditor(v)), view);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await page.goBack();
+      await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(1400);
+    }
+  });
+  test('the notice fits, sits by the file name and the page still fits the width', async ({ page }) => {
+    await flowOpen(page, 'watermark', await makePdf('a-rather-long-file-name-for-a-quarterly-report-2026', 1));
+    await flowWatermark(page);
+    await flowRail(page, 'compress');
+    await expect(flowNote(page, 'compress')).toBeVisible();
+    expect(await page.evaluate(() => document.scrollingElement.scrollWidth)).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => $('previewCanvas').getBoundingClientRect().width)).toBeLessThanOrEqual(390);
+    await page.click('#homeBtn');
+    await page.evaluate(() => wsOpen());
+    await expect(flowNote(page, 'edit')).toHaveClass(/is-warning/);
+    expect(await page.locator('#wsTools').evaluate(t => t.scrollHeight - t.clientHeight)).toBeLessThanOrEqual(1);     // the tools keep their labels
+  });
+});
+
+test.describe('updating with a service worker', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test('one question is enough, and another tab updating never discards work here', async ({ page }) => {
+    const asked = [];
+    page.on('dialog', d => asked.push(d.type()));
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    await page.reload();
+    await flowOpen(page, 'watermark', await makePdf('sw', 1));
+    await flowWatermark(page);
+    await page.evaluate(() => { window.__same = true; navigator.serviceWorker.dispatchEvent(new Event('controllerchange')); });
+    await expect(page.locator('#updateNotice')).toBeVisible();                       // offered here instead of reloading
+    expect(await page.evaluate(() => window.__same)).toBe(true);
+    await page.click('.update-go');
+    await expect(page.locator('.update-sub')).toContainText('unsaved work in Watermark');
+    await Promise.all([page.waitForEvent('load'), page.click('.update-go')]);
+    expect(asked).toEqual([]);
+    expect(await page.evaluate(() => window.__same)).toBeUndefined();
+  });
+});
+
+/* ── Work that was not applied stays put, and the next tool never passes it off as done ── */
+test('redaction boxes that were not applied survive a visit to another tool, which says they are not included', async ({ page }) => {
+  await opened(page, 'redact', '#redactFileInput', await makePdf('secret', 2));
+  await dragOn(page, '#redactLayer', [0.03, 0.03], [0.9, 0.12]);
+  await page.evaluate(() => showEditor('split'));
+  await expect(page.locator('#carryNote-split')).toHaveClass(/is-warning/);
+  await expect(page.locator('#carryNote-split')).toContainText('Changes made in Redact');
+  await page.evaluate(() => showEditor('redact'));
+  await expect(page.locator('#redactBoxList .rdbox-item')).toHaveCount(1);
+  await expect(page.locator('#redactLayer > div:not(#rdDragBox)')).toBeVisible();
+  const texts = await pageTexts(await download(page, '#downloadBtn'));
+  expect(texts[0]).not.toContain('secret');
+  await page.click('#redactFileInfo .fi-change');
+  await page.setInputFiles('#redactFileInput', await makePdf('other', 1));  // a new file never inherits the boxes
+  await expect(page.locator('#redactFileInfo')).toContainText('other.pdf');
+  await expect(page.locator('#redactBoxList .rdbox-item')).toHaveCount(0);
+});
+
+test('a drawing that was not applied is still there after a visit to another tool', async ({ page }) => {
+  await opened(page, 'annotate', '#annotateFileInput', await makePdf('notes', 1));
+  await dragOn(page, '#drawingLayer', [0.2, 0.3], [0.5, 0.32]);
+  const inked = () => page.evaluate(() => { const l = $('drawingLayer'); return l.getContext('2d').getImageData(0, 0, l.width, l.height).data.some(v => v); });
+  await page.evaluate(() => showEditor('split'));
+  await page.evaluate(() => showEditor('annotate'));
+  await expect.poll(inked).toBe(true);
+  await download(page, '#downloadBtn');
+  expect(await page.evaluate(() => S.pages[0].overlays.length)).toBe(1);
+});
+
+test('tool names in titles leave out the Server badge, and typed text counts as unsaved', async ({ page }) => {
+  await openTool(page, 'merge');
+  await expect(page).toHaveTitle('Merge PDF · PDF Studio');
+  expect(await page.evaluate(() => ['security', 'pdftoword', 'edit'].map(toolTitle))).toEqual(['Protect PDF', 'PDF to Word', 'Edit PDF']);
+  await page.evaluate(() => showEditor('txttopdf'));
+  await page.fill('#txtInput', 'my notes');
+  expect(await page.evaluate(() => unsavedPlaces())).toEqual(['TXT to PDF']);
+  await download(page, '#txtBtn');
+  expect(await page.evaluate(() => unsavedPlaces())).toEqual([]);
+});
+
+test('unlock: a .pdf that the system gave no type is still sent as a PDF', async ({ page }) => {
+  const types = await page.goto('/').then(() => page.evaluate(async () => {
+    const seen = []; window.srvRequest = async o => { seen.push(o.form().get('file').type); return { data: '' }; };
+    await unlockPdf(new File(['x'], 'a.pdf'), 'pw'); return seen;
+  }));
+  expect(types).toEqual(['application/pdf']);
+});
+
+test('protect, a wrong password, unlock and Word against the real server (optional)', async ({ page }) => {
+  test.skip(!process.env.SERVER_E2E, 'set SERVER_E2E to the address of a local server to run this');
+  test.setTimeout(90000);
+  await page.route(`${SERVER}/**`, async route => {
+    const response = await route.fetch({ url: route.request().url().replace(SERVER, process.env.SERVER_E2E) });
+    await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
+  });
+  await openTool(page, 'security');
+  await page.setInputFiles('#securityFileInput', await makePdf('vault', 1));
+  await page.fill('#userPassword', '-pä$s "1');
+  const locked = await download(page, '#applyPwdBtn');
+  await expect(pageTexts(locked)).rejects.toThrow(/password/i);
+  await page.evaluate(() => showEditor('unlock'));
+  await page.setInputFiles('#unlockFileInput', locked);
+  await page.fill('#unlockPassword', 'nope');
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('Incorrect password.');
+  await page.fill('#unlockPassword', '-pä$s "1');
+  expect((await pageTexts(await download(page, '#unlockBtn')))[0]).toContain('vault page 1');
+  await page.evaluate(() => showEditor('pdftoword'));                       // the unlocked copy followed here
+  await expect(page.locator('#panel-pdftoword .fi-name')).toContainText('unlocked.pdf');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#panel-pdftoword .btn-action')]);
+  expect(dl.suggestedFilename()).toMatch(/unlocked\.docx$/);
+  allowServerOnly();
 });
