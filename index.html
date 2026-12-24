@@ -4,15 +4,15 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover"/>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self' blob: data: https://pdf-studio-server-1.onrender.com; object-src 'none'; base-uri 'self'; form-action 'none'"/>
-  <title>PDF Studio · Private PDF tools in your browser</title>
-  <meta name="description" content="Merge, split, compress, sign, redact and annotate PDFs, and convert HEIC photos to JPG, right in your browser. Free, no sign-up, and your files stay on your device."/>
+  <title>PDF Studio · Free, private PDF and photo tools</title>
+  <meta name="description" content="Merge, split, compress, sign, redact and annotate PDFs, and convert HEIC photos to JPG. Free, with no sign-up, and most tools work right in your browser without sending your files anywhere."/>
   <meta name="theme-color" content="#f3ede1" media="(prefers-color-scheme: light)"/>
   <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)"/>
   <link rel="canonical" href="https://tonymcsauce.github.io/PDF_Studio/"/>
   <meta property="og:type" content="website"/>
   <meta property="og:url" content="https://tonymcsauce.github.io/PDF_Studio/"/>
-  <meta property="og:title" content="PDF Studio · Private PDF tools in your browser"/>
-  <meta property="og:description" content="26 tools for PDFs and photos that run on your own device. No uploads, no sign-up, no tracking."/>
+  <meta property="og:title" content="PDF Studio · Free, private PDF and photo tools"/>
+  <meta property="og:description" content="26 tools for PDFs and photos. 21 of them never send your files anywhere, and the rest are clearly marked. No sign-up, no tracking."/>
   <meta property="og:image" content="https://tonymcsauce.github.io/PDF_Studio/og-image.png"/>
   <meta property="og:image:width" content="1200"/>
   <meta property="og:image:height" content="630"/>
@@ -41,7 +41,7 @@
       <span class="logo-mark" aria-hidden="true"><span>P</span></span>
       <span class="logo-word">PDF <em>Studio</em></span>
     </button>
-    <span class="tagline">Runs on your device · No sign-up · No tracking</span>
+    <span class="tagline" id="tagline">Most tools run on your device · No sign-up · No tracking</span>
   </div>
   <div class="header-right">
     <!-- Home button always visible when in editor -->
@@ -65,15 +65,15 @@
 
 <!-- Floating text toolbar (appears above selected text box) -->
 <div id="tbFloatBar" class="tb-float-bar hidden">
-  <select id="tbFloatFont" class="tb-float-select" title="Font">
+  <select id="tbFloatFont" class="tb-float-select" title="Font" aria-label="Font">
     <option value="Arial">Arial</option>
     <option value="Times New Roman">Times New Roman</option>
     <option value="Courier New">Courier New</option>
     <option value="Georgia">Georgia</option>
     <option value="Verdana">Verdana</option>
   </select>
-  <input type="number" id="tbFloatSize" class="tb-float-size" value="16" min="6" max="200" title="Font size"/>
-  <input type="color"  id="tbFloatColor" class="tb-float-color" value="#000000" title="Color"/>
+  <input type="number" id="tbFloatSize" class="tb-float-size" value="16" min="6" max="200" title="Font size" aria-label="Font size"/>
+  <input type="color"  id="tbFloatColor" class="tb-float-color" value="#000000" title="Color" aria-label="Text color"/>
   <div class="tb-float-sep"></div>
   <button id="tbFloatBold"   class="tb-float-btn" title="Bold" aria-label="Bold"><b>B</b></button>
   <button id="tbFloatItalic" class="tb-float-btn" title="Italic" aria-label="Italic"><i>I</i></button>
@@ -89,8 +89,8 @@
   <section class="hero">
     <div class="hero-copy">
       <p class="kicker"><span class="kicker-dot" aria-hidden="true"></span>PDF Studio · Private by design</p>
-      <h1>Every PDF job,<br/><em>done on your own desk.</em></h1>
-      <p class="hero-sub">Merge, split, sign, redact and mark up PDFs, and convert, resize and clean up photos, right in your browser. Your files stay on this device, with no uploads, no sign-up and nothing to install.</p>
+      <h1>Every PDF job,<br/><em>from your own desk.</em></h1>
+      <p class="hero-sub">Merge, split, sign, redact and mark up PDFs, and convert, resize and clean up photos, right in your browser. With 21 of our 26 tools your files never leave this device, and the ones that need our server are clearly marked. No sign-up, and nothing to install.</p>
       <div class="hero-actions">
         <button class="btn-hero" data-open-tool="merge">Start with Merge <i class="fa-solid fa-arrow-right-long" aria-hidden="true"></i></button>
         <a class="btn-ghost" href="#tools">Browse all 26 tools</a>
@@ -110,7 +110,7 @@
         <svg class="scribble" viewBox="0 0 220 70"><path d="M8 48c18-30 30-38 36-20s-10 34 4 26 22-44 34-38-6 36 8 30 18-26 28-22 4 18 16 14 20-16 34-12 22 6 40-2"/></svg>
         <span class="sig-line"></span>
       </div>
-      <div class="stamp"><span>Local</span><small>No upload</small></div>
+      <div class="stamp"><span>Private</span><small>By design</small></div>
       <span class="crop c-tl"></span><span class="crop c-tr"></span><span class="crop c-bl"></span><span class="crop c-br"></span>
     </div>
   </section>
@@ -125,6 +125,27 @@
   </section>
 
   <div id="tools" class="tool-sections">
+    <div class="finder" id="finder" role="search" aria-label="Tools">
+      <label class="finder-label" for="toolSearch">Find a tool</label>
+      <div class="finder-field">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" id="toolSearch" placeholder="Combine, password, HEIC…" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-describedby="finderHint"/>
+        <button type="button" id="finderClear" class="finder-clear hidden" aria-label="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+      </div>
+      <p class="finder-count" id="finderCount" aria-hidden="true"></p>
+      <p class="sr-only" id="finderHint">Tools are filtered as you type. Press Enter to open the first match, or Escape to clear.</p>
+      <p class="sr-only" id="finderLive" role="status" aria-live="polite"></p>
+    </div>
+    <button type="button" id="finderWorkspace" class="finder-ws hidden">
+      <span class="finder-ws-title">Edit PDF</span>
+      <span class="finder-ws-desc">Change words, add text, place images, sign and redact in one workspace</span>
+      <i class="fa-solid fa-arrow-right-long" aria-hidden="true"></i>
+    </button>
+    <div id="finderNone" class="finder-none hidden">
+      <p class="finder-none-title" id="finderNoneTitle"></p>
+      <p>Try one simple word for the job, such as merge, sign or photo.</p>
+      <button type="button" id="finderReset" class="btn-secondary">Show all 26 tools</button>
+    </div>
     <section class="tool-group g-assemble" aria-labelledby="grp-01">
       <header class="group-head">
         <span class="group-no">01</span>
@@ -331,10 +352,10 @@
   <section class="privacy-strip" aria-label="Where your files go">
     <div class="privacy-col">
       <span class="privacy-icon" aria-hidden="true"><i class="fa-solid fa-laptop"></i></span>
-      <div><h3>Stays on your device</h3><p>Tools 01 to 12, 17 to 21 and 23 to 26, and the Edit PDF workspace apart from Edit text and Redact, run entirely in your browser. Your files are never sent anywhere, and they still work offline once the page has loaded.</p></div>
+      <div><h3>Stays on your device</h3><p>Tools 01 to 12, 17 to 21 and 23 to 26, and the Edit PDF workspace apart from Edit text and Redact, run entirely in your browser. Your files are never sent anywhere, and these tools keep working offline once the page has loaded. HEIC photos need a connection the first time you open one.</p></div>
     </div>
     <div class="privacy-col">
-      <span class="privacy-icon is-server" aria-hidden="true"><i class="fa-solid fa-server"></i></span>
+      <span class="privacy-icon is-server" aria-hidden="true"><i class="fa-solid fa-server" aria-hidden="true"></i></span>
       <div><h3>Uses our conversion server</h3><p>Protect, Unlock, Word, Excel, PowerPoint, and Edit text and Redact in the Edit PDF workspace need a server. The file travels over HTTPS, is processed in memory and is deleted as soon as you get it back.</p></div>
     </div>
   </section>
@@ -368,7 +389,7 @@
       <button class="tool-btn" data-panel="pagenumbers"><i class="fa-solid fa-list-ol"></i><span>Numbers</span></button>
       <button class="tool-btn" data-panel="redact"><i class="fa-solid fa-eraser"></i><span>Redact</span></button>
       <button class="tool-btn" data-panel="signature"><i class="fa-solid fa-signature"></i><span>Sign</span></button>
-      <button class="tool-btn" data-panel="security"><i class="fa-solid fa-lock"></i><span>Protect</span></button>
+      <button class="tool-btn tool-btn-server" data-panel="security"><i class="fa-solid fa-lock"></i><span>Protect</span></button>
       <button class="tool-btn tool-btn-server" data-panel="unlock"><i class="fa-solid fa-lock-open"></i><span>Unlock</span></button>
       <div class="sidebar-divider"></div>
       <button class="tool-btn tool-btn-server" data-panel="pdftoword"><i class="fa-solid fa-file-word"></i><span>→ Word</span></button>
@@ -396,7 +417,7 @@
       <!-- Per-tool upload zone -->
       <div class="tool-upload-zone" id="mergeUploadZone">
         <i class="fa-solid fa-copy"></i>
-        <p>Drop PDFs here or click to add</p>
+        <p><span class="on-mouse">Drop your PDFs here, or choose files</span><span class="on-touch">Choose the PDFs you want to merge</span></p>
         <input type="file" id="mergeInput" accept="application/pdf" multiple hidden/>
         <button class="btn-primary" onclick="document.getElementById('mergeInput').click()">
           <i class="fa-solid fa-plus"></i> Add PDF Files
@@ -438,11 +459,11 @@
     <!-- ── SPLIT ── -->
     <div id="panel-split" class="panel">
       <h2 class="panel-title"><i class="fa-solid fa-scissors"></i> Split PDF</h2>
-      <p class="panel-desc">Upload a PDF, then choose a range or list the exact pages to extract into a new file.</p>
+      <p class="panel-desc">Choose a PDF, then set a range or list the exact pages you want in a new file.</p>
 
       <div class="tool-upload-zone" id="splitUploadZone" data-accepts="pdf">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="splitFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('splitFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -451,8 +472,8 @@
       <div id="splitFileInfo" class="tool-file-info hidden"></div>
 
       <div class="form-row">
-        <div class="form-group"><label>From Page</label><input type="number" id="splitFrom" min="1" value="1" class="input"/></div>
-        <div class="form-group"><label>To Page</label><input type="number" id="splitTo" min="1" value="1" class="input"/></div>
+        <div class="form-group"><label for="splitFrom">From Page</label><input type="number" id="splitFrom" min="1" value="1" class="input"/></div>
+        <div class="form-group"><label for="splitTo">To Page</label><input type="number" id="splitTo" min="1" value="1" class="input"/></div>
       </div>
       <div class="form-group"><label for="splitPages">Specific pages <span class="hint">(optional)</span></label>
         <input type="text" id="splitPages" class="input" placeholder="e.g. 1, 3, 5-8" autocomplete="off"/></div>
@@ -466,11 +487,11 @@
     <!-- ── COMPRESS ── -->
     <div id="panel-compress" class="panel">
       <h2 class="panel-title"><i class="fa-solid fa-compress"></i> Compress PDF</h2>
-      <p class="panel-desc">Upload a PDF and reduce its file size by adjusting render quality.</p>
+      <p class="panel-desc">Choose a PDF, then pick how much smaller you want it.</p>
 
       <div class="tool-upload-zone" id="compressUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="compressFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('compressFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -513,7 +534,7 @@
 
       <div class="tool-upload-zone" id="imgToPdfUploadZone">
         <i class="fa-solid fa-images"></i>
-        <p>Drop images here (JPG, PNG, HEIC, WebP)</p>
+        <p><span class="on-mouse">Drop your images here, or choose files</span><span class="on-touch">Choose the photos you want in your PDF</span> (JPG, PNG, HEIC, WebP)</p>
         <input type="file" id="imgToPdfInput" accept="image/*,.heic,.heif" multiple hidden/>
         <button class="btn-primary" onclick="document.getElementById('imgToPdfInput').click()">
           <i class="fa-solid fa-plus"></i> Add Images
@@ -521,14 +542,14 @@
       </div>
       <ul id="imgToPdfList" class="img-to-pdf-list"></ul>
       <div class="form-row">
-        <div class="form-group"><label>Page Size</label>
+        <div class="form-group"><label for="imgToPdfPageSize">Page Size</label>
           <select id="imgToPdfPageSize" class="input">
             <option value="A4">A4</option>
             <option value="Letter">Letter</option>
             <option value="fit">Fit to image</option>
           </select>
         </div>
-        <div class="form-group"><label>Orientation</label>
+        <div class="form-group"><label for="imgToPdfOrientation">Orientation</label>
           <select id="imgToPdfOrientation" class="input">
             <option value="portrait">Portrait</option>
             <option value="landscape">Landscape</option>
@@ -546,7 +567,7 @@
 
       <div class="tool-upload-zone" id="pagesUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="pagesFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('pagesFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -571,7 +592,7 @@
 
       <div class="tool-upload-zone" id="cropPdfUploadZone" data-accepts="pdf">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="cropPdfFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('cropPdfFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -629,7 +650,7 @@
 
       <div class="tool-upload-zone" id="annotateUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="annotateFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('annotateFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -648,8 +669,8 @@
           <button class="annotate-tool-btn" data-atool="line" title="Line" aria-label="Line"><i class="fa-solid fa-minus"></i></button>
         </div>
         <div class="form-row">
-          <div class="form-group"><label>Color</label><input type="color" id="annotateColor" value="#f7c44f" class="input color-input"/></div>
-          <div class="form-group"><label>Size</label><input type="range" id="annotateSize" min="1" max="30" value="4" class="range-input full"/></div>
+          <div class="form-group"><label for="annotateColor">Color</label><input type="color" id="annotateColor" value="#f7c44f" class="input color-input"/></div>
+          <div class="form-group"><label for="annotateSize">Size</label><input type="range" id="annotateSize" min="1" max="30" value="4" class="range-input full"/></div>
         </div>
         <div class="annotate-actions">
           <button id="annotateUndoBtn"  class="btn-secondary"><i class="fa-solid fa-rotate-left"></i> Undo</button>
@@ -665,7 +686,7 @@
 
       <div class="tool-upload-zone" id="textUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="textFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('textFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -676,13 +697,13 @@
       <div id="textControls" class="tool-controls hidden">
         <div class="text-hint-bar">
           <i class="fa-solid fa-arrow-pointer"></i>
-          Click anywhere on the page preview to add a text box
+          Tap or click anywhere on the page to add a text box
         </div>
 
         <div class="text-defaults-label">Default style for new boxes:</div>
         <div class="text-toolbar">
           <div class="tbar-group">
-            <label>Font</label>
+            <label for="tbDefFont">Font</label>
             <select id="tbDefFont" class="input input-sm" style="width:120px">
               <option value="Arial">Arial</option>
               <option value="Times New Roman">Times New Roman</option>
@@ -692,11 +713,11 @@
             </select>
           </div>
           <div class="tbar-group">
-            <label>Size</label>
+            <label for="tbDefSize">Size</label>
             <input type="number" id="tbDefSize" min="6" max="200" value="16" class="input input-sm"/>
           </div>
           <div class="tbar-group">
-            <label>Color</label>
+            <label for="tbDefColor">Color</label>
             <input type="color" id="tbDefColor" value="#000000" class="input color-input"/>
           </div>
           <div class="tbar-group" style="flex-direction:row;align-items:flex-end;gap:4px">
@@ -717,7 +738,7 @@
 
       <div class="tool-upload-zone" id="imageUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="pdfImageFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('pdfImageFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -756,7 +777,7 @@
 
       <div class="tool-upload-zone" id="watermarkUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="watermarkFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('watermarkFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -775,12 +796,12 @@
         <!-- Text tab -->
         <div id="wmTextTab">
           <div class="form-group">
-            <label>Watermark Text</label>
+            <label for="wmText">Watermark Text</label>
             <input type="text" id="wmText" class="input" placeholder="e.g. CONFIDENTIAL" value="CONFIDENTIAL"/>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Font</label>
+              <label for="wmFont">Font</label>
               <select id="wmFont" class="input">
                 <option value="Arial">Arial</option>
                 <option value="Times New Roman">Times New Roman</option>
@@ -791,18 +812,18 @@
               </select>
             </div>
             <div class="form-group">
-              <label>Size</label>
+              <label for="wmSize">Size</label>
               <input type="number" id="wmSize" value="60" min="10" max="300" class="input"/>
             </div>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Color</label>
+              <label for="wmColor">Color</label>
               <input type="color" id="wmColor" value="#000000" class="input color-input"/>
             </div>
             <div class="form-group">
               <label>Style</label>
-              <div style="display:flex;gap:6px;margin-top:2px">
+              <div role="group" aria-label="Style" style="display:flex;gap:6px;margin-top:2px">
                 <button id="wmBold"   class="tstyle-btn active" title="Bold" aria-label="Bold"><b>B</b></button>
                 <button id="wmItalic" class="tstyle-btn" title="Italic" aria-label="Italic"><i>I</i></button>
               </div>
@@ -813,23 +834,23 @@
         <!-- Image tab -->
         <div id="wmImageTab" class="hidden">
           <div class="form-group">
-            <label>Watermark Image</label>
+            <label for="wmImageInput">Watermark Image</label>
             <input type="file" id="wmImageInput" accept="image/png,image/jpeg" class="input file-input"/>
           </div>
           <div class="form-row">
-            <div class="form-group"><label>Width</label><input type="number" id="wmImgW" value="300" class="input"/></div>
-            <div class="form-group"><label>Height</label><input type="number" id="wmImgH" value="200" class="input"/></div>
+            <div class="form-group"><label for="wmImgW">Width</label><input type="number" id="wmImgW" value="300" class="input"/></div>
+            <div class="form-group"><label for="wmImgH">Height</label><input type="number" id="wmImgH" value="200" class="input"/></div>
           </div>
         </div>
 
         <!-- Shared controls -->
         <div class="form-row">
           <div class="form-group" style="flex:2">
-            <label>Opacity: <span id="wmOpacityVal">30%</span></label>
+            <label for="wmOpacity">Opacity: <span id="wmOpacityVal">30%</span></label>
             <input type="range" id="wmOpacity" min="5" max="100" value="30" class="range-input full"/>
           </div>
           <div class="form-group">
-            <label>Angle (°)</label>
+            <label for="wmAngle">Angle (°)</label>
             <input type="number" id="wmAngle" value="-45" min="-180" max="180" class="input"/>
           </div>
         </div>
@@ -841,7 +862,7 @@
         </div>
 
         <div class="form-group">
-          <label>Apply to</label>
+          <label for="wmPages">Apply to</label>
           <select id="wmPages" class="input">
             <option value="all">All pages</option>
             <option value="odd">Odd pages only</option>
@@ -865,7 +886,7 @@
 
       <div class="tool-upload-zone" id="pnUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="pnFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('pnFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -875,7 +896,7 @@
 
       <div id="pnControls" class="tool-controls hidden">
         <div class="form-row">
-          <div class="form-group"><label>Position</label>
+          <div class="form-group"><label for="pnPosition">Position</label>
             <select id="pnPosition" class="input">
               <option value="bottom-center">Bottom Centre</option>
               <option value="bottom-right">Bottom Right</option>
@@ -885,13 +906,13 @@
               <option value="top-left">Top Left</option>
             </select>
           </div>
-          <div class="form-group"><label>Start Number</label><input type="number" id="pnStart" value="1" min="0" class="input"/></div>
+          <div class="form-group"><label for="pnStart">Start Number</label><input type="number" id="pnStart" value="1" min="0" class="input"/></div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label>Font Size</label><input type="number" id="pnSize" value="14" class="input"/></div>
-          <div class="form-group"><label>Color</label><input type="color" id="pnColor" value="#333333" class="input color-input"/></div>
+          <div class="form-group"><label for="pnSize">Font Size</label><input type="number" id="pnSize" value="14" class="input"/></div>
+          <div class="form-group"><label for="pnColor">Color</label><input type="color" id="pnColor" value="#333333" class="input color-input"/></div>
         </div>
-        <div class="form-group"><label>Format</label>
+        <div class="form-group"><label for="pnFormat">Format</label>
           <select id="pnFormat" class="input">
             <option value="n">1 · 2 · 3</option>
             <option value="of">1 of 12 · 2 of 12</option>
@@ -914,7 +935,7 @@
 
       <div class="tool-upload-zone" id="redactUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="redactFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('redactFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -923,7 +944,7 @@
       <div id="redactFileInfo" class="tool-file-info hidden"></div>
 
       <div id="redactControls" class="tool-controls hidden">
-        <p class="panel-desc">Click and drag on the preview to draw boxes over anything you want hidden.</p>
+        <p class="panel-desc">Drag across the page to draw a box over anything you want hidden.</p>
         <div class="form-group"><label>Box colour</label>
           <div class="rd-colors" role="group" aria-label="Redaction colour">
             <button class="rdclr active" data-color="#000000" style="--sw:#000000" aria-label="Black"></button>
@@ -947,7 +968,7 @@
 
       <div class="tool-upload-zone" id="signatureUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="signatureFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('signatureFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -959,8 +980,8 @@
         <p class="panel-desc">Draw your signature below, then drag it into place on the preview.</p>
         <div class="sig-canvas-wrap"><canvas id="sigCanvas" width="500" height="160"></canvas></div>
         <div class="sig-toolbar">
-          <div class="form-group inline"><label>Color</label><input type="color" id="sigColor" value="#000000" class="input color-input small"/></div>
-          <div class="form-group inline"><label>Stroke</label><input type="range" id="sigStroke" min="1" max="10" value="2" class="range-input"/></div>
+          <div class="form-group inline"><label for="sigColor">Color</label><input type="color" id="sigColor" value="#000000" class="input color-input small"/></div>
+          <div class="form-group inline"><label for="sigStroke">Stroke</label><input type="range" id="sigStroke" min="1" max="10" value="2" class="range-input"/></div>
           <button id="clearSig" class="btn-secondary"><i class="fa-solid fa-eraser"></i> Clear</button>
         </div>
         <p class="hint">Your signature appears on the preview. Drag it into place and pull the corner to resize.</p>
@@ -977,9 +998,14 @@
       <h2 class="panel-title"><i class="fa-solid fa-lock-open"></i> Unlock PDF</h2>
       <p class="panel-desc">Remove the password from a PDF you own, so it opens without one.</p>
 
+      <div class="server-notice">
+        <i class="fa-solid fa-server" aria-hidden="true"></i>
+        <span>Unlocking happens on our server. Your PDF and password are sent over HTTPS only when you press Unlock, and deleted as soon as the result is sent back.</span>
+      </div>
+
       <div class="tool-upload-zone" id="unlockUploadZone" data-accepts="pdf">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your locked PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your locked PDF here, or choose a file</span><span class="on-touch">Choose your locked PDF to get started</span></p>
         <input type="file" id="unlockFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('unlockFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -988,10 +1014,6 @@
       <div id="unlockFileInfo" class="tool-file-info hidden"></div>
 
       <div id="unlockControls" class="tool-controls hidden">
-        <div class="server-notice">
-          <i class="fa-solid fa-server" aria-hidden="true"></i>
-          <span>Unlocking runs on our conversion server. Your PDF and password are sent over HTTPS and deleted straight away.</span>
-        </div>
         <div class="form-group"><label for="unlockPassword">Password <span class="hint">(leave empty if the file only has editing restrictions)</span></label>
           <div class="input-eye">
             <input type="password" id="unlockPassword" class="input" placeholder="Password to open…" autocomplete="off"/>
@@ -1006,9 +1028,14 @@
     <div id="panel-security" class="panel">
       <h2 class="panel-title"><i class="fa-solid fa-lock"></i> Protect PDF</h2>
 
+      <div class="server-notice">
+        <i class="fa-solid fa-server" aria-hidden="true"></i>
+        <span>Your password is added on our server. Your PDF and password are sent over HTTPS only when you press Encrypt, protected with AES-256, and deleted as soon as the result is sent back.</span>
+      </div>
+
       <div class="tool-upload-zone" id="securityUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="securityFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('securityFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -1017,17 +1044,13 @@
       <div id="securityFileInfo" class="tool-file-info hidden"></div>
 
       <div id="securityControls" class="tool-controls hidden">
-        <div class="server-notice">
-          <i class="fa-solid fa-server" aria-hidden="true"></i>
-          <span>Encryption runs on our conversion server. Your PDF and password are sent over HTTPS, encrypted with AES-256 and deleted straight away.</span>
-        </div>
-        <div class="form-group"><label>User Password</label>
+        <div class="form-group"><label for="userPassword">User Password</label>
           <div class="input-eye">
             <input type="password" id="userPassword" class="input" placeholder="Password to open…"/>
             <button class="icon-btn" onclick="togglePwd('userPassword')" aria-label="Show or hide password"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
           </div>
         </div>
-        <div class="form-group"><label>Owner Password <span class="hint">(optional)</span></label>
+        <div class="form-group"><label for="ownerPassword">Owner Password <span class="hint">(optional)</span></label>
           <div class="input-eye">
             <input type="password" id="ownerPassword" class="input" placeholder="Permissions password…"/>
             <button class="icon-btn" onclick="togglePwd('ownerPassword')" aria-label="Show or hide owner password"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>
@@ -1043,13 +1066,13 @@
       <p class="panel-desc">Convert your PDF into an editable DOCX file on our conversion server.</p>
 
       <div class="server-notice">
-        <i class="fa-solid fa-server"></i>
-        <span>Converted on our server over HTTPS. Your file is processed in memory and deleted as soon as the result is sent back.</span>
+        <i class="fa-solid fa-server" aria-hidden="true"></i>
+        <span>Converted on our server. Your file is sent over HTTPS only when you press Convert, processed in memory, and deleted as soon as the result is sent back.</span>
       </div>
 
       <div class="tool-upload-zone" id="pdftowordUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <button class="btn-primary" >
           <i class="fa-solid fa-upload"></i> Choose PDF
         </button>
@@ -1068,13 +1091,13 @@
       <p class="panel-desc">Extract tables and data from your PDF into an editable XLSX file.</p>
 
       <div class="server-notice">
-        <i class="fa-solid fa-server"></i>
-        <span>Converted on our server over HTTPS. Your file is processed in memory and deleted as soon as the result is sent back.</span>
+        <i class="fa-solid fa-server" aria-hidden="true"></i>
+        <span>Converted on our server. Your file is sent over HTTPS only when you press Convert, processed in memory, and deleted as soon as the result is sent back.</span>
       </div>
 
       <div class="tool-upload-zone" id="pdftoexcelUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <button class="btn-primary" >
           <i class="fa-solid fa-upload"></i> Choose PDF
         </button>
@@ -1093,13 +1116,13 @@
       <p class="panel-desc">Convert your PDF pages into editable PowerPoint slides.</p>
 
       <div class="server-notice">
-        <i class="fa-solid fa-server"></i>
-        <span>Converted on our server over HTTPS. Your file is processed in memory and deleted as soon as the result is sent back.</span>
+        <i class="fa-solid fa-server" aria-hidden="true"></i>
+        <span>Converted on our server. Your file is sent over HTTPS only when you press Convert, processed in memory, and deleted as soon as the result is sent back.</span>
       </div>
 
       <div class="tool-upload-zone" id="pdftopptxUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <button class="btn-primary" >
           <i class="fa-solid fa-upload"></i> Choose PDF
         </button>
@@ -1127,7 +1150,7 @@
 
       <div class="tool-upload-zone" id="pdfImgUploadZone">
         <i class="fa-solid fa-file-arrow-up"></i>
-        <p>Drop your PDF here or click to upload</p>
+        <p><span class="on-mouse">Drop your PDF here, or choose a file</span><span class="on-touch">Choose a PDF to get started</span></p>
         <input type="file" id="pdfImgFileInput" accept="application/pdf" hidden/>
         <button class="btn-primary" onclick="document.getElementById('pdfImgFileInput').click()">
           <i class="fa-solid fa-upload"></i> Choose PDF
@@ -1246,7 +1269,7 @@
     <div id="wsDrop" class="ws-drop">
       <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
       <h2>Open a PDF to edit</h2>
-      <p>Drop it here or choose a file. Everything stays on this device.</p>
+      <p><span class="on-mouse">Drop it here, or choose a file.</span><span class="on-touch">Choose a file to get started.</span> It stays on this device unless you use Edit text or Redact, which are marked Server.</p>
       <input type="file" id="wsFileInput" accept="application/pdf" hidden/>
       <button class="btn-primary" type="button" onclick="document.getElementById('wsFileInput').click()"><i class="fa-solid fa-upload"></i> Choose PDF</button>
     </div>
@@ -1275,7 +1298,7 @@
 <div id="wsNotice" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsNoticeTitle">
   <div class="ws-modal">
     <h2 id="wsNoticeTitle">Edit text works on our server</h2>
-    <p class="ws-hint">To change words that are already on the page, your PDF is sent to our conversion server over HTTPS and deleted as soon as the answer is back. Everything else in this workspace stays on this device.</p>
+    <p class="ws-hint">To change words that are already on the page, your PDF is sent to our conversion server over HTTPS and deleted as soon as the answer is back. Redact also uses our server when you download. Everything else in this workspace stays on this device.</p>
     <div class="ws-modal-row">
       <button id="wsNoticeCancel" class="ws-btn" type="button">Not now</button>
       <button id="wsNoticeGo" class="ws-btn ws-primary" type="button">Continue</button>
@@ -1320,6 +1343,8 @@
 </div>
 
 <script src="js/core.js" defer></script>
+<script src="js/shell.js" defer></script>
+<script src="js/finder.js" defer></script>
 <script src="js/imagekit.js" defer></script>
 <script src="js/assemble.js" defer></script>
 <script src="js/annotate.js" defer></script>

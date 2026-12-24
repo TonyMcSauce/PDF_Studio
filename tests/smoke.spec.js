@@ -2651,3 +2651,240 @@ test('no style animates layout with transition: all', async () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
   expect(css).not.toMatch(/transition:\s*all\b/);
 });
+
+/* ── Polish: tool rail, workspace tool strip, honest wording, toasts, field names, tool search ── */
+const POLISH_TOOLS = ['merge', 'split', 'compress', 'imagestopdf', 'pages', 'croppdf', 'txttopdf', 'annotate', 'text', 'image', 'watermark',
+  'pagenumbers', 'redact', 'signature', 'security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx',
+  'heic', 'convertimg', 'resizeimg', 'cleanimg', 'pdftoimages', 'rotateimg', 'cropimg'];
+const POLISH_SERVER = ['security', 'unlock', 'pdftoword', 'pdftoexcel', 'pdftopptx'];
+const railState = page => page.evaluate(() => {
+  const r = document.querySelector('.sidebar').getBoundingClientRect(), b = document.querySelector('.tool-btn.active').getBoundingClientRect();
+  return { inside: b.left >= r.left && b.right <= r.right && b.top >= r.top && b.bottom <= r.bottom, page: [window.scrollX, window.scrollY, document.body.scrollTop] };
+});
+
+for (const [name, use] of [
+  ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
+  ['desktop', { viewport: { width: 1280, height: 800 } }],
+]) {
+  test.describe(`the tool rail on a ${name}`, () => {
+    test.use(use);
+    test('brings the open tool into view without moving the page', async ({ page }) => {
+      await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
+      for (const tool of ['signature', 'cropimg', 'merge', 'pdftoword']) {                 // straight from code, both directions
+        await page.evaluate(t => showEditor(t), tool);
+        await expect.poll(() => railState(page), { message: tool }).toEqual({ inside: true, page: [0, 0, 0] });
+      }
+      await page.click('#homeBtn');
+      await page.click('.tool-card[data-tool="signature"]');                                // and from its card
+      await expect.poll(() => railState(page)).toEqual({ inside: true, page: [0, 0, 0] });
+      await expect(page.locator('.sidebar')).toHaveClass(/more-before/);                    // both ends hint at more tools
+      await expect(page.locator('.sidebar')).toHaveClass(/more-after/);
+      allowServerOnly();
+    });
+    test('jumps instead of gliding when motion is reduced', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.evaluate(() => {
+        window.asked = []; const el = document.querySelector('.sidebar'), real = el.scrollTo.bind(el);
+        el.scrollTo = o => { window.asked.push(o.behavior); real(o); };
+      });
+      await openTool(page, 'merge');
+      await page.evaluate(() => showEditor('cropimg'));
+      await expect.poll(() => railState(page)).toMatchObject({ inside: true });
+      expect(await page.evaluate(() => [...new Set(window.asked)])).toEqual(['instant']);
+    });
+  });
+}
+
+for (const [width, height] of [[390, 664], [390, 844], [360, 640], [1280, 800]]) {
+  test(`the workspace shows its tool labels and Server badges in full at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.click('#openWorkspace');
+    await page.setInputFiles('#wsFileInput', await makePdf('labels', 2));
+    await expect(page.locator('#wsStage')).toBeVisible();
+    const cut = await page.evaluate(() => {
+      const strip = document.getElementById('wsTools').getBoundingClientRect();
+      return [...document.querySelectorAll('#wsTools .ws-tool, #wsTools .ws-tool span')]
+        .filter(e => { const r = e.getBoundingClientRect(); return !r.height || r.bottom > strip.bottom || r.top < strip.top; }).map(e => e.textContent);
+    });
+    expect(cut).toEqual([]);
+  });
+}
+
+test('the promise in the header is true for whatever is open', async ({ page }) => {
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
+  const line = page.locator('#tagline');
+  await expect(line).toHaveText('Most tools run on your device · No sign-up · No tracking');
+  for (const tool of POLISH_TOOLS) {
+    await page.evaluate(t => showEditor(t), tool);
+    if (POLISH_SERVER.includes(tool)) {
+      await expect(line, tool).toContainText('Uses our server');
+      const notice = page.locator(`#panel-${tool} .server-notice`);                       // readable before a file is even chosen
+      await expect(notice, tool).toBeVisible();
+      await expect(notice, tool).toContainText('only when you press');
+    } else await expect(line, tool).toContainText('This tool runs on your device');
+  }
+  await page.click('#homeBtn');
+  await expect(line).toContainText('Most tools');
+  await page.click('#openWorkspace');
+  await expect(line).toContainText('except steps marked Server');
+  allowServerOnly();
+});
+
+test('nothing on the page or in its description claims more privacy than the tools give', async ({ page }) => {
+  const claims = await page.evaluate(() => [document.title, ...[...document.querySelectorAll('meta[content]')].map(m => m.content),
+    ...['.hero', '.app-header', '#wsDrop', '#wsNotice'].map(s => document.querySelector(s).textContent)].join('\n'));
+  expect(claims).not.toMatch(/no uploads?\b|your files stay on|Everything stays|^Runs on your device ·/im);
+});
+
+test('no tool asks people to upload or click where that is not what happens', async ({ page }) => {
+  const zones = await page.$$eval('.tool-upload-zone p', ps => ps.map(p => p.textContent));
+  expect(zones.length).toBe(25);
+  expect(zones.join('\n')).not.toMatch(/upload|click/i);
+  expect((await page.$$eval('.panel-desc', ps => ps.map(p => p.textContent))).join('\n')).not.toMatch(/upload a|click/i);
+  await openTool(page, 'split');
+  await expect(page.locator('#splitUploadZone .on-mouse')).toBeVisible();
+  await expect(page.locator('#splitUploadZone .on-touch')).toBeHidden();
+});
+test.describe('on a touch screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('file choosers do not mention dropping', async ({ page }) => {
+    await openTool(page, 'split');
+    expect(await page.locator('#splitUploadZone p').evaluate(p => p.innerText)).toBe('Choose a PDF to get started');
+  });
+});
+
+test('success messages say what happened and what to do next', async ({ page }) => {
+  const toast = page.locator('#toast');
+  await openTool(page, 'split');
+  await page.setInputFiles('#splitFileInput', await makePdf('one', 1));
+  await expect(toast).toHaveText('Loaded "one.pdf", 1 page.');
+  await download(page, '#splitBtn');
+  await expect(toast).toHaveText('Extracted 1 page. Look for pages_1-1.pdf where your browser saves downloads.');
+  await page.click('.tool-btn[data-panel="watermark"]');
+  await page.setInputFiles('#watermarkFileInput', await makePdf('three', 3));
+  await page.click('#wmBtn');                                                               // applied, not downloaded yet
+  await expect(toast).toHaveText('Watermark added to 3 pages. When you are ready, choose Download PDF.');
+  await download(page, '#downloadBtn');
+  await expect(toast).toContainText('Your PDF is ready. Look for edited.pdf');
+  const png = path.join(tmp, 'dot.png');
+  fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  await page.click('.tool-btn[data-panel="imagestopdf"]');
+  await page.setInputFiles('#imgToPdfInput', png);
+  await download(page, '#imgToPdfBtn');
+  await expect(toast).toContainText('Put 1 image into one PDF.');
+});
+
+test('annotating with nothing drawn says so instead of claiming success', async ({ page }) => {
+  await openTool(page, 'annotate');
+  await page.setInputFiles('#annotateFileInput', await makePdf('blank', 1));
+  await page.click('#annotateApplyBtn');
+  await expect(page.locator('#toast')).toContainText('Draw something on the page first');
+});
+
+test('no message shouts, ticks itself off, or guesses the download folder', async () => {
+  const dir = path.join(__dirname, '..', 'js');
+  for (const f of fs.readdirSync(dir)) {
+    const calls = fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(l => /\btoast\(|setStatus\(/.test(l)).join('\n');
+    expect(calls, f).not.toMatch(/\w!['"`]|✓|\(s\)|in your Downloads/);
+  }
+});
+
+test('every control in every panel has a name', async ({ page }) => {
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
+  const nameless = () => page.evaluate(() => {
+    const say = s => (s || '').replace(/\s+/g, ' ').trim();
+    const real = s => /[\p{L}\p{N}]{2}/u.test(s);                                        // "×" or "B" is not a name
+    const byId = ids => ids.split(/\s+/).map(i => document.getElementById(i)?.textContent || '').join(' ');
+    return [...document.querySelectorAll('button, input, select, textarea, a[href], [role="button"], [role="textbox"], [contenteditable="true"]')]
+      // These file inputs are never shown or focusable in any state: the button beside them is the control
+      .filter(e => !(e.type === 'file' && (e.hidden || e.style.top === '-999px')) && e.type !== 'hidden')
+      .filter(e => {
+        const label = say(e.getAttribute('aria-label') || (e.getAttribute('aria-labelledby') && byId(e.getAttribute('aria-labelledby'))));
+        if (label) return !real(label);
+        if (e.labels && e.labels.length) return !real([...e.labels].map(l => l.textContent).join(' '));
+        if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) || e.isContentEditable) return true;
+        const text = [...e.childNodes].filter(n => !(n.getAttribute && n.getAttribute('aria-hidden') === 'true')).map(n => n.textContent).join(' ');
+        return !real(say(text)) && !/^\d+$/.test(say(text));
+      }).map(e => e.id || e.outerHTML.slice(0, 120));
+  });
+  const pdf = await makePdf('names', 2);
+  for (const tool of POLISH_TOOLS) {
+    await page.evaluate(t => showEditor(t), tool);
+    const input = page.locator(`#panel-${tool} input[type=file][accept^="application/pdf"]`);
+    if (await input.count()) { await input.first().setInputFiles(tool === 'merge' ? [pdf, pdf] : pdf); await expect(page.locator('#loadingOverlay')).toBeHidden(); }
+    else if (await page.locator(`#${tool}Input`).count()) { await page.setInputFiles(`#${tool}Input`, fixture('gps.jpg')); await expect(page.locator('.photo-card')).toHaveCount(1); }
+    if (tool === 'imagestopdf') { await page.setInputFiles('#imgToPdfInput', fixture('gps.jpg')); await expect(page.locator('#imgToPdfList button')).toHaveCount(1); }
+    if (tool === 'redact') {
+      await page.evaluate(() => rdCreateBox(.2, .2, .2, .1, '#000'));
+      await expect(page.locator('#redactBoxList button')).toHaveAttribute('aria-label', 'Remove box 1 from page 1');
+    }
+    if (tool === 'text') { await page.waitForTimeout(200); await page.click('#textBoxLayer', { position: { x: 120, y: 160 } }); await expect(page.locator('.tb-content')).toHaveCount(1); }
+    expect(await nameless(), tool).toEqual([]);
+  }
+  await page.click('#homeBtn');
+  await page.click('#openWorkspace');
+  await page.setInputFiles('#wsFileInput', pdf);
+  await expect(page.locator('#wsStage')).toBeVisible();
+  for (const tool of ['text', 'image', 'redact', 'sign', 'mark']) {
+    await page.click(`[data-ws-tool="${tool}"]`);
+    expect(await nameless(), `workspace ${tool}`).toEqual([]);
+  }
+  allowServerOnly();
+});
+
+test('a wait for the server is not promised to happen only once', async ({ page }) => {
+  const hint = await page.evaluate(() => SRV_HINT.waking);
+  expect(hint).not.toMatch(/first time/);
+  expect(hint).toContain('up to a minute');
+});
+
+const shownTools = page => page.$$eval('.tool-card', cs => cs.filter(c => c.getClientRects().length).map(c => c.dataset.tool));
+test('tool search finds tools by everyday words', async ({ page }) => {
+  for (const [q, want, first] of [
+    ['combine', ['merge'], 'merge'], ['shrink', ['compress', 'resizeimg'], 'compress'], ['password', ['security', 'unlock'], 'security'],
+    ['docx', ['pdftoword'], 'pdftoword'], ['Word', ['pdftoword'], 'pdftoword'], ['e-sign', ['signature'], 'signature'], ['signatures', ['signature'], 'signature'],
+    ['heic', ['heic', 'imagestopdf', 'convertimg'], null], ['jpg', ['heic', 'convertimg', 'pdftoimages', 'imagestopdf'], null],
+    ['how to remove pages', ['pages'], null], ['gps', ['cleanimg'], 'cleanimg'],
+  ]) {
+    await page.fill('#toolSearch', q);
+    const got = await shownTools(page);
+    for (const t of want) expect(got, q).toContain(t);
+    if (first) expect(got[0], q).toBe(first);
+    expect(got.length, q).toBeLessThan(12);
+  }
+  await page.fill('#toolSearch', 'word');
+  expect(await shownTools(page)).toEqual(['pdftoword']);                                   // "password" is not "word"
+  await expect(page.locator('#finderWorkspace')).toBeHidden();
+  expect(await page.evaluate(() => [...document.querySelectorAll('.tool-card')].filter(c => !FINDER_WORDS[c.dataset.tool]).length)).toBe(0);
+});
+
+test('tool search hides empty groups, announces results, and clears with Escape', async ({ page }) => {
+  const box = page.locator('#toolSearch');
+  expect(await page.evaluate(() => document.activeElement.id)).not.toBe('toolSearch');
+  await box.fill('password');
+  await expect(page.locator('.tool-group:visible')).toHaveCount(1);
+  await expect(page.locator('#finderLive')).toHaveText('2 tools found. Press Enter to open Protect PDF.');
+  await box.press('Escape');
+  await expect(box).toHaveValue('');
+  expect(await shownTools(page)).toHaveLength(26);
+  await expect(page.locator('.tool-group:visible')).toHaveCount(5);
+  await box.fill('zzzz');
+  await expect(page.locator('#finderNone')).toContainText('Nothing matches');
+  await expect(page.locator('.tool-group:visible')).toHaveCount(0);
+  await page.click('#finderReset');
+  expect(await shownTools(page)).toHaveLength(26);
+  await expect(box).toBeFocused();
+});
+
+test('tool search opens the first match with Enter and is empty again on return', async ({ page }) => {
+  await page.fill('#toolSearch', 'combine pdf');
+  await page.press('#toolSearch', 'Enter');
+  await expect(page.locator('#panel-merge')).toBeVisible();
+  await page.click('#homeBtn');
+  await expect(page.locator('#toolSearch')).toHaveValue('');
+  expect(await shownTools(page)).toHaveLength(26);
+  await page.fill('#toolSearch', 'typo');                                                  // the workspace is a result too
+  await expect(page.locator('#finderNone')).toBeHidden();
+  await page.press('#toolSearch', 'Enter');
+  await expect(page.locator('#workspaceScreen')).toBeVisible();
+});
