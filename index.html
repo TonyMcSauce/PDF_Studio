@@ -384,7 +384,11 @@
   </section>
 
   <footer class="home-footer">
-    <span>PDF Studio <span id="appVersion" class="app-version"></span></span>
+    <div class="up-card" id="updateCard" data-state="idle">
+      <span class="up-mark" aria-hidden="true"><img src="icon-192.png" alt="" width="52" height="52" loading="lazy"><i class="up-badge fa-solid fa-check"></i></span>
+      <div class="up-text"><strong class="up-title">PDF Studio <span id="appVersion" class="app-version"></span></strong><span class="up-line" id="updateLine" role="status">New versions arrive on their own. You can also look now.</span></div>
+      <button type="button" class="btn-secondary up-btn" id="updateCheck"><i class="fa-solid fa-rotate" aria-hidden="true"></i><span>Check for updates</span></button>
+    </div>
     <span>Free and open source · <a href="https://github.com/TonyMcSauce/PDF_Studio" target="_blank" rel="noopener">View on GitHub</a> · <a href="https://github.com/TonyMcSauce/pdf-studio-server" target="_blank" rel="noopener">Server source (AGPL-3.0)</a></span>
   </footer>
 </div>

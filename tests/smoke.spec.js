@@ -2752,6 +2752,7 @@ test('what is new shows once after an update, and Got it puts it away for good',
 });
 
 test('the main button on what is new opens the tool it talks about, and the card does not return', async ({ page }) => {
+  await quietServer(page);                                            // the tool may be one that wakes the server
   await homeAfter(page, String(VERSION - 1));
   const go = await page.evaluate(() => newsFor(String(self.APP_VERSION - 1)).lead.go);
   await page.click('#newsGo');
@@ -2759,6 +2760,7 @@ test('the main button on what is new opens the tool it talks about, and the card
   await page.click('#homeBtn');
   await expect(page.locator('#homeScreen')).toBeVisible();
   await expect(page.locator('#newsCard')).toBeHidden();
+  allowServerOnly();
 });
 
 test('what is new stays out of the way on a first visit and when nothing changed', async ({ page, browser }) => {

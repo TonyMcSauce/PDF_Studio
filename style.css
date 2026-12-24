@@ -401,6 +401,34 @@ a { color: inherit }
   border-top: 1px solid var(--rule);
   font-family: var(--mono); font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--dim);
 }
+/* The version, and a way to ask for a newer one */
+.up-card {
+  flex: 1 0 100%; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 18px; align-items: center;
+  margin-bottom: 12px; padding: 16px 18px; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--rule-strong); border-radius: var(--rl); box-shadow: var(--shadow-sm);
+  font-family: var(--ui); letter-spacing: 0; text-transform: none; transition: border-color var(--tr), box-shadow var(--tr);
+}
+.up-mark { position: relative; width: 52px; height: 52px }
+.up-mark img { display: block; border-radius: 12px }
+.up-badge {
+  position: absolute; right: -7px; bottom: -7px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--success); color: #fff; border: 2.5px solid var(--surface); font-size: 10px; box-sizing: border-box;
+  transform: scale(0); transition: transform .3s var(--ease);
+}
+.up-card[data-state="latest"] .up-badge, .up-card[data-state="ready"] .up-badge { transform: none }
+.up-card[data-state="ready"] .up-badge { background: var(--accent) }
+.up-card[data-state="ready"] .up-badge::before { content: "\f063" }
+.up-text { display: grid; gap: 3px; min-width: 0 }
+.up-title { font: 400 1.5rem/1.1 var(--display) }
+.up-title .app-version { font-size: .8rem; vertical-align: .15em }
+.up-line { color: var(--muted); font-size: .88rem; line-height: 1.45 }
+.up-btn { min-height: 44px; min-width: 176px; padding: 0 18px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 9px }
+.up-btn[aria-disabled="true"] { cursor: default; opacity: .75 }
+.up-card[data-state="checking"] .up-btn i { animation: upSpin .9s linear infinite }
+.up-card[data-state="ready"] { border: 1.5px solid var(--ink); box-shadow: 5px 5px 0 var(--accent) }
+@keyframes upSpin { to { transform: rotate(1turn) } }
+@media (max-width: 620px) { .up-card { grid-template-columns: auto minmax(0, 1fr); row-gap: 14px } .up-btn { grid-column: 1 / -1; width: 100% } }
+@media (prefers-reduced-motion: reduce) { .up-badge { transition: none } .up-card[data-state="checking"] .up-btn i { animation: none } }
 .home-footer a { color: var(--ink); text-decoration-color: var(--accent); text-underline-offset: 3px }
 
 /* ═══ EDITOR ═══ */

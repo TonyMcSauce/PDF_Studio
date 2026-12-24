@@ -250,3 +250,92 @@ test('load times on a returning visit', async ({ page }) => {
     console.log(`${delay} ms: median ${times.sort((a, b) => a - b)[2]} ms (${times.join(', ')})`);
   }
 });
+
+// The card at the bottom of the home screen
+const card = page => page.locator('#updateCard');
+const line = page => page.locator('#updateLine');
+
+test('checking for updates says when this is the newest version', async ({ page }) => {
+  await firstVisit(page);
+  await expect(line(page)).toContainText('New versions arrive on their own');
+  site.delay = 300;
+  await page.click('#updateCheck');
+  await expect(card(page)).toHaveAttribute('data-state', 'checking');
+  await expect(page.locator('#updateCheck')).toHaveAttribute('aria-disabled', 'true');
+  await expect(line(page)).toHaveText('You have the newest version.');
+  await expect(page.locator('#updateCheck')).toHaveText('Check again');
+  await expect(page.locator('#updateCheck')).toBeFocused();           // a keyboard keeps its place
+});
+
+test('checking for updates finds a release, answers in one place, and updates after asking about unsaved work', async ({ page }) => {
+  await firstVisit(page);
+  release(V + 1);
+  await page.click('#updateCheck');
+  await expect(line(page)).toHaveText(`Version ${V + 1} is ready. Updating reloads the app.`, { timeout: 30000 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('#updateNotice')).toHaveCount(0);
+  await page.evaluate(() => { showEditor('txttopdf'); $('txtInput').value = 'my notes'; showHome(); });
+  await page.click('#updateCheck');
+  await expect(line(page)).toContainText('unsaved work in TXT to PDF');
+  expect(await running(page)).toEqual([V, 0, 0, 0]);
+  await Promise.all([page.waitForEvent('load'), page.click('#updateCheck')]);
+  await expect.poll(() => running(page).catch(() => null), { timeout: 15000 }).toEqual(all(V + 1));
+});
+
+test('after "Later" the card still offers the new version', async ({ page }) => {
+  await firstVisit(page);
+  release(V + 1);
+  await page.goto(site.url);
+  await page.click('.update-later', { timeout: 30000 });
+  await expect(page.locator('#updateNotice')).toHaveCount(0);
+  await expect(card(page)).toHaveAttribute('data-state', 'ready');
+  await Promise.all([page.waitForEvent('load'), page.click('#updateCheck')]);
+  await expect.poll(() => running(page).catch(() => null), { timeout: 15000 }).toEqual(all(V + 1));
+});
+
+test('checking for updates always ends, with the reason and a way to try again', async ({ page, context }) => {
+  await firstVisit(page);
+  await context.setOffline(true);
+  await page.click('#updateCheck');
+  await expect(line(page)).toContainText('offline');
+  await expect(page.locator('#updateCheck')).toHaveText('Try again');
+  await context.setOffline(false);
+  site.gone.add('js/version.js');
+  await page.click('#updateCheck');
+  await expect(line(page)).toContainText('Couldn’t check just now');
+  site.gone.clear(); site.silent = true;                              // the server never answers
+  await page.click('#updateCheck');
+  await expect(card(page)).toHaveAttribute('data-state', 'checking');
+  await expect(line(page)).toContainText('Couldn’t check just now', { timeout: 20000 });
+  site.silent = false;
+  release(V + 1); site.gone.add('js/text.js');                        // a release that cannot be saved whole
+  await page.click('#updateCheck');
+  await expect(line(page)).toContainText('didn’t finish downloading', { timeout: 30000 });
+  site.gone.clear();
+  await page.click('#updateCheck');
+  await expect(card(page)).toHaveAttribute('data-state', 'ready', { timeout: 30000 });
+});
+
+test('leaving the home screen while a release downloads shows the notice instead', async ({ page }) => {
+  await firstVisit(page);
+  release(V + 1); site.delay = 700;
+  await page.click('#updateCheck');
+  await expect(line(page)).toContainText('Getting version');
+  await page.evaluate(() => showEditor('merge'));
+  await expect(page.locator('.update-title')).toHaveText(`Version ${V + 1} is ready`, { timeout: 30000 });
+});
+
+test('without a service worker the card still checks, and nothing breaks', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => { delete Navigator.prototype.serviceWorker; });
+  await page.goto(site.url);
+  await page.click('#updateCheck');
+  await expect(line(page)).toHaveText('You have the newest version.');
+  release(V + 1);
+  await page.click('#updateCheck');
+  await expect(line(page)).toContainText(`Version ${V + 1} is ready`);
+  await Promise.all([page.waitForEvent('load'), page.click('#updateCheck')]);
+  expect(await running(page)).toEqual(all(V + 1));
+  expect(errors).toEqual([]);
+});
