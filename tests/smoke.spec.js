@@ -2760,6 +2760,7 @@ test('the main button on what is new opens the tool it talks about, and the card
   await page.click('#homeBtn');
   await expect(page.locator('#homeScreen')).toBeVisible();
   await expect(page.locator('#newsCard')).toBeHidden();
+  allowServerOnly();
 });
 
 test('what is new stays out of the way on a first visit and when nothing changed', async ({ page, browser }) => {
