@@ -77,7 +77,7 @@ async function wsLoad(picked) {
     const src = await openPdfSource(file, 'edit');
     await wsUseSource(src, await src.doc.getData());
   } catch (e) {
-    if (e && e.name === 'PasswordException') toast('This PDF is locked. Use Unlock PDF first.', 'error');
+    if (e && e.name === 'PasswordException') toast('This PDF is password protected. Open it with Unlock PDF first, then add the unlocked copy here.', 'error', 7000);
     else { console.warn(e); toast(friendlyError(e, 'open this PDF'), 'error'); }
   } finally { loading(false); }
 }
@@ -797,7 +797,7 @@ function wsPlacePicture(kind, src, ratio, label, wFrac, cx, cy, thumb) {
 function wsPlaceImage(fx, fy) {
   if (!WS.pendingImage) { toast('Choose a picture first.', 'error'); return; }
   const im = WS.pendingImage;
-  wsPlacePicture('image', im.src, im.ratio, 'Image: ' + wsClip(im.name, 30), 0.25, fx, fy, im.thumb);
+  wsPlacePicture('image', im.src, im.ratio, 'Image: ' + im.name, 0.25, fx, fy, im.thumb);
   WS.pendingImage = null; WS.tool = 'select'; wsRenderPanels();       // placed: back to Select so the picture can be moved straight away
 }
 function wsPlaceSign(fx, fy) {
@@ -807,7 +807,7 @@ function wsPlaceSign(fx, fy) {
 $('wsImageInput').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
-  if (!/^image\//.test(file.type)) { toast('Please choose a picture file.', 'error'); return; }
+  if (!/^image\//.test(file.type)) { toast(`${file.name} is not a picture. Please choose a photo, such as a JPG or PNG.`, 'error'); return; }
   if (!okSize(file)) return;
   try {
     const src = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(file); });

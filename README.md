@@ -81,6 +81,7 @@ A page is flattened to an image in only two cases (Redact only when you choose t
 index.html            Layout and markup
 style.css             "Proof Room" design system (light and dark themes)
 js/core.js            Config, state, helpers, rendering, preview, buildPdf()
+js/news.js            What's new card on the home screen: add an entry with every release
 js/shell.js           Tool rail position and the header promise for each tool
 js/finder.js          Tool search on the home screen
 js/carry.js           The open file following from tool to tool, and what is not saved yet

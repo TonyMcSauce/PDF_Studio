@@ -165,12 +165,12 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const lookFor = name => `Look for ${name} where your browser saves downloads.`;
 const NEXT_DOWNLOAD = 'When you are ready, choose Download PDF.';
 function okSize(f) {
-  if (f.size / 1048576 > CFG.MAX_MB) { toast(`Too large (max ${CFG.MAX_MB} MB).`, 'error'); return false; }
+  if (f.size / 1048576 > CFG.MAX_MB) { toast(`${f.name} is ${fmtSize(f.size)}. The limit is ${CFG.MAX_MB} MB, so please choose a smaller file.`, 'error', 7000); return false; }
   return true;
 }
 function okPage(n) {
   if (!Number.isFinite(n) || n < 1 || n > S.totalPages) {
-    toast(`Page must be 1 to ${S.totalPages}.`, 'error'); return false;
+    toast(S.totalPages === 1 ? 'This PDF has one page, so please enter 1.' : `Please enter a page from 1 to ${S.totalPages}.`, 'error'); return false;
   }
   return true;
 }

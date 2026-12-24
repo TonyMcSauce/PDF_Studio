@@ -179,6 +179,45 @@ a { color: inherit }
 .home-screen { flex: 1; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth }
 .home-screen > * { max-width: 1240px; margin-left: auto; margin-right: auto; padding-left: clamp(20px, 5vw, 56px); padding-right: clamp(20px, 5vw, 56px) }
 
+/* what's new: one card after an update (js/news.js) */
+.news { padding-top: clamp(16px, 3vh, 28px) }
+.news-card {
+  display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; gap: 8px 26px; align-items: start;
+  padding: 16px 24px 16px 20px; background: var(--surface); border: 1.5px solid var(--ink); border-radius: var(--rl);
+  animation: rise .6s var(--ease) both;
+}
+.news-art svg { display: block; width: 124px; height: 112px }
+.news-kicker { font: 500 .7rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-deep) }
+.news-title { margin: 8px 0 6px; font: 400 1.9rem/1.05 var(--display); letter-spacing: -.01em; text-wrap: balance }
+.news-line { color: var(--muted); line-height: 1.5; text-wrap: pretty }
+.news-more summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; font-weight: 600; font-size: .9rem }
+.news-more summary::-webkit-details-marker { display: none }
+.news-more summary::after { content: ''; width: 7px; height: 7px; margin-top: -4px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg) }
+.news-more[open] summary::after { margin-top: 4px; transform: rotate(225deg) }
+.news-more ul { list-style: none; display: grid; gap: 8px; padding-bottom: 6px }
+.news-more li { padding-left: 14px; border-left: 2px solid var(--accent); color: var(--ink-soft); font-size: .92rem; line-height: 1.45 }
+.news-actions { display: grid; gap: 4px; justify-items: stretch; padding-top: 6px }
+.news-actions .btn-primary { min-height: 46px; padding: 0 20px; white-space: nowrap }
+.news-ok { min-height: 44px; padding: 0 14px; border: none; background: none; color: var(--muted); font-weight: 600 }
+.news-ok:hover { color: var(--ink) }
+.n-back { fill: var(--surface-3); stroke: var(--rule-strong) }
+[data-theme="dark"] .n-back { fill: #d8cfbd }
+.n-paper { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5 }
+.n-red { fill: var(--accent) }
+.n-teal { fill: var(--teal) }
+.n-ink, .n-rule, .n-mark, .n-sign, .n-reach { fill: none; stroke-linecap: round; stroke-linejoin: round }
+.n-ink { stroke: var(--dim); stroke-width: 3.5 }
+.n-rule { stroke: var(--rule); stroke-width: 1.5 }
+.n-mark { stroke: var(--marker-bright); stroke-width: 5 }
+.n-sign { stroke: var(--accent); stroke-width: 2.2 }
+.n-reach { stroke: var(--ink); stroke-width: 2.2 }
+@media (max-width: 760px) {
+  .news-card { grid-template-columns: 96px minmax(0, 1fr); gap: 12px 16px; padding: 16px }
+  .news-art svg { width: 96px; height: 88px }
+  .news-title { font-size: 1.6rem }
+  .news-actions { grid-column: 1 / -1; grid-template-columns: 1fr auto; gap: 8px; padding-top: 0 }
+}
+
 /* hero */
 .hero {
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: clamp(24px, 5vw, 72px);
@@ -429,7 +468,8 @@ a { color: inherit }
   background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: var(--r);
 }
 .fi-icon { font-size: 1.3rem; color: var(--accent) }
-.fi-name { font-weight: 600; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+/* a file name is how people tell files apart, so it is never cut short */
+.fi-name { font-weight: 600; font-size: .88rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.25 }
 .fi-size { font-family: var(--mono); font-size: .7rem; color: var(--dim); margin-top: 2px }
 .fi-change {
   background: none; border: 1px solid var(--rule-strong); border-radius: var(--r); padding: 5px 10px;
@@ -1029,7 +1069,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .photo-badge:empty { display: none }
 .photo-spin { width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--plum); border-top-color: transparent; animation: spin .8s linear infinite }
 .photo-body { display: flex; flex-direction: column; gap: 5px; padding: 11px 12px 12px; min-width: 0 }
-.photo-name { font-weight: 600; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 4px }
+.photo-name { font-weight: 600; font-size: .86rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; padding-right: 4px }
 .photo-sub { font-family: var(--mono); font-size: .68rem; color: var(--dim) }
 .photo-result { font-family: var(--mono); font-size: .7rem; color: var(--success); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap }
 .photo-result b { font-weight: 600 }

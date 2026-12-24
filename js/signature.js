@@ -185,10 +185,10 @@ function sigDeactivate() {
 // Embed signature button
 async function sigApply() {
   const pages = S.toolPages['signature']; if (!pages?.length) return;
-  if (!SIG.boxEl) { toast('Place your signature on the page first.', 'error'); return; }
+  if (!SIG.boxEl) { toast('Your signature is not on the page yet. Draw it in the box, then drag it into place.', 'error'); return; }
 
   const px = sigCtx.getImageData(0, 0, sigCv.width, sigCv.height);
-  if (!px.data.some(v => v > 0)) { toast('Draw a signature first.', 'error'); return; }
+  if (!px.data.some(v => v > 0)) { toast('Please draw your signature in the box first.', 'error'); return; }
   if (showPage()) { hideToast(); return; }              // never sign out of sight: the strip above the page says what to do next
 
   // Convert box position to PDF coordinates

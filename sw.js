@@ -12,7 +12,7 @@ const CACHE = 'pdfstudio-v' + self.APP_VERSION;
 const SHELL = [
   './', './index.html', './style.css', './favicon.svg', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon.ico', './favicon-32.png', './favicon-96.png',
-  './js/version.js', './js/update.js', './js/theme-init.js', './js/core.js', './js/carry.js', './js/nav.js', './js/shell.js', './js/finder.js', './js/assemble.js', './js/annotate.js', './js/text.js', './js/watermark.js',
+  './js/version.js', './js/update.js', './js/news.js', './js/theme-init.js', './js/core.js', './js/carry.js', './js/nav.js', './js/shell.js', './js/finder.js', './js/assemble.js', './js/annotate.js', './js/text.js', './js/watermark.js',
   './js/pagenumbers.js', './js/redact.js', './js/signature.js', './js/image.js', './js/croppdf.js', './js/txttopdf.js', './js/workspace.js', './js/workspace-zoom.js', './js/server-client.js', './js/workspace-server.js', './js/server.js', './js/init.js',
   './js/imagekit.js', './js/photo.js', './js/pdftoimages.js',
   './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js', './vendor/pdf-lib/pdf-lib.min.js',

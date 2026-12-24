@@ -182,7 +182,7 @@ $('redactClearBtn').addEventListener('click', () => {
 // Apply, burn boxes into overlays using fractional coords → PDF space
 async function rdApply() {
   const pages = S.toolPages['redact']; if (!pages?.length) return;
-  if (!RD.boxes.length) { toast('Draw at least one box first.', 'error'); return; }
+  if (!RD.boxes.length) { toast('Drag across the page to cover what you want hidden, then apply.', 'error'); return; }
 
   loading(true, 'Applying redactions…');
   try {

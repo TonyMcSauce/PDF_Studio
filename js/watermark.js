@@ -206,7 +206,7 @@ async function wmApply() {
   const filter = $('wmPages').value;
 
   if (isImg && !desc.imgEl) { toast('Choose a watermark image first.', 'error'); return; }
-  if (!isImg && !desc.text.trim()) { toast('Enter watermark text.', 'error'); return; }
+  if (!isImg && !desc.text.trim()) { toast('Please type the words for your watermark first.', 'error'); return; }
 
   const pdfPage  = await pages[0].pdfJsDoc.getPage(pages[0].pageNum);
   const viewport = pdfPage.getViewport({ scale: 1 });

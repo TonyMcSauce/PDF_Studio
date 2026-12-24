@@ -379,7 +379,7 @@ test('split explains an invalid page list', async ({ page }) => {
   await expect(page.locator('#splitPageCount')).toContainText('3 pages');
   await page.fill('#splitPages', '9');
   await page.click('#splitBtn');
-  await expect(page.locator('#toast')).toContainText('Invalid page list');
+  await expect(page.locator('#toast')).toHaveText('Please use page numbers from 1 to 3, such as 1, 3 or 2-3, with the smaller number first in a range.');
 });
 
 /* ── Unlock PDF (server tool, server is mocked) ── */
@@ -2622,6 +2622,145 @@ test('a wrong password does not offer Try again', async ({ page }) => {
   await expect(page.locator('#toast')).toContainText('Incorrect password');
   await expect(page.locator('#toast .toast-action')).toHaveCount(0);           // the same password would fail again
   allowServerOnly();
+});
+
+/* ── File names in full, and messages that say what to do ── */
+const LONG = 'Tenancy_agreement_between_landlord_and_tenant_signed_final_version_2026_reviewed_copy';
+test.describe('a long file name', () => {
+  test.use({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+  for (const [tool, input, ext, name] of [
+    ['split', '#splitFileInput', 'pdf', '.fi-name'], ['pdftoword', null, 'pdf', '.fi-name'], ['unlock', '#unlockFileInput', 'pdf', '.fi-name'],
+    ['merge', '#mergeInput', 'pdf', '.merge-item-name'], ['imagestopdf', '#imgToPdfInput', 'jpg', '.img-to-pdf-item span'], ['resizeimg', '#resizeimgInput', 'jpg', '.photo-name'],
+  ]) test(`shows in full in ${tool} on the smallest phone`, async ({ page }) => {
+    const buffer = fs.readFileSync(ext === 'pdf' ? await makePdf('long', 2) : fixture('gps.jpg'));
+    if (['pdftoword', 'unlock'].includes(tool)) await quietServer(page);
+    await openTool(page, tool);
+    const file = { name: `${LONG}.${ext}`, mimeType: ext === 'pdf' ? 'application/pdf' : 'image/jpeg', buffer };
+    if (input) await page.setInputFiles(input, file); else await chooseFor(page, `${tool}UploadZone`, file);
+    const el = page.locator(`#panel-${tool} ${name}, .photo-stage ${name}, .preview-area ${name}`).first();
+    await expect(el).toHaveText(`${LONG}.${ext}`);
+    await expect(el).toBeVisible();
+    const m = await el.evaluate(e => ({ cutX: e.scrollWidth > e.clientWidth + 1, cutY: e.scrollHeight > e.clientHeight + 2, lines: e.clientHeight / parseFloat(getComputedStyle(e).lineHeight), page: document.documentElement.scrollWidth }));
+    expect(m).toMatchObject({ cutX: false, cutY: false, page: 320 });
+    expect(m.lines).toBeGreaterThan(1.5);
+    allowServerOnly();
+  });
+});
+
+test('a split range that does not fit the PDF says what would', async ({ page }) => {
+  await openTool(page, 'split');
+  await page.setInputFiles('#splitFileInput', await makePdf('three', 3));
+  await expect(page.locator('#splitPageCount')).toContainText('3 pages');
+  await page.fill('#splitFrom', '3'); await page.fill('#splitTo', '2');
+  await page.click('#splitBtn');
+  await expect(page.locator('#toast')).toHaveText('This PDF has 3 pages. Please choose a range from 1 to 3, with the smaller number first.');
+});
+
+test('deleting every page explains that one must stay, and nothing is lost', async ({ page }) => {
+  await openTool(page, 'pages');
+  await page.setInputFiles('#pagesFileInput', await makePdf('keep', 3));
+  await expect(page.locator('.page-thumb')).toHaveCount(3);
+  await page.click('#selectAllBtn');
+  await page.click('#deleteSelectedBtn');
+  await expect(page.locator('#toast')).toContainText('A PDF needs at least one page.');
+  await expect(page.locator('.page-thumb')).toHaveCount(3);
+});
+
+test('files that are not images are all named in one message, and the good one is kept', async ({ page }) => {
+  await openTool(page, 'imagestopdf');
+  const text = name => ({ name, mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await page.setInputFiles('#imgToPdfInput', [text('a.txt'), { name: 'gps.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(fixture('gps.jpg')) }, text('b.txt')]);
+  await expect(page.locator('#toast')).toHaveText('a.txt and b.txt are not images. Please choose photos, such as JPG or PNG.');
+  await expect(page.locator('.img-to-pdf-item')).toHaveCount(1);
+});
+
+test('no message in the code is vague', () => {
+  const dir = path.join(__dirname, '..', 'js');
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.js')))
+    for (const [, words] of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/(?:toast|userErr|srvErr)\(\s*([`'"][^\n]*)/g))
+      expect(words, f).not.toMatch(/^.(Invalid|Cannot|Error|Failed|Something went wrong|Not an?\b|Too large)/);
+});
+
+/* ── What's new: one card after an update, put away for good by either button ── */
+const VERSION = +fs.readFileSync(path.join(__dirname, '..', 'js', 'version.js'), 'utf8').match(/APP_VERSION = (\d+)/)[1];
+// Opens the app the way someone who last used version `seen` would find it. Set once, so a reload keeps what the app saved.
+async function homeAfter(page, seen, returning = true) {
+  await page.addInitScript(([s, back]) => {
+    if (s !== null && !sessionStorage.getItem('set')) { localStorage.setItem('pdfstudio-seen', s); sessionStorage.setItem('set', '1'); }
+    if (back) Object.defineProperty(navigator.serviceWorker, 'controller', { get: () => ({}) });
+  }, [seen, returning]);
+  await page.goto('/');
+}
+
+test('what is new shows once after an update, and Got it puts it away for good', async ({ page }) => {
+  await homeAfter(page, String(VERSION - 1));
+  await expect(page.locator('#newsCard')).toBeVisible();
+  await expect(page.locator('#newsTitle')).not.toBeEmpty();
+  await page.click('#newsOk');
+  await expect(page.locator('#newsCard')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('.btn-hero')).toBeVisible();
+  await expect(page.locator('#newsCard')).toBeHidden();
+});
+
+test('the main button on what is new opens the tool it talks about, and the card does not return', async ({ page }) => {
+  await homeAfter(page, String(VERSION - 1));
+  const go = await page.evaluate(() => newsFor(String(self.APP_VERSION - 1)).lead.go);
+  await page.click('#newsGo');
+  await expect(page.locator(`#panel-${go}`)).toHaveClass(/active/);
+  await page.click('#homeBtn');
+  await expect(page.locator('#homeScreen')).toBeVisible();
+  await expect(page.locator('#newsCard')).toBeHidden();
+});
+
+test('what is new stays out of the way on a first visit and when nothing changed', async ({ page, browser }) => {
+  await homeAfter(page, null, false);
+  await expect(page.locator('.btn-hero')).toBeVisible();
+  await expect(page.locator('#newsCard')).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('pdfstudio-seen'))).toBe(String(VERSION));   // so the next update is noticed
+  await page.reload();
+  await expect(page.locator('#newsCard')).toBeHidden();
+  const context = await browser.newContext(), back = await context.newPage();                       // someone from before the card existed
+  await homeAfter(back, null, true);
+  await expect(back.locator('#newsCard')).toBeVisible();
+  await context.close();
+});
+
+test('what is new shows only unseen releases, newest first, and never a long history', async ({ page }) => {
+  await page.goto('/');
+  const got = await page.evaluate(() => {
+    const list = [9, 10, 11, 8, 13].map(v => ({ v, title: `T${v}`, line: `L${v}.`, more: [`a${v}`, `b${v}`] }));
+    const show = seen => { const n = newsFor(seen, 11, list); return n && [n.lead.title, ...n.more]; };
+    return { behind: show('10'), far: show('8'), current: show('11'), none: show(null), bad: show('1x'), empty: show(''), future: show('99') };
+  });
+  const latest = ['T11', 'a11', 'b11'];
+  expect(got).toEqual({ behind: latest, far: ['T11', 'a11', 'b11', 'T10. L10.'], current: null, none: latest, bad: latest, empty: latest, future: latest });
+});
+
+test('every release in what is new has a drawing, a real tool and plain words, and the current version is there', async ({ page }) => {
+  await page.goto('/');
+  const list = await page.evaluate(() => NEWS.map(r => ({ v: r.v, art: !!NEWS_ART[r.art]?.draw, tool: !!document.getElementById(`panel-${r.go}`), words: [r.title, r.line, r.button, ...r.more] })));
+  expect(list[0].v).toBe(VERSION);
+  for (const r of list) {
+    expect(r).toMatchObject({ art: true, tool: true });
+    for (const w of r.words) expect(w).not.toMatch(/[\u2013\u2014!]| - /);
+  }
+});
+
+test.describe('what is new on a small phone', () => {
+  test.use({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+  test('fits, and every control answers a thumb', async ({ page }) => {
+    await homeAfter(page, String(VERSION - 2));
+    await page.click('.news-more summary');
+    await expect(page.locator('.news-more li').first()).toBeVisible();
+    const m = await page.evaluate(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect();
+      return { wide: document.documentElement.scrollWidth, art: box('.news-art svg').width, heights: ['#newsGo', '#newsOk', '.news-more summary'].map(s => box(s).height) };
+    });
+    expect(m.wide).toBe(320);
+    expect(m.art).toBe(96);
+    m.heights.forEach(h => expect(h).toBeGreaterThanOrEqual(44));
+  });
 });
 
 /* ── Phone feel: the page scrolls, targets are thumb sized, nothing animates layout ── */

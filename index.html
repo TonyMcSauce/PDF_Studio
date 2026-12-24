@@ -92,6 +92,23 @@
 <!-- HOME SCREEN                                    -->
 <!-- ═══════════════════════════════════════════════ -->
 <div id="homeScreen" class="home-screen">
+  <!-- Filled in by js/news.js, once after each update -->
+  <section id="newsCard" class="news hidden" aria-labelledby="newsTitle">
+    <div class="news-card">
+      <div class="news-art" aria-hidden="true"></div>
+      <div class="news-copy">
+        <p class="news-kicker">What's new</p>
+        <h2 id="newsTitle" class="news-title"></h2>
+        <p class="news-line"></p>
+        <details class="news-more"><summary></summary><ul></ul></details>
+      </div>
+      <div class="news-actions">
+        <button id="newsGo" type="button" class="btn-primary">Open <i class="fa-solid fa-arrow-right-long" aria-hidden="true"></i></button>
+        <button id="newsOk" type="button" class="news-ok">Got it</button>
+      </div>
+    </div>
+  </section>
+
   <section class="hero">
     <div class="hero-copy">
       <p class="kicker"><span class="kicker-dot" aria-hidden="true"></span>PDF Studio · Private by design</p>
@@ -1377,6 +1394,7 @@
 <script src="js/server-client.js" defer></script>
 <script src="js/workspace-server.js" defer></script>
 <script src="js/server.js" defer></script>
+<script src="js/news.js" defer></script>
 <script src="js/update.js" defer></script>
 <script src="js/photo.js" defer></script>
 <script src="js/pdftoimages.js" defer></script>
