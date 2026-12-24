@@ -30,7 +30,7 @@ document.addEventListener('keydown', e => {
 });
 
 /* ── INIT ── */
-showHome();
+navStart();                                            // home, or the tool in the address (js/nav.js)
 console.log('%c PDF Studio v' + (self.APP_VERSION || '?') + ' ','background:#e8452c;color:#fff7ea;font-size:1rem;padding:3px 12px;border-radius:2px');
 
 /* Offline support and the "new version" notice live in js/update.js */

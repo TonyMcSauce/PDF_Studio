@@ -55,12 +55,16 @@ const WS_HELP = {
 
 /* ── Opening and closing ── */
 function wsOpen() {
+  leaveHome(); leaveTools();
   hide($('homeScreen')); hide($('editorScreen')); show($('workspaceScreen')); show($('homeBtn'));
   S.activeTool = null;
   wsLockViewport(true);
   wsRenderPanels();
+  carryNote('edit');
+  navShown('edit');
+  wsCarryIn();
 }
-function wsExit() { hide($('workspaceScreen')); wsLockViewport(false); }
+function wsExit() { wsCloseTop(); hide($('workspaceScreen')); wsLockViewport(false); }
 
 /* ── Loading a PDF ── */
 async function wsLoad(file) {
@@ -68,25 +72,40 @@ async function wsLoad(file) {
   if (!okSize(file)) return;
   loading(true, 'Loading PDF…');
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
-    const old = WS.pages.length ? WS.pages[0].pdfJsDoc : null;
-    wsCloseDialog(false); wsCloseSign(); wsCloseNotice(false, false);
-    WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
-    wsDisarmChange();
-    WS.pages = Array.from({ length: doc.numPages }, (_, i) => ({ pdfJsDoc: doc, pageNum: i + 1, rotation: 0, overlays: [] }));
-    WS.cur = 0; WS.zoom = 1; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = file.name; WS.textCache = {};
-    WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
-    $('wsFileName').textContent = `${file.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
-    hide($('wsDrop')); show($('wsStage'));
-    wsBuildThumbs();
-    if (old && old !== doc) old.destroy().catch(() => {});             // free the previous document
-    await wsGoto(0);
-    wsChanged();
+    const src = await openPdfSource(file, 'edit');
+    await wsUseSource(src, await src.doc.getData());
   } catch (e) {
     if (e && e.name === 'PasswordException') toast('This PDF is locked. Use Unlock PDF first.', 'error');
     else { console.warn(e); toast(friendlyError(e, 'open this PDF'), 'error'); }
   } finally { loading(false); }
+}
+
+// The one way a document gets into the workspace: chosen here, or following the person from another tool
+async function wsUseSource(src, bytes) {
+  const doc = src.doc;
+  wsCloseDialog(false); wsCloseSign(); wsCloseNotice(false, false);
+  WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
+  wsDisarmChange();
+  WS.pages = sourcePages(src);
+  WS.cur = 0; WS.zoom = 1; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = src.name; WS.textCache = {};
+  WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
+  $('wsFileName').textContent = `${src.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
+  hide($('wsDrop')); show($('wsStage'));
+  wsBuildThumbs();
+  useSource('edit', src); followSource(src);                           // also frees the previous document if nothing else uses it
+  carryNote('edit');
+  await wsGoto(0);
+  wsChanged();
+}
+// An empty workspace opens with the PDF used last. Stays on this device, like every other way of opening one.
+async function wsCarryIn() {
+  const src = CARRY.src;
+  if (!src || WS.pages.length) return;
+  try {
+    const bytes = await src.doc.getData();
+    if (WS.pages.length || CARRY.src !== src || $('workspaceScreen').classList.contains('hidden')) return;     // they moved on
+    await wsUseSource(src, bytes);
+  } catch (e) { console.warn(e); }                                     // the empty workspace still asks for a file
 }
 
 /* ── Pages ── */
@@ -862,13 +881,16 @@ document.addEventListener('keydown', e => {
   else if (e.shiftKey && i === 0) { e.preventDefault(); f[f.length - 1].focus(); }
   else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
 });
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (wsChoice) { e.preventDefault(); wsEndChoice('cancel'); }
-  else if (!$('wsNotice').classList.contains('hidden')) { e.preventDefault(); wsCloseNotice(false); }
-  else if (!$('wsSignDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseSign(); }
-  else if (!$('wsDialog').classList.contains('hidden')) { e.preventDefault(); wsCloseDialog(); }
-});
+// Closes whichever dialog is open, as its Cancel would. True if there was one. Escape and the Back button both use it.
+function wsCloseTop() {
+  if (wsChoice) wsEndChoice('cancel');
+  else if (!$('wsNotice').classList.contains('hidden')) wsCloseNotice(false);
+  else if (!$('wsSignDialog').classList.contains('hidden')) wsCloseSign();
+  else if (!$('wsDialog').classList.contains('hidden')) wsCloseDialog();
+  else return false;
+  return true;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && wsCloseTop()) e.preventDefault(); });
 
 /* ── Edit text: the server notice and line detection ── */
 let wsNoticeAnswer = null;                       // resolves true or false when the notice is answered
@@ -1150,6 +1172,7 @@ async function wsRunDownloadFor(bytes, name) {
   for (;;) {
     if (WS.bytes !== bytes) return;                          // another PDF was opened: this result is no longer wanted
     loading(true, 'Building PDF…');
+    const mark = toolMark('edit');
     let out;
     try { out = await wsExport({ skipServer }); }
     catch (e) {
@@ -1168,6 +1191,7 @@ async function wsRunDownloadFor(bytes, name) {
     if (WS.bytes !== bytes) return;
     if (out.report.length && (await wsShowReport(out.report)) !== 'go') return;
     dlBytes(out.bytes, name.replace(/\.pdf$/i, '') + '-edited.pdf');
+    if (!skipServer || !wsEditJobs().edits.length) CARRY.saved.edit = mark;       // text edits left out are still only here
     toast('Downloaded. Your changes are still here if you want to keep editing.', 'success');
     return;
   }

@@ -180,31 +180,6 @@ function sigDeactivate() {
   $('addSigBtn').disabled = true;
 }
 
-// Hook into tool switching
-document.querySelectorAll('.tool-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (btn.dataset.panel === 'signature') {
-      setTimeout(() => { if (S.toolPages['signature']?.length) sigActivate(); }, 50);
-    } else {
-      sigDeactivate();
-    }
-  });
-});
-
-// Hook PDF load
-const _origWirePdfSig = wirePdfUpload;
-(function() {
-  const obs = new MutationObserver(() => {
-    if (!$('signatureControls').classList.contains('hidden') && S.activeTool === 'signature' && !SIG.active) {
-      sigActivate();
-    }
-  });
-  obs.observe($('signatureControls'), { attributes:true, attributeFilter:['class'] });
-})();
-
-// Re-sync layer position on page change
-const _sigPreviewHook = previewMain;
-
 // Embed signature button
 $('addSigBtn').addEventListener('click', async () => {
   const pages = S.toolPages['signature']; if (!pages?.length) return;
