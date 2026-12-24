@@ -4011,6 +4011,8 @@ for (const [width, height] of [[390, 844], [375, 667]]) {
       await expect(page.locator('#addSigBtn')).toHaveText(/^\s*Embed Signature$/, { useInnerText: true });
       const box = await page.locator('.sig-box').boundingBox(), bar = await page.locator('#previewFooter').boundingBox();
       expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+      await expect(page.locator('#toast')).toBeHidden({ timeout: 500 });               // no notice on top of what is about to be dragged
+      expect(await page.evaluate(() => getComputedStyle($('previewCanvas').parentElement, '::before').content)).toBe('"Drag your signature into place"');
       await page.mouse.move(box.x + 20, box.y + 8); await page.mouse.down();
       await page.mouse.move(box.x + 60, box.y - 40, { steps: 5 }); await page.mouse.up();
       await page.click('#addSigBtn');
@@ -4023,6 +4025,15 @@ for (const [width, height] of [[390, 844], [375, 667]]) {
       expect(Math.abs(o[0].x - (595 * 0.05 + 40 * scale))).toBeLessThan(6);             // where it was dragged to
       const ink = await renderStats(page, out, [Math.round(o[0].x), Math.round(o[0].y), 178, 84]);
       expect(ink.dark).toBeGreaterThan(0);
+    });
+
+    test('the style bar of a text box fits on the screen the first time it opens', async ({ page }) => {
+      await reachOpen(page, 'text', await makePdf('bar', 1));
+      const layer = await page.locator('#textBoxLayer').boundingBox();
+      await page.mouse.click(layer.x + layer.width / 2, layer.y + 200);
+      const bar = await page.locator('#tbFloatBar').boundingBox();
+      expect(bar.x).toBeGreaterThanOrEqual(4);
+      expect(bar.x + bar.width).toBeLessThanOrEqual(page.viewportSize().width - 8);
     });
 
     test('Watermark from start to finish, from the pinned bar', async ({ page }) => {

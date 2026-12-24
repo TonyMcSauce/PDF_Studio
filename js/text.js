@@ -74,6 +74,8 @@ function tbCheckEnter() {
 // ── Float bar positioning ─────────────────────────
 function tbPositionBar(boxEl) {
   const fb = tbFB(); if (!fb) return;
+  fb.classList.remove('hidden');                      // shown first, or it has no size to measure
+  fb.style.left = '0px';
   const br  = boxEl.getBoundingClientRect();
   const fbH = fb.offsetHeight || 42;
   const fbW = fb.offsetWidth  || 310;
@@ -84,7 +86,6 @@ function tbPositionBar(boxEl) {
   if (left + fbW > window.innerWidth - 8) left = window.innerWidth - fbW - 8;
   fb.style.top  = Math.max(4, top) + 'px';
   fb.style.left = Math.max(4, left) + 'px';
-  fb.classList.remove('hidden');
 }
 function tbHideBar() { tbFB()?.classList.add('hidden'); }
 

@@ -904,9 +904,10 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   /* where the first thing to do is in the panel (draw a signature, choose an image), the panel leads and the page follows */
   .app-layout:has(.panel-first.active) .preview-area { order: 1 }
   /* say what a finger does on the page, in a strip above it so the words never cover the page */
-  .app-layout:has(.panel-draw.active, #panel-croppdf.active) .preview-canvas-wrap { padding-top: 44px }
+  .app-layout:has(.panel-draw.active, #panel-croppdf.active, #panel-signature.active) .preview-canvas-wrap { padding-top: 44px }
   .preview-canvas-wrap:has(> .redact-layer.active)::before { content: 'Drag over anything you want hidden' }
   .preview-canvas-wrap:has(> .crop-layer.active)::before { content: 'Drag to choose the area to keep' }
+  .preview-canvas-wrap:has(.sig-box)::before { content: 'Drag your signature into place' }
   .sig-toolbar .range-input { width: 100px }
   /* The pinned bar: the open tool's own button first, then Download PDF. js/shell.js brings the button here. */
   .preview-footer {

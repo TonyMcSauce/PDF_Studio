@@ -189,7 +189,7 @@ async function sigApply() {
 
   const px = sigCtx.getImageData(0, 0, sigCv.width, sigCv.height);
   if (!px.data.some(v => v > 0)) { toast('Draw a signature first.', 'error'); return; }
-  if (showPage()) { toast('Drag your signature into place, then choose Embed Signature.', 'info'); return; }   // never sign out of sight
+  if (showPage()) { hideToast(); return; }              // never sign out of sight: the strip above the page says what to do next
 
   // Convert box position to PDF coordinates
   const cv      = $('previewCanvas');
