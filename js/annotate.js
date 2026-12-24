@@ -28,13 +28,13 @@ function exitAnnotateMode(){
 function redrawAnnoteLayer(){
   const ctx=dl.getContext('2d'); ctx.clearRect(0,0,dl.width,dl.height);
   const sc=CFG.PREVIEW_SCALE*S.zoom;
-  S.annoteStrokes.forEach(o=>drawAnnotation(ctx,o,sc));
+  S.annoteStrokes.forEach(o=>{ if(o.page===S.curPage) drawAnnotation(ctx,o,sc); });   // a stroke belongs to the page it was drawn on
 }
 /* Pointer events cover mouse, pen and finger with one code path */
 function endStroke(){
   if(!S.annoteDrawing)return;
   S.annoteDrawing=false;
-  if(S.annoteCurStroke){S.annoteStrokes.push(S.annoteCurStroke);S.annoteCurStroke=null;}
+  if(S.annoteCurStroke){S.annoteCurStroke.page=S.curPage;S.annoteStrokes.push(S.annoteCurStroke);S.annoteCurStroke=null;}
   redrawAnnoteLayer();
 }
 dl.addEventListener('pointerdown',e=>{
@@ -58,13 +58,16 @@ dl.addEventListener('pointerup',endStroke);
 dl.addEventListener('pointercancel',endStroke);
 $('annotateUndoBtn').addEventListener('click',()=>{S.annoteStrokes.pop();redrawAnnoteLayer();});
 $('annotateClearBtn').addEventListener('click',()=>{S.annoteStrokes=[];redrawAnnoteLayer();});
-$('annotateApplyBtn').addEventListener('click',async()=>{
+async function annotateApply(){
   const pages=S.toolPages['annotate']; if(!pages?.length)return;
   const pgNum=S.curPage;
   if(pgNum<1||pgNum>pages.length){toast(`Page must be 1 to ${pages.length}.`,'error');return;}
   if(!S.annoteStrokes.length){toast('Draw something on the page first, then apply it.','info');return;}
-  pages[pgNum-1].overlays.push(...S.annoteStrokes);
+  const drawn=[...new Set(S.annoteStrokes.map(o=>o.page))].sort((a,b)=>a-b);
+  S.annoteStrokes.forEach(o=>pages[o.page-1].overlays.push(o));
   S.annoteStrokes=[]; exitAnnotateMode();
   await previewMain(pgNum); enterAnnotateMode();
-  toast(`Your drawing is on page ${pgNum}. ${NEXT_DOWNLOAD}`,'success',6000);
-});
+  toast(`Your drawing is on ${drawn.length===1?'page':'pages'} ${drawn.join(', ')}. ${NEXT_DOWNLOAD}`,'success',6000);
+  return true;
+}
+$('annotateApplyBtn').addEventListener('click',annotateApply);

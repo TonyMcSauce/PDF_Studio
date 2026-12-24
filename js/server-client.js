@@ -77,7 +77,7 @@ function srvWarmUp() { srvWake().catch(() => {}); }
 const SRV_HINT = {
   waking: 'It rests when nobody has used it for a while. Waking it can take up to a minute, and then it stays quick while you work.',
   retrying: 'The converter was still starting up, so we are sending your file once more.',
-  working: 'Your file is processed in memory and deleted as soon as the result is back.',
+  working: 'Your file is kept only while it is being worked on, and deleted as soon as the result is back.',
   slow: 'Bigger files take longer. You can keep waiting, or cancel and try a smaller file.',
 };
 function srvFmtTime(s) { return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }

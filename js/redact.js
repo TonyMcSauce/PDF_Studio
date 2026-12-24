@@ -176,7 +176,7 @@ $('redactClearBtn').addEventListener('click', () => {
 });
 
 // Apply, burn boxes into overlays using fractional coords → PDF space
-$('redactApplyBtn').addEventListener('click', async () => {
+async function rdApply() {
   const pages = S.toolPages['redact']; if (!pages?.length) return;
   if (!RD.boxes.length) { toast('Draw at least one box first.', 'error'); return; }
 
@@ -204,8 +204,10 @@ $('redactApplyBtn').addEventListener('click', async () => {
     rdUpdateList();
     await previewMain(S.curPage);
     toast(`Covered ${plural(n, 'area')}. Choose Download PDF to remove what is underneath for good.`, 'success', 6000);
+    return true;
   } finally { loading(false); }
-});
+}
+$('redactApplyBtn').addEventListener('click', rdApply);
 
 // Hook into enterRedactMode / exitRedactMode
 function enterRedactMode() { rdEnter(); }

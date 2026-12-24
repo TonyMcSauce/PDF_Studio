@@ -211,15 +211,15 @@ $('wmClearBtn').addEventListener('click', async () => {
   wmUpdateUndoBtns();
   toast('All watermarks removed.', 'success');
 });
-$('wmBtn').addEventListener('click', async () => {
+async function wmApply() {
   const pages = S.toolPages['watermark'];
   if (!pages?.length) return;
 
   const desc   = wmGetDesc();
-  const isImg  = !!desc.imgEl;
+  const isImg  = !$('wmImageTab').classList.contains('hidden');
   const filter = $('wmPages').value;
 
-  if (isImg && !desc.imgEl) { toast('Select a watermark image.', 'error'); return; }
+  if (isImg && !desc.imgEl) { toast('Choose a watermark image first.', 'error'); return; }
   if (!isImg && !desc.text.trim()) { toast('Enter watermark text.', 'error'); return; }
 
   const pdfPage  = await pages[0].pdfJsDoc.getPage(pages[0].pageNum);
@@ -245,7 +245,9 @@ $('wmBtn').addEventListener('click', async () => {
     wmUpdateUndoBtns();
     if (marked) toast(`Watermark added to ${plural(marked, 'page')}. ${NEXT_DOWNLOAD}`, 'success', 6000);
     else toast(`This PDF has no ${filter} pages, so nothing was added.`, 'info');
+    return true;
   } finally {
     loading(false);
   }
-});
+}
+$('wmBtn').addEventListener('click', wmApply);

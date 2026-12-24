@@ -206,7 +206,7 @@ const _origWirePdfSig = wirePdfUpload;
 const _sigPreviewHook = previewMain;
 
 // Embed signature button
-$('addSigBtn').addEventListener('click', async () => {
+async function sigApply() {
   const pages = S.toolPages['signature']; if (!pages?.length) return;
   if (!SIG.boxEl) { toast('Place your signature on the page first.', 'error'); return; }
 
@@ -240,7 +240,9 @@ $('addSigBtn').addEventListener('click', async () => {
   S.activeTool = prevTool;
   sigUpdateBtns();
   toast(`Signature added to page ${S.curPage}. ${NEXT_DOWNLOAD}`, 'success', 6000);
-});
+  return true;
+}
+$('addSigBtn').addEventListener('click', sigApply);
 
 // Undo / Clear
 $('sigUndoBtn').addEventListener('click', async () => {

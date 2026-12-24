@@ -55,7 +55,7 @@ function pnUpdateUndoBtn() {
   $('pnClearBtn').disabled = !hasAny;
 }
 
-$('pnBtn').addEventListener('click', async () => {
+async function pnApply() {
   const pages = S.toolPages['pagenumbers']; if (!pages?.length) return;
   loading(true, 'Adding page numbers…');
   try {
@@ -67,8 +67,10 @@ $('pnBtn').addEventListener('click', async () => {
     await previewMain(S.curPage);
     pnUpdateUndoBtn();
     toast(`Page numbers added to ${plural(pages.length, 'page')}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+    return true;
   } finally { loading(false); }
-});
+}
+$('pnBtn').addEventListener('click', pnApply);
 
 $('pnUndoBtn').addEventListener('click', async () => {
   const pages = S.toolPages['pagenumbers']; if (!pages?.length) return;

@@ -511,6 +511,7 @@ async function previewMain(pg) {
     if (typeof tbSyncToPage === 'function') tbSyncToPage(pg);
     if (typeof imSync === 'function') imSync();
     if (typeof cpSync === 'function') cpSync();
+    if (S.activeTool === 'annotate') redrawAnnoteLayer();       // resizing the layer wiped what was not applied yet
 
     // Keep watermark preview canvas in sync
     const wmc = $('wmPreviewCanvas');
@@ -804,11 +805,25 @@ function withCancel(txt, run) {
 // Lets the screen repaint and taps get through. The timer covers tabs where frames are held back.
 const nextFrame = () => new Promise(res => { setTimeout(res, 60); requestAnimationFrame(() => setTimeout(res)); });
 
+/* Copies one page. doc.copyPages would start afresh on every call and repeat whatever the pages share, such as
+   fonts and a logo, once per page. Keeping one copier per source file stores those once. */
+function copyPageInto(doc, src, index, copiers) {
+  const { PDFObjectCopier, PDFPage, PDFName, PDFArray } = PDFLib;
+  let c = copiers.get(src);
+  if (!c || c.used.has(index)) copiers.set(src, c = { copier: PDFObjectCopier.for(src.context, doc.context), used: new Set() });   // a page used twice needs its own copy
+  c.used.add(index);
+  const node = c.copier.copy(src.getPage(index).node);
+  // Pages may share one list of drawing steps; give this page its own, so an overlay cannot land on the others
+  const steps = node.Contents();
+  if (steps instanceof PDFArray) node.set(PDFName.of('Contents'), steps.clone(doc.context));
+  return PDFPage.of(node, doc.context.register(node), doc);
+}
+
 /* job is optional, an AbortController from withCancel: it keeps the Cancel button up while pages are added */
 async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = null } = {}) {
   const { PDFDocument, degrees } = PDFLib;
   const doc = await PDFDocument.create();
-  const fonts = new Map();
+  const fonts = new Map(), copiers = new Map();
   let painted = 0;
   for (let i = 0; i < pageDescs.length; i++) {
     const d = pageDescs[i];
@@ -822,8 +837,7 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
     const overlays = liveOverlays(d);
     if (rasterize || overlays.some(o => o.type === 'redact')) { await addRasterPage(doc, d, quality); continue; }
 
-    const src = await libDocFor(d.pdfJsDoc);
-    const [page] = await doc.copyPages(src, [d.pageNum - 1]);
+    const page = copyPageInto(doc, await libDocFor(d.pdfJsDoc), d.pageNum - 1, copiers);
     const total = (((page.getRotation().angle + d.rotation) % 360) + 360) % 360;
     page.setRotation(degrees(total));
     doc.addPage(page);

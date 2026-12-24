@@ -3087,3 +3087,109 @@ test('tool search opens the first match with Enter and is empty again on return'
   await page.press('#toolSearch', 'Enter');
   await expect(page.locator('#workspaceScreen')).toBeVisible();
 });
+
+/* ── Download always matches the preview, and shared parts are stored once ── */
+const dragOn = async (page, sel, from, to) => {
+  await page.locator(sel).scrollIntoViewIfNeeded();
+  const b = await page.locator(sel).boundingBox();
+  await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1]);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * to[0], b.y + b.height * to[1], { steps: 6 });
+  await page.mouse.up();
+};
+const opened = async (page, tool, input, file) => {
+  await openTool(page, tool);
+  await page.setInputFiles(input, file);
+  await expect(page.locator('#downloadBtn')).toBeEnabled();
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.waitForTimeout(200);                                           // the tool's own layer switches on just after
+};
+
+test('redact: Download removes what is under boxes that were drawn but not applied', async ({ page }) => {
+  await opened(page, 'redact', '#redactFileInput', await makePdf('secret', 2));
+  await dragOn(page, '#redactLayer', [0.03, 0.03], [0.9, 0.12]);
+  await expect(page.locator('#redactBoxList .rdbox-item')).toHaveCount(1);
+  const texts = await pageTexts(await download(page, '#downloadBtn'));      // Apply was never pressed
+  expect(texts[0]).not.toContain('secret');
+  expect(texts[1]).toContain('secret page 2');
+});
+
+test('annotate: strokes stay with their own page and are in the download without Apply', async ({ page }) => {
+  await opened(page, 'annotate', '#annotateFileInput', await makePdf('notes', 2));
+  await dragOn(page, '#drawingLayer', [0.2, 0.3], [0.5, 0.32]);
+  await page.click('#nextPage');
+  await expect(page.locator('#pageIndicator')).toHaveText('2 / 2');
+  await dragOn(page, '#drawingLayer', [0.2, 0.3], [0.5, 0.32]);
+  await dragOn(page, '#drawingLayer', [0.2, 0.4], [0.5, 0.42]);
+  await download(page, '#downloadBtn');
+  expect(await page.evaluate(() => S.pages.map(p => p.overlays.length))).toEqual([1, 2]);
+});
+
+test('sign, watermark, page numbers and image: Download includes what is on screen, once', async ({ page }) => {
+  await opened(page, 'signature', '#signatureFileInput', await makePdf('sg', 1));
+  await dragOn(page, '#sigCanvas', [0.2, 0.3], [0.7, 0.6]);
+  await expect(page.locator('#addSigBtn')).toBeEnabled();
+  await download(page, '#downloadBtn');
+  await download(page, '#downloadBtn');
+  expect(await page.evaluate(() => S.pages[0].overlays.map(o => o.type))).toEqual(['signature']);
+
+  await page.evaluate(() => showEditor('watermark'));
+  await page.setInputFiles('#watermarkFileInput', await makePdf('wk', 1));
+  await page.fill('#wmText', 'DRAFTCOPY');
+  await page.waitForTimeout(200);
+  await download(page, '#downloadBtn');
+  let texts = await pageTexts(await download(page, '#downloadBtn'));
+  expect(texts[0].match(/DRAFTCOPY/g)).toHaveLength(1);
+
+  await page.evaluate(() => showEditor('pagenumbers'));
+  await page.setInputFiles('#pnFileInput', await makePdf('pn', 1));
+  await page.selectOption('#pnFormat', 'of');
+  texts = await pageTexts(await download(page, '#downloadBtn'));
+  expect(texts[0]).toContain('1 of 1');
+
+  await page.evaluate(() => showEditor('image'));
+  await page.setInputFiles('#pdfImageFileInput', await makePdf('im', 1));
+  await page.waitForTimeout(200);
+  await page.setInputFiles('#overlayImageInput', path.join(__dirname, '..', 'icon-192.png'));
+  await expect(page.locator('#addImageBtn')).toBeEnabled();
+  await download(page, '#downloadBtn');
+  expect(await page.evaluate(() => S.pages[0].overlays.map(o => o.type))).toEqual(['image']);
+});
+
+test('watermark: the Image tab with no picture chosen says what is missing', async ({ page }) => {
+  await opened(page, 'watermark', '#watermarkFileInput', await makePdf('noimg', 1));
+  await page.evaluate(() => { $('wmImageTab').classList.remove('hidden'); });
+  await page.click('#wmBtn');
+  await expect(page.locator('#toast')).toHaveText('Choose a watermark image first.');
+});
+
+test('merge: a picture shared by every page is stored once, and overlays stay on their own page', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  const noise = require('crypto').randomBytes(150000);
+  const shared = doc.context.register(doc.context.stream(noise, { Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, ColorSpace: 'DeviceGray', BitsPerComponent: 8 }));
+  const { PDFName } = require('pdf-lib');
+  const steps = doc.context.register(doc.context.obj([doc.context.register(doc.context.stream('q Q'))]));
+  for (let i = 0; i < 12; i++) {
+    const p = doc.addPage([400, 400]);
+    p.node.set(PDFName.of('Resources'), doc.context.obj({ XObject: { Logo: shared } }));
+    p.node.set(PDFName.of('Contents'), steps);                              // all pages share one list of drawing steps
+  }
+  const big = path.join(tmp, 'shared.pdf');
+  fs.writeFileSync(big, await doc.save());
+  await openMerge(page, [big, await makePdf('tiny', 1)]);
+  const out = await download(page, '#mergeBtn');
+  expect(await pageTexts(out)).toHaveLength(13);
+  expect(fs.statSync(out).size).toBeLessThan(fs.statSync(big).size * 1.3);
+
+  await page.evaluate(() => showEditor('pagenumbers'));
+  await page.setInputFiles('#pnFileInput', big);
+  await page.click('#pnBtn');
+  const texts = await pageTexts(await download(page, '#downloadBtn'));
+  expect(texts.map(t => t.trim())).toEqual(Array.from({ length: 12 }, (_, i) => String(i + 1)));
+});
+
+test('split: the same page listed in two merged copies still comes out right', async ({ page }) => {
+  const file = await makePdf('twice', 2);
+  await openMerge(page, [file, file]);
+  expect((await pageTexts(await download(page, '#mergeBtn'))).map(t => t.trim())).toEqual([1, 2, 1, 2].map(n => `twice page ${n} selectable`));
+});
