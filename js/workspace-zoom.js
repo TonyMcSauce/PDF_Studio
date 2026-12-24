@@ -53,7 +53,7 @@ async function wsRevealEdit(id) {
       await wsSetZoom(z, b ? b.left + b.width / 2 : null, b ? b.top + b.height / 2 : null);
     }
   }
-  wsScrollIntoClear(id);
+  if (it.cell) wsKeepCellInView(id); else wsScrollIntoClear(id);
 }
 
 // Scrolls so the object is in the upper part of what is visible (above the on-screen keyboard).

@@ -44,7 +44,7 @@ const WS_FONTS = {
 };
 
 const WS_HELP = {
-  edit:   ['Edit text', 'Tap or click a line of text to change its words. The server keeps the page\'s font when it can, otherwise a close match, and tells you what it used at Download.'],
+  edit:   ['Edit text', 'Tap or click a line of text, or a table cell, to change its words. The server keeps the page\'s font when it can, otherwise a close match, and tells you what it used at Download.'],
   select: ['Select', 'Pick a tool to start. All of them work on this same document, so you can add text, place images and redact without leaving.'],
   text:   ['Add text', 'Tap or click the page to place a text box, then type.'],
   image:  ['Image', 'Choose a picture, then tap or click the page to place it. Drag the round handle to move it and the square corner to resize.'],
@@ -90,7 +90,7 @@ async function wsUseSource(src, bytes) {
   wsDisarmChange();
   WS.pages = sourcePages(src);
   WS.cur = 0; WS.zoom = 1; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = src.name; WS.textCache = {};
-  WS.bytes = bytes; WS.lineCache = {}; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
+  WS.bytes = bytes; WS.lineCache = {}; WS.cell = null; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
   $('wsFileName').textContent = `${src.name} · ${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
   hide($('wsDrop')); show($('wsStage'));
   wsBuildThumbs();
@@ -295,7 +295,7 @@ function wsTextPanel(it) {
 function wsEditPanel(it) {
   const font = String(it.fontName || '').replace(/^[A-Z]{6}\+/, '') || 'unknown';
   const on = k => `aria-pressed="${!!it[k]}"`;
-  return `<h3>Edit text <span class="ws-badge ws-srv">Server</span></h3><p>Page font: ${escHtml(font)}, ${it.size} pt.</p>
+  return `<h3>Edit text <span class="ws-badge ws-srv">Server</span></h3><p>Page font: ${escHtml(font)}, ${wsPt(it.size)} pt.</p>
     <div class="ws-style-row"><button class="ws-btn" type="button" data-ws-edit-style="bold" ${on('bold')}><b>B</b></button><button class="ws-btn" type="button" data-ws-edit-style="italic" ${on('italic')}><i>I</i></button></div>
     <p id="wsFitNote" class="ws-warn" hidden>May not fit. The server will tell you at Download.</p>
     <p class="ws-note">The server keeps the page's font when it can, otherwise a close match, and tells you what it used at Download.</p>`;
@@ -319,7 +319,7 @@ function wsRenderPanels() {
   if (!WS.hold) wsRenderInspector();
   wsRenderChanges();
   $('wsStage').dataset.tool = WS.tool;
-  wsRenderHot();
+  wsRenderHot(); wsRenderCellBar();
   $('wsUndo').disabled = !WS.undo.length; $('wsRedo').disabled = !WS.redo.length;
   $('wsCount').textContent = String(WS.items.length); $('wsDownload').disabled = !WS.items.length;
   document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, i) => {
@@ -421,13 +421,15 @@ function wsRenderLayer() {
   have.forEach((el, id) => { if (!want.some(i => i.id === id)) { el.remove(); have.delete(id); } });
   want.forEach(it => {
     const el = have.get(it.id);
-    if (el) wsPatchObj(el, it); else layer.appendChild(wsMakeObj(it));
+    if (el) wsPatchObj(el, it); else { const made = layer.appendChild(wsMakeObj(it)); if (it.cell) wsFitCell(made, it); }
   });
   wsRenderHot();
 }
 function wsPlaceObj(el, it) {
   el.style.left = it.x * 100 + '%'; el.style.top = it.y * 100 + '%';
-  if (it.kind === 'textedit') { el.style.width = ''; el.style.minWidth = it.w * 100 + '%'; el.style.height = it.h * 100 + '%'; }     // grows as the new words get longer
+  if (it.kind === 'mark') el.classList.toggle('ws-rowmark', !!it.row);
+  if (it.cell) { /* wsShapeCell sizes it */ }
+  else if (it.kind === 'textedit') { el.style.width = ''; el.style.minWidth = it.w * 100 + '%'; el.style.height = it.h * 100 + '%'; }     // grows as the new words get longer
   else { el.style.width = it.w ? it.w * 100 + '%' : ''; el.style.height = it.h ? it.h * 100 + '%' : ''; }
   el.classList.toggle('sel', it.id === WS.selId);
 }
@@ -628,16 +630,18 @@ function wsApplyEdit(el, it) {
   t.style.fontFamily = WS_FONTS[family]; t.style.fontSize = `calc(${it.size * wsFitFactor(it)} * var(--ws-pt))`;
   t.style.color = it.color; t.style.fontWeight = it.bold ? '700' : '400'; t.style.fontStyle = it.italic ? 'italic' : 'normal';
   el.style.lineHeight = `calc(${it.h * it.ph} * var(--ws-pt))`; el.style.background = it.bg || '#fff';
-  el.querySelector('.ws-txt').setAttribute('aria-label', 'Edit this line. Original: ' + it.orig);
+  el.querySelector('.ws-txt').setAttribute('aria-label', `Edit this ${it.cell ? 'cell' : 'line'}. Original: ${it.orig || 'empty'}`);
+  if (it.cell) wsShapeCell(el, it);
 }
 function wsMakeEditSpan(it) {
   const t = document.createElement('span');
   t.className = 'ws-txt'; t.contentEditable = 'true'; t.spellcheck = false; t.textContent = it.text || '';
-  t.setAttribute('role', 'textbox');
+  t.setAttribute('role', 'textbox'); if (it.cell) t.enterKeyHint = 'next';
   t.addEventListener('focus', () => { wsPick(it.id); wsUpdateFitNote(it, t.textContent); });
   t.addEventListener('input', () => wsUpdateFitNote(it, t.textContent));
   t.addEventListener('keydown', e => {
-    if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); t.blur(); }
+    if (it.cell) wsCellKey(e);
+    else if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); t.blur(); }
   });
   t.addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s+/g, ' ')); });
   t.addEventListener('blur', e => {
@@ -652,11 +656,12 @@ function wsCommitEdit(it, t) {
   const text = wsPlain(t.textContent), top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === it.id && !it.committed;
   if (text === wsPlain(it.orig)) { if (fresh) wsDiscard(it.id); else if (it.text !== it.orig) wsRemove(it.id); else wsDiscard(it.id); return; }
   if (text === it.text) return;
-  const patch = { text, label: text ? 'Text edit: “' + wsClip(text, 34) + '”' : 'Remove line: “' + wsClip(wsPlain(it.orig), 30) + '”' };
+  const patch = { text, label: text ? 'Text edit: “' + wsClip(text, 34) + '”' : (it.cell ? 'Cleared: “' : 'Remove line: “') + wsClip(wsPlain(it.orig), 30) + '”' };
   if (fresh) { Object.assign(it, patch); it.committed = true; wsChanged(); }        // the first edit of a new line joins the step that created it; later edits are their own steps
   else wsUpdate(it.id, patch);
 }
 function wsMayNotFit(it, text) {
+  if (it.cell) { const el = wsObjEl(it.id), over = !!el && wsFitCell(el, it); $('wsCellNote').hidden = !over; return over; }
   const pg = WS.lineCache[it.page]; if (!pg) return false;
   const line = pg.lines.find(l => l.id === it.lineId); if (!line) return false;
   const [x0, y0, x1, y1] = line.bbox;
@@ -669,37 +674,47 @@ function wsMayNotFit(it, text) {
 function wsUpdateFitNote(it, text) {
   const note = $('wsFitNote'); if (note) note.hidden = !wsMayNotFit(it, wsPlain(text));
 }
+const wsPt = size => Math.round(size * 10) / 10;
+function wsCaretToEnd(t) { const s = getSelection(); s.selectAllChildren(t); s.collapseToEnd(); }
 async function wsEditLine(lineId) {
   const pg = WS.lineCache[WS.cur], line = pg && pg.lines.find(l => l.id === lineId);
   if (!line || !line.editable) return;
+  WS.cell = line.cell ? line.id : null;
   let it = WS.items.find(i => i.kind === 'textedit' && i.lineId === lineId), id;
   if (it) id = it.id;
   else {
     const [bx0, by0, bx1, by1] = line.bbox, frac = { x: bx0 / pg.width, y: by0 / pg.height, w: (bx1 - bx0) / pg.width, h: (by1 - by0) / pg.height };
     id = wsAdd({ kind: 'textedit', page: WS.cur, lineId, ...frac, orig: line.text, text: line.text, origin: line.origin, size: line.size, fit: line.fit, color: line.color,
-      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${line.size} pt`, bg: wsBgColor(frac, line.color) });
+      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', cell: line.cell, meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${wsPt(line.size)} pt`, bg: wsBgColor(frac, line.color) });
   }
   WS.selId = id; wsChanged();
   wsGrabFocus();                                              // iOS only opens the keyboard for focus gained inside the tap itself
   await wsRevealEdit(id);                                     // zoom so the text is easy to read, before the keyboard opens
-  const el = wsObjEl(id); if (el) { const t = el.querySelector('.ws-txt'); t.focus({ preventScroll: true }); wsScrollIntoClear(id); }
+  const el = wsObjEl(id); if (el) { const t = el.querySelector('.ws-txt'); t.focus({ preventScroll: true }); if (line.cell) { wsCaretToEnd(t); wsRenderCellBar(); wsKeepCellInView(id); } else wsScrollIntoClear(id); }
 }
 function wsRenderHot() {
   const hot = $('wsHot'); if (!hot) return;
   const pg = WS.tool === 'edit' ? WS.lineCache[WS.cur] : null;
   const edited = new Set(WS.items.filter(i => i.kind === 'textedit' && i.page === WS.cur).map(i => i.lineId));
   const lines = pg ? pg.lines.filter(l => !edited.has(l.id)) : [];
-  const sig = pg ? WS.cur + ':' + lines.map(l => l.id).join(',') : '';
+  const sig = pg ? WS.cur + ':' + lines.map(l => l.id).join(',') + '|' + WS.cell : '';
   if (hot.dataset.sig === sig) return;                              // nothing changed: leave the boxes alone so a click is never lost
-  hot.dataset.sig = sig; hot.innerHTML = '';
-  lines.forEach(l => {
-    const d = document.createElement('div'), [x0, y0, x1, y1] = l.bbox;
-    d.className = 'ws-line' + (l.editable ? '' : ' off'); d.dataset.lineId = l.id;
+  hot.dataset.sig = sig;
+  // Boxes that stay keep their element. Pressing on one box can save the words in another, and a box replaced between
+  // press and release would lose the tap.
+  const doc = WS.name + ':' + WS.cur, have = new Map(hot.dataset.doc === doc ? [...hot.children].map(d => [d.dataset.lineId, d]) : []);
+  hot.dataset.doc = doc;
+  const keep = lines.map(l => {
+    const d = have.get(l.id) || document.createElement('div'), [x0, y0, x1, y1] = l.bbox;
+    d.className = 'ws-line' + (l.editable ? '' : ' off') + (l.cell ? ' ws-incellbox' : '') + (l.id === WS.cell ? ' on' : ''); d.dataset.lineId = l.id;
     d.style.left = x0 / pg.width * 100 + '%'; d.style.top = y0 / pg.height * 100 + '%';
     d.style.width = (x1 - x0) / pg.width * 100 + '%'; d.style.height = (y1 - y0) / pg.height * 100 + '%';
-    if (l.editable) d.title = 'Click to edit this line'; else d.title = WS_OFF_WHY[l.reason] || 'This line cannot be edited';
-    hot.appendChild(d);
+    if (l.editable) d.title = l.cell ? 'Edit this cell' : 'Click to edit this line'; else d.title = WS_OFF_WHY[l.reason] || 'This line cannot be edited';
+    return d;
   });
+  const kept = new Set(keep);
+  [...hot.children].forEach(d => { if (!kept.has(d)) d.remove(); });
+  keep.forEach((d, i) => { if (hot.children[i] !== d) hot.insertBefore(d, hot.children[i] || null); });
 }
 $('wsHot').addEventListener('click', e => { const d = e.target.closest('.ws-line'); if (d && !d.classList.contains('off')) wsEditLine(d.dataset.lineId); });
 
@@ -926,7 +941,7 @@ async function wsEnsureLines() {
   try {
     const found = await wsServerLines(bytes, WS.name);
     if (WS.bytes !== bytes) return false;                              // another PDF was opened meanwhile
-    found.pages.forEach(pg => { WS.lineCache[pg.pageIndex] = pg; });
+    found.pages.forEach(pg => { WS.lineCache[pg.pageIndex] = wsWithCells(pg); });
     return true;
   } catch (e) {
     if (WS.bytes === bytes) {
@@ -1061,6 +1076,7 @@ function wsToOverlay(it, vp, imgEl) {
   }
   if (it.kind === 'image')  return { type: 'image', imgEl, opacity: 1, x, y, w, h };
   if (it.kind === 'sign')   return { type: 'signature', imgEl, x, y, w, h };
+  if (it.row) return { type: 'annotation', tool: 'highlight', solid: true, color: WS_ROW_COLOR, size: 1, x, y, w, h };
   if (it.kind === 'redact') return { type: 'redact', x, y, w, h, color: '#000000' };
   return { type: 'annotation', tool: 'highlight', color: '#ffe94d', size: 1, x, y, w, h };       // mark
 }
@@ -1147,7 +1163,7 @@ async function wsShowReport(report) {
   $('wsReportTitle').textContent = skipped.length ? `${skipped.length} edit${skipped.length === 1 ? '' : 's'} could not be applied` : 'What the server did';
   $('wsReportSub').textContent = skipped.length ? 'Those lines stay as they were. You can go back and shorten the new text, or download without them.' : 'Check this before you save.';
   $('wsReportList').innerHTML = report.map(r => {
-    const it = wsItemOfLine(r.id), name = it ? wsClip(wsPlain(it.orig), 40) : r.id;
+    const it = wsItemOfLine(r.id), name = it ? wsClip(wsPlain(it.orig) || wsPlain(it.text), 40) : r.id;
     return `<li class="${r.status === 'skipped' ? 'off' : ''}"><span class="ws-num">${r.status === 'skipped' || (r.missing || []).length ? '!' : '✓'}</span><span><strong>${it ? 'Page ' + (it.page + 1) + ': ' : ''}“${escHtml(name)}”</strong><br><span class="ws-hint">${escHtml(r.note || '')}</span></span></li>`;
   }).join('');
   $('wsReportBack').textContent = skipped.length ? 'Go back and shorten' : 'Keep editing';

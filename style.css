@@ -1219,6 +1219,21 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-image, .ws-sign { border: 1.5px dashed var(--accent); display: grid; place-items: center; background: rgba(120, 160, 210, .18); color: var(--dim) }
 .ws-image img, .ws-sign img { width: 100%; height: 100%; object-fit: fill; display: block; pointer-events: none }
 .ws-mark { background: rgba(255, 233, 77, .5); mix-blend-mode: multiply }
+.ws-stage[data-tool="edit"] .ws-mark { z-index: 2; pointer-events: none }   /* over an edited cell, and never in the way of a tap */
+.ws-rowmark { background: #ff0 }
+.ws-cell { display: flex; flex-direction: column }
+.ws-incellbox.on { outline: 2px solid var(--accent) }
+.ws-cellbar { position: fixed; z-index: 40; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: max-content; max-width: calc(100vw - 16px); padding: 6px; background: var(--surface); border: 1.5px solid var(--ink); border-radius: 12px; box-shadow: var(--shadow-lg) }
+.ws-cellbar.hidden { display: none }
+.ws-cellbar p { flex: 1 0 100%; padding: 4px 8px; text-align: center; font-size: .85rem; color: var(--danger) }
+.ws-cellbar button { min-width: 44px; height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: 600 .92rem var(--ui); white-space: nowrap; cursor: pointer; touch-action: manipulation }
+.ws-cellbar button:disabled { opacity: .3; cursor: default }
+.ws-cellbar .ws-rowbtn { display: inline-flex; align-items: center; gap: 8px; border-inline: 1px solid var(--rule); border-radius: 0; padding: 0 14px }
+.ws-rowink { width: 18px; height: 18px; border-radius: 4px; background: #ffe600; border: 1.5px solid var(--rule-strong) }
+.ws-cellbar .ws-rowbtn[aria-pressed="true"] { background: #ffe600; color: #1b1b1b; border-radius: 8px }
+.ws-cellbar .ws-celldone { color: var(--accent-deep) }
+@media (hover: hover) { .ws-cellbar button:not(:disabled):hover { background: var(--accent-soft) } .ws-cellbar .ws-rowbtn[aria-pressed="true"]:hover { background: #ffe600 } }
+@media (pointer: coarse) { .ws-incell .ws-zoombar { display: none } }
 .ws-txt { white-space: pre-wrap; display: block }
 .ws-obj.sel { outline: 2px solid var(--accent); outline-offset: 2px }
 .ws-obj.moving { box-shadow: 0 8px 20px -8px rgba(0, 0, 0, .45) }
@@ -1276,6 +1291,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-line.off { cursor: not-allowed; background: rgba(120, 120, 120, .12) }
 .ws-textedit { white-space: pre; overflow: visible }
 .ws-textedit .ws-txt { display: inline-block; min-width: 100%; white-space: pre; outline: none }
+.ws-textedit.ws-cell .ws-txt { display: block; min-width: 0; min-height: 1em; white-space: pre-wrap }
 .ws-textedit.sel { outline: 2px solid #0d9488; outline-offset: 1px }
 .ws-warn { color: #b45309; font-size: 12px; margin: 8px 0 }
 .ws-style-row { display: flex; gap: 6px; margin: 8px 0 }
