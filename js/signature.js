@@ -166,7 +166,7 @@ function sigLayerClick(e) {
   // Check ink
   const px = sigCtx.getImageData(0, 0, sigCv.width, sigCv.height);
   if (!px.data.some(v => v > 0)) {
-    toast('Draw your signature first, then click to place it.', 'info');
+    toast('Draw your signature first, then tap or click the page to place it.', 'info');
     return;
   }
   sigShowBox(cx, cy);
@@ -239,7 +239,7 @@ $('addSigBtn').addEventListener('click', async () => {
   await previewMain(S.curPage);
   S.activeTool = prevTool;
   sigUpdateBtns();
-  toast('Signature embedded!', 'success');
+  toast(`Signature added to page ${S.curPage}. ${NEXT_DOWNLOAD}`, 'success', 6000);
 });
 
 // Undo / Clear

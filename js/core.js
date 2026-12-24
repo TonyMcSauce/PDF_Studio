@@ -132,13 +132,18 @@ function fmtSize(b) {
   if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
   return (b / 1048576).toFixed(2) + ' MB';
 }
+/* How every success message counts things and says where a file went. We cannot see where a browser
+   puts a download (iPhones ask, others use a chosen folder), so we name the file and never the folder. */
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const lookFor = name => `Look for ${name} where your browser saves downloads.`;
+const NEXT_DOWNLOAD = 'When you are ready, choose Download PDF.';
 function okSize(f) {
   if (f.size / 1048576 > CFG.MAX_MB) { toast(`Too large (max ${CFG.MAX_MB} MB).`, 'error'); return false; }
   return true;
 }
 function okPage(n) {
   if (!Number.isFinite(n) || n < 1 || n > S.totalPages) {
-    toast(`Page must be 1–${S.totalPages}.`, 'error'); return false;
+    toast(`Page must be 1 to ${S.totalPages}.`, 'error'); return false;
   }
   return true;
 }
@@ -307,7 +312,7 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
         <i class="fa-solid fa-file-pdf fi-icon"></i>
         <div style="flex:1;min-width:0">
           <div class="fi-name">${escHtml(file.name)}</div>
-          <div class="fi-size">${fmtSize(file.size)} · ${doc.numPages} pages</div>
+          <div class="fi-size">${fmtSize(file.size)} · ${plural(doc.numPages, 'page')}</div>
         </div>
         <button class="fi-change" onclick="resetToolUpload('${toolName}','${inputId}','${zoneId}','${infoId}','${controlsId}')">Change</button>`;
       hide(zone); show(info);
@@ -334,7 +339,7 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
         if (toolName === 'croppdf') setTimeout(() => { if (typeof cpActivate==='function') cpActivate(); }, 50);
       }
       if (toolName === 'pdftoimages' && typeof piLoaded === 'function') piLoaded();
-      toast(`Loaded "${file.name}", ${doc.numPages} pages`, 'success');
+      toast(`Loaded "${file.name}", ${plural(doc.numPages, 'page')}.`, 'success');
     } catch (e) { console.error(e); toast(friendlyError(e, `open ${file.name}`), 'error'); }
     finally { loading(false); }
   }
@@ -611,7 +616,7 @@ function setPlaceMode(mode, btnId) {
     $('previewWrap').classList.add('placement-active');
     const b=$(btnId);
     if(b){b.classList.add('active-pick');b.innerHTML='<i class="fa-solid fa-xmark"></i> Cancel';}
-    toast('Click on the preview to set position.','info',3000);
+    toast('Tap or click the page to set the position.','info',3000);
   } else { clearPlacementOverlay(); }
 }
 

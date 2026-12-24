@@ -66,7 +66,7 @@ $('pnBtn').addEventListener('click', async () => {
     await Promise.all(jobs);
     await previewMain(S.curPage);
     pnUpdateUndoBtn();
-    toast('Page numbers added!', 'success');
+    toast(`Page numbers added to ${plural(pages.length, 'page')}. ${NEXT_DOWNLOAD}`, 'success', 6000);
   } finally { loading(false); }
 });
 

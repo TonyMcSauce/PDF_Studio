@@ -74,7 +74,7 @@ $('mergeBtn').addEventListener('click', async () => {
     const descs = S.mergeSources.flatMap(src =>
       Array.from({length:src.pdfJsDoc.numPages},(_,i)=>({pdfJsDoc:src.pdfJsDoc,pageNum:i+1,rotation:0,overlays:[]})));
     dlBytes(await buildPdf(descs), 'merged.pdf');
-    toast(`Merged ${S.mergeSources.length} PDFs. merged.pdf is in your Downloads.`, 'success');
+    toast(`Merged ${S.mergeSources.length} PDFs. ${lookFor('merged.pdf')}`, 'success', 6000);
   } catch(e) { console.error(e); toast(friendlyError(e, 'merge these PDFs'), 'error'); }
   finally { loading(false); }
 });
@@ -82,7 +82,7 @@ $('mergeBtn').addEventListener('click', async () => {
 /* ── SPLIT ── */
 function updateSplitHint() {
   const n = S.toolPages['split']?.length || 0;
-  $('splitPageCount').textContent = n ? `Document has ${n} pages` : '';
+  $('splitPageCount').textContent = n ? `Document has ${plural(n, 'page')}` : '';
   if (n) { $('splitTo').value=n; $('splitFrom').max=$('splitTo').max=n; }
 }
 /* "1, 3, 5-8" -> [1,3,5,6,7,8]. Blank gives [] (field not used), anything invalid gives null.
@@ -110,9 +110,9 @@ $('splitBtn').addEventListener('click', async () => {
   try {
     if (list.length) {
       dlBytes(await buildPdf(list.map(n => pages[n-1])), 'pages_selected.pdf');
-      toast(`${list.length} page${list.length === 1 ? '' : 's'} extracted!`,'success');
+      toast(`Extracted ${plural(list.length, 'page')}. ${lookFor('pages_selected.pdf')}`,'success',6000);
     } else {
-      dlBytes(await buildPdf(pages.slice(from-1,to)), `pages_${from}-${to}.pdf`); toast(`Pages ${from}–${to} extracted!`,'success');
+      dlBytes(await buildPdf(pages.slice(from-1,to)), `pages_${from}-${to}.pdf`); toast(`Extracted ${plural(to-from+1, 'page')}. ${lookFor(`pages_${from}-${to}.pdf`)}`,'success',6000);
     }
   }
   catch(e){ console.error(e); toast(friendlyError(e,'split this PDF'),'error'); }
@@ -138,7 +138,7 @@ $('compressBtn').addEventListener('click', async () => {
       toast('This PDF is already compact, so compressing would make it larger. Your original is unchanged.', 'info');
     } else {
       dlBytes(out, 'compressed.pdf');
-      toast(orig ? `Compressed: ${fmtSize(orig)} to ${fmtSize(out.byteLength)}` : 'Compressed PDF downloaded!', 'success');
+      toast(`Compressed${orig ? ` from ${fmtSize(orig)} to ${fmtSize(out.byteLength)}` : ' your PDF'}. ${lookFor('compressed.pdf')}`, 'success', 6000);
     }
   }
   catch(e){ console.error(e); toast(friendlyError(e,'compress this PDF'),'error'); }
@@ -176,7 +176,7 @@ function refreshImgToPdfList() {
     li.className = 'img-to-pdf-item';
     li.innerHTML = `<img src="${item.imgEl.src}" alt=""/>
       <span>${escHtml(item.name || item.file.name)}</span>
-      <button class="icon-btn danger" onclick="removeImgFile(${i})"><i class="fa-solid fa-xmark"></i></button>`;
+      <button class="icon-btn danger" type="button" onclick="removeImgFile(${i})" aria-label="Remove ${escHtml(item.name || item.file.name)}" title="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
     list.appendChild(li);
   });
   $('imgToPdfBtn').disabled = S.imgToPdfFiles.length === 0;
@@ -224,7 +224,7 @@ $('imgToPdfBtn').addEventListener('click', async () => {
       page.drawImage(img,{x:(pw-iw*sc)/2,y:(ph-ih*sc)/2,width:iw*sc,height:ih*sc});
     }
     dlBytes(await doc.save(),'images.pdf');
-    toast(`Converted ${S.imgToPdfFiles.length} image(s) to PDF!`,'success');
+    toast(`Put ${plural(S.imgToPdfFiles.length, 'image')} into one PDF. ${lookFor('images.pdf')}`,'success',6000);
   } catch(e){ console.error(e); toast(friendlyError(e,'turn these images into a PDF'),'error'); }
   finally { loading(false); }
 });
@@ -270,7 +270,7 @@ async function renderGrid() {
       // Update preview to show new page order
       const newCur = Math.min(S.curPage, p.length);
       previewMain(newCur);
-      toast('Reordered. Download to save.','info');
+      toast(`Page order changed. ${NEXT_DOWNLOAD}`,'info');
     }});
   } finally { loading(false); }
   updateGridBtns();
@@ -302,7 +302,7 @@ async function rotateSel(deg){
   S.selectedPgs.clear();
   await renderGrid();
   if(S.activeTool==='pages') previewMain(S.curPage);
-  toast(`Rotated ${n} ${n===1?'page':'pages'}.`,'success');
+  toast(`Rotated ${plural(n, 'page')}. ${NEXT_DOWNLOAD}`,'success');
 }
 $('rotateLeftBtn').addEventListener('click',()=>rotateSel(-90));
 $('rotateRightBtn').addEventListener('click',()=>rotateSel(90));

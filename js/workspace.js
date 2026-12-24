@@ -44,13 +44,13 @@ const WS_FONTS = {
 };
 
 const WS_HELP = {
-  edit:   ['Edit text', 'Click a line of text to change its words. The server keeps the page\'s font when it can, otherwise a close match, and tells you what it used at Download.'],
-  select: ['Select', 'Pick a tool on the left. All of them work on this same document, so you can add text, place images and redact without leaving.'],
-  text:   ['Add text', 'Click the page to place a text box, then type.'],
-  image:  ['Image', 'Choose a picture, then click the page to place it. Drag the round handle to move it and the square corner to resize.'],
-  redact: ['Redact', 'Click a line to redact it, or drag a box over anything else, such as a picture. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
-  sign:   ['Sign', 'Click where the signature should go. Draw it once and place it as often as you like.'],
-  mark:   ['Mark up', 'Click a line of text to highlight it. Click the highlight again to take it away.'],
+  edit:   ['Edit text', 'Tap or click a line of text to change its words. The server keeps the page\'s font when it can, otherwise a close match, and tells you what it used at Download.'],
+  select: ['Select', 'Pick a tool to start. All of them work on this same document, so you can add text, place images and redact without leaving.'],
+  text:   ['Add text', 'Tap or click the page to place a text box, then type.'],
+  image:  ['Image', 'Choose a picture, then tap or click the page to place it. Drag the round handle to move it and the square corner to resize.'],
+  redact: ['Redact', 'Tap or click a line to redact it, or drag a box over anything else, such as a picture. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
+  sign:   ['Sign', 'Tap or click where the signature should go. Draw it once and place it as often as you like.'],
+  mark:   ['Mark up', 'Tap or click a line of text to highlight it. Do the same on the highlight to take it away.'],
 };
 
 /* ── Opening and closing ── */
@@ -259,7 +259,7 @@ function wsTextPanel(it) {
   const colours = `<button class="ws-chip" type="button" data-ws-color="match" aria-pressed="${spec.color === 'match'}">Page</button>` +
     swatches.map(c => `<button class="ws-swatch" type="button" style="background:${c}" data-ws-color="${c}" aria-label="Colour ${c}" aria-pressed="${spec.color === c}"></button>`).join('');
   return `<h3>${it ? 'Text style <span class="ws-badge">This box</span>' : 'Add text <span class="ws-badge">On this device</span>'}</h3>` +
-    `<p>${it ? 'Change anything and this box updates.' : 'Click the page to place a box. It copies the text nearest to where you click, so it fits in.'}</p>` +
+    `<p>${it ? 'Change anything and this box updates.' : 'Tap or click the page to place a box. It copies the text nearest to that spot, so it fits in.'}</p>` +
     (ref.note ? `<p class="ws-note">${escHtml(ref.note)}</p>` : '') +
     '<div class="ws-ctl">' +
     `<div class="ws-crow"><span class="ws-lab">Font</span><select data-ws-k="font" aria-label="Font">${fonts}</select></div>` +
@@ -286,7 +286,7 @@ function wsRenderInspector() {
   const [title, help] = WS_HELP[WS.tool] || WS_HELP.select;
   let extra = '';
   if (WS.tool === 'image') extra = WS.pendingImage
-    ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
+    ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Tap or click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
     : '<button class="ws-btn" type="button" data-ws-choose>Choose a picture</button>';
   if (WS.tool === 'redact') extra = `<label class="ws-find"><span>Find text to redact</span><input id="wsFindText" type="search" autocomplete="off" placeholder="A name, a number, a phrase" value="${escHtml(WS.findQuery)}"></label><button class="ws-btn" type="button" data-ws-find>Mark all matches</button><p id="wsFindNote" class="ws-note" aria-live="polite">${escHtml(WS.findNote)}</p><p class="ws-hint">Check each box before you download. Text that is split across two lines is not matched, and scanned pages have no text to find.</p>`;
   if (WS.tool === 'sign' && WS.sig) extra = '<button class="ws-link" type="button" data-ws-newsig>Draw a new signature</button>';
@@ -723,7 +723,7 @@ $('wsInspector').addEventListener('click', e => {
   else if (e.target.closest('[data-ws-reset]')) { wsSetSpec({ size: 'match' }); wsRefocusText(); }
   else if (e.target.closest('[data-ws-usedefault]')) { WS.defaults = { ...spec }; toast('New text boxes will use this style.'); }
   else if (e.target.closest('[data-ws-choose]')) { $('wsImageInput').click(); }
-  else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Click the page to draw a new signature.', 'info'); }
+  else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Tap or click the page to draw a new signature.', 'info'); }
 });
 $('wsInspector').addEventListener('change', e => {
   const k = e.target.dataset && e.target.dataset.wsK;
@@ -799,7 +799,7 @@ $('wsImageInput').addEventListener('change', async e => {
       keep = cv.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.9); source = cv;
     }
     WS.pendingImage = { src: keep, thumb: wsThumbOf(source), ratio: h / w, name: file.name };
-    wsRenderInspector(); toast('Click the page to place it.', 'info');
+    wsRenderInspector(); toast('Tap or click the page to place it.', 'info');
   } catch (err) { toast(friendlyError(err, 'open this picture'), 'error'); }
 });
 
@@ -1167,8 +1167,9 @@ async function wsRunDownloadFor(bytes, name) {
     loading(false);
     if (WS.bytes !== bytes) return;
     if (out.report.length && (await wsShowReport(out.report)) !== 'go') return;
-    dlBytes(out.bytes, name.replace(/\.pdf$/i, '') + '-edited.pdf');
-    toast('Downloaded. Your changes are still here if you want to keep editing.', 'success');
+    const outName = name.replace(/\.pdf$/i, '') + '-edited.pdf';
+    dlBytes(out.bytes, outName);
+    toast(`Your PDF is ready. ${lookFor(outName)} Your changes are still here if you want to keep editing.`, 'success', 7000);
     return;
   }
 }

@@ -94,7 +94,7 @@ $('cropPdfBtn').addEventListener('click', async () => {
   loading(true, 'Cropping…');
   try {
     dlBytes(await buildPdf(targets), 'cropped.pdf');
-    toast(scope === 'all' ? 'Cropped every page!' : `Cropped page ${S.curPage}!`, 'success');
+    toast(`Cropped ${scope === 'all' ? 'every page' : `page ${S.curPage}`}. ${lookFor('cropped.pdf')}`, 'success', 6000);
   } catch (e) { console.error(e); toast(friendlyError(e, 'crop this PDF'), 'error'); }
   finally { loading(false); }
 });

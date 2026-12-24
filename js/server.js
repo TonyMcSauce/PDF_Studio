@@ -35,7 +35,7 @@ $('applyPwdBtn').addEventListener('click', async () => {
     dlBytes(srvBytes(json.data), 'protected.pdf');
     $('userPassword').value  = '';
     $('ownerPassword').value = '';
-    toast('Your protected PDF is ready. protected.pdf is in your Downloads.', 'success');
+    toast(`Your PDF now needs a password to open. ${lookFor('protected.pdf')}`, 'success', 6000);
   } catch (e) {
     srvReportFailure(e, 'protect this PDF', () => $('applyPwdBtn').click());
   }
@@ -93,7 +93,7 @@ $('unlockBtn').addEventListener('click', async () => {
   try {
     dlBytes(await unlockPdf(UL.file, $('unlockPassword').value), `${IK.baseName(UL.file.name)}-unlocked.pdf`);
     $('unlockPassword').value = '';
-    toast(`Unlocked. ${IK.baseName(UL.file.name)}-unlocked.pdf is in your Downloads.`, 'success');
+    toast(`Your PDF no longer needs a password. ${lookFor(`${IK.baseName(UL.file.name)}-unlocked.pdf`)}`, 'success', 6000);
   } catch (e) {
     srvReportFailure(e, 'unlock this PDF', () => btn.click());
   } finally {
@@ -173,7 +173,7 @@ async function previewServerFile(tool, file) {
     $(btnId).disabled = false;
     setStatus(null);
     previewServerFile(tool, file);
-    toast(`Loaded "${file.name}"`, 'success');
+    toast(`Loaded "${file.name}".`, 'success');
   }
 
   // Whole zone is clickable
@@ -211,8 +211,8 @@ async function previewServerFile(tool, file) {
       const a    = Object.assign(document.createElement('a'), { href: url, download: json.filename });
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 15000);
-      setStatus('done', `Done. ${json.filename} is in your Downloads.`);
-      toast(`Your ${label} file is ready. Look for it in your Downloads.`, 'success');
+      setStatus('done', `Your ${label} file is ready. ${lookFor(json.filename)}`);
+      toast(`Your ${label} file is ready. ${lookFor(json.filename)}`, 'success', 6000);
     } catch (err) {
       const msg = srvReportFailure(err, `convert this PDF to ${label}`, () => $(btnId).click());
       if (!(err instanceof SrvCancelled)) setStatus('fail', msg);

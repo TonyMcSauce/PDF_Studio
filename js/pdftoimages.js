@@ -71,7 +71,7 @@ $('pdfImgBtn').addEventListener('click', async () => {
     if (out.length === 1) IK.download(out[0].data, out[0].name);
     else { loading(true, 'Packing ZIP…'); IK.download(await IK.zip(out), `${base}-images.zip`); }
     const total = out.reduce((n, f) => n + f.data.size, 0);
-    toast(`Saved ${out.length} page${out.length === 1 ? '' : 's'} as ${IK.LABEL[fmt]} · ${fmtSize(total)}`, 'success');
+    toast(`Saved ${plural(out.length, 'page')} as ${IK.LABEL[fmt]}, ${fmtSize(total)}. ${lookFor(out.length === 1 ? out[0].name : `${base}-images.zip`)}`, 'success', 6000);
   } catch (e) { console.error(e); toast(friendlyError(e, 'save these pages as images'), 'error'); }
   finally { loading(false); }
 });
