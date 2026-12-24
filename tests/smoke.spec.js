@@ -2594,6 +2594,25 @@ test('a failed request offers Try again, which works once the server is up', asy
   errors.length = 0; allowServerOnly();
 });
 
+test('being asked to wait a minute is explained, sent only once, and offers Try again', async ({ page }) => {
+  let posts = 0;
+  const clean = fs.readFileSync(await makePdf('patience', 1));
+  await mockServer(page, (route, headers) => {
+    posts++;
+    if (posts === 1) return route.fulfill({ status: 429, headers, contentType: 'application/json',
+      body: JSON.stringify({ ok: false, error: 'That was a lot of requests in a short time. Please wait a minute, then try again.', retry: true }) });
+    return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: clean.toString('base64') }) });
+  });
+  await openTool(page, 'unlock');
+  await page.setInputFiles('#unlockFileInput', fakeLocked());
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('wait a minute');
+  expect(posts).toBe(1);
+  const out = await download(page, '#toast .toast-action');
+  expect((await pageTexts(out))[0]).toContain('patience page 1');
+  errors.length = 0; allowServerOnly();
+});
+
 test('a wrong password does not offer Try again', async ({ page }) => {
   await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, contentType: 'application/json',
     body: JSON.stringify({ ok: false, error: 'Incorrect password.' }) }));
