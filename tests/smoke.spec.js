@@ -3681,10 +3681,10 @@ test('the app icon is built into the page, and every other icon exists at the si
       const x = c.getContext('2d'); x.drawImage(img, 0, 0); return x.getImageData(0, 0, c.width, c.height);
     };
     const t = await pixels(document.querySelector('link[rel="apple-touch-icon"]').href);
-    const m = await pixels('icon-maskable-512.png'); let cut = 0;             // artwork a round crop would lose
+    const m = await pixels('icon-maskable-512.png'); let cut = 0;             // pale paper a round crop would lose; the red field has far less blue
     for (let i = 0; i < m.data.length; i += 4) {
       const x = i / 4 % m.width - m.width / 2, y = Math.floor(i / 4 / m.width) - m.height / 2;
-      if (Math.hypot(x, y) > m.width * .4 && [0, 1, 2].some(k => Math.abs(m.data[i + k] - m.data[k]) > 24)) cut++;
+      if (Math.hypot(x, y) > m.width * .4 && m.data[i + 2] > 170) cut++;
     }
     const tabs = await Promise.all([...document.querySelectorAll('link[rel="icon"][type="image/png"]')].map(async l => { const p = await pixels(l.href); return `${p.width}x${p.height}` === l.getAttribute('sizes'); }));
     return { solid: t.data.every((v, i) => i % 4 !== 3 || v === 255), cut, tabs };
