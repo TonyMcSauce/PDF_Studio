@@ -9,8 +9,8 @@
 const NEWS_KEY = 'pdfstudio-seen';
 const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
 const NEWS = [
-  { v: 29, title: 'Big tables, much sooner', art: 'table', go: 'pdftoword', button: 'Open PDF to Word',
-    line: 'PDFs full of tables now turn into Word files in a fraction of the time.',
+  { v: 29, title: 'Tables that match your PDF', art: 'table', go: 'pdftoword', button: 'Open PDF to Word',
+    line: 'Every word in its own column in Word and Excel, and big tables are ready much sooner.',
     more: ['Sideways pages come out upright in Word, Excel and PowerPoint.', 'You can check for updates yourself, at the bottom of this page.'] },
   { v: 28, title: 'Every file, by its full name', art: 'names', go: 'merge', button: 'Open Merge',
     line: 'Long names now show in full, so you can always tell which file is which.',
