@@ -80,7 +80,7 @@ async function buildTextPdf(text, opts) {
 }
 
 /* ── Panel ── */
-const TX = { name: '' };
+const TX = { name: '', saved: '' };              // saved: the text as it was opened or last made into a PDF
 const txRefresh = () => { $('txtBtn').disabled = !$('txtInput').value.trim(); };
 $('txtInput').addEventListener('input', () => { if (!$('txtInput').value.trim()) TX.name = ''; txRefresh(); });
 
@@ -89,7 +89,7 @@ $('txtFileInput').addEventListener('change', async e => {
   if (!file || !okSize(file)) return;
   try {
     $('txtInput').value = decodeText(new Uint8Array(await file.arrayBuffer()));
-    TX.name = IK.baseName(file.name);
+    TX.name = IK.baseName(file.name); TX.saved = $('txtInput').value;
     txRefresh();
   } catch (err) { console.warn(err); toast('That file could not be read as text.', 'error'); }
 });
@@ -105,7 +105,7 @@ $('txtBtn').addEventListener('click', async () => {
   loading(true, 'Creating PDF…');
   try {
     const { bytes, pages, replaced } = await buildTextPdf(text, opts);
-    dlBytes(bytes, `${TX.name || 'text'}.pdf`);
+    dlBytes(bytes, `${TX.name || 'text'}.pdf`); TX.saved = text;
     const made = `Created a PDF with ${plural(pages, 'page')}. ${lookFor(`${TX.name || 'text'}.pdf`)}`;
     toast(replaced ? `${made} ${replaced} character${replaced === 1 ? '' : 's'} could not be drawn and ${replaced === 1 ? 'was' : 'were'} shown as "?".` : made,
           replaced ? 'info' : 'success', replaced ? 9000 : 6000);

@@ -154,20 +154,6 @@ function wmDeactivate() {
   ctx.clearRect(0, 0, wmc.width, wmc.height);
 }
 
-// Hook into tool switching
-const _origActivatePanel = typeof activatePanel === 'function' ? activatePanel : null;
-document.querySelectorAll('.tool-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (btn.dataset.panel === 'watermark') {
-      setTimeout(() => {
-        if (S.toolPages['watermark']?.length) wmActivate();
-      }, 100);
-    } else {
-      wmDeactivate();
-    }
-  });
-});
-
 // ── Update undo/remove button states ──────────────
 function wmUpdateUndoBtns() {
   const pages   = S.toolPages['watermark'] || [];

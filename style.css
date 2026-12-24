@@ -443,6 +443,13 @@ a { color: inherit }
   font-size: .76rem; font-weight: 600; color: var(--ink); transition: var(--tr-ui);
 }
 .fi-change:hover { border-color: var(--ink) }
+/* where the file came from, and a clear warning when edits made elsewhere are not part of it */
+.carry-note { margin-top: -6px; font-size: .82rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere }
+.carry-note.is-warning { margin-top: 0; padding: 10px 12px; font-size: .88rem; color: var(--ink); background: color-mix(in srgb, var(--marker) 16%, transparent); border: 1px solid var(--marker); border-left-width: 4px; border-radius: var(--r) }
+.ws-bar .carry-note { flex: 1 0 100%; margin: 0 }
+/* a link straight to a tool never shows the home page first */
+html[data-opening] #homeScreen { display: none }
+#tools:focus { outline: none }
 
 /* forms */
 .form-row { display: flex; gap: 10px }

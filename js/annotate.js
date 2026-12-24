@@ -18,7 +18,9 @@ function getDrawPos(e){
 }
 function enterAnnotateMode(){
   show(dl); dl.classList.add('active');
-  $('previewWrap').classList.add('drawing-active'); S.annoteStrokes=[];
+  $('previewWrap').classList.add('drawing-active');
+  // Coming back to the same file finds the drawing as it was left; a different file starts clean
+  if(S.annoteSrc!==CARRY.of.annotate){S.annoteStrokes=[];S.annoteSrc=CARRY.of.annotate;}
 }
 function exitAnnotateMode(){
   dl.getContext('2d').clearRect(0,0,dl.width,dl.height);

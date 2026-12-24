@@ -83,6 +83,8 @@ style.css             "Proof Room" design system (light and dark themes)
 js/core.js            Config, state, helpers, rendering, preview, buildPdf()
 js/shell.js           Tool rail position and the header promise for each tool
 js/finder.js          Tool search on the home screen
+js/carry.js           The open file following from tool to tool, and what is not saved yet
+js/nav.js             An address for every tool, Back and Forward
 js/assemble.js        Merge, split, compress, images to PDF, organize pages
 js/annotate.js        Annotate
 js/text.js            Add Text and Add Image

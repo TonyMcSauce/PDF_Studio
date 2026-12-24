@@ -9,6 +9,7 @@
 const RD = {
   boxes:   [],   // { el, xFrac, yFrac, wFrac, hFrac, color }
   color:   '#000000',
+  src:     null, // the opened file (see carry.js) the boxes were drawn on
   active:  false,
   drawing: false,
   startX:  0, startY: 0,
@@ -42,7 +43,10 @@ function rdSyncLayer() {
 
 function rdEnter() {
   RD.active = true;
-  RD.boxes  = [];
+  // Coming back to the same file finds the boxes as they were left; a different file starts clean
+  if (RD.src !== CARRY.of.redact) { RD.boxes = []; RD.src = CARRY.of.redact; }
+  RD.boxes.forEach(b => rdLayer.appendChild(b.el));
+  rdUpdateList();
   rdLayer.classList.add('active');
   rdSyncLayer();
   rdRenderBoxes();

@@ -8,7 +8,7 @@
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
 
   let reg = null, shown = null, reloading = false;
-  const unsaved = () => (typeof WS !== 'undefined' && WS.items ? WS.items.length : 0);
+  let controlled = !!navigator.serviceWorker.controller;               // false on a first visit, until the worker takes over
 
   // The version the waiting worker will install, read from the live version file (never served from cache)
   async function latestVersion() {
@@ -45,9 +45,9 @@
     };
     calm();
     go.addEventListener('click', () => {
-      const n = unsaved();
-      if (n && !go.dataset.armed) {                                   // unsaved edits: ask once more, plainly
-        sub.textContent = 'Updating reloads the app and clears ' + n + ' unsaved edit' + (n === 1 ? '' : 's') + '. Download your PDF first, or update anyway.';
+      const places = unsavedPlaces();                                 // shared with the leave-the-site check in carry.js
+      if (places.length && !go.dataset.armed) {                                   // unsaved edits: ask once more, plainly
+        sub.textContent = 'Updating reloads the app and clears your unsaved work in ' + listNames(places) + '. Download your PDF first, or update anyway.';
         go.textContent = 'Update anyway'; later.textContent = 'Not now'; go.dataset.armed = '1';
         return;
       }
@@ -61,6 +61,7 @@
   }
 
   function activate() {
+    LEAVE.agreed = true;                                               // already asked here, so the browser must not ask again
     const w = reg && reg.waiting;
     if (!w) { location.reload(); return; }
     w.postMessage({ type: 'SKIP_WAITING' });
@@ -69,7 +70,10 @@
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloading || !navigator.serviceWorker.controller) return;
-    reloading = true; location.reload();
+    if (!controlled) { controlled = true; return; }                    // first visit: this page is already the current version
+    // Another tab chose to update. With unsaved work here, offer the same choice instead of reloading under it.
+    if (!LEAVE.agreed && unsavedPlaces().length) { latestVersion().then(render); return; }
+    LEAVE.agreed = true; reloading = true; location.reload();
   });
 
   function watch(r) {
