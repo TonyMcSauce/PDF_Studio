@@ -2662,9 +2662,12 @@ test.describe('a long file name', () => {
     const el = page.locator(`#panel-${tool} ${name}, .photo-stage ${name}, .preview-area ${name}`).first();
     await expect(el).toHaveText(`${LONG}.${ext}`);
     await expect(el).toBeVisible();
-    const m = await el.evaluate(e => ({ cutX: e.scrollWidth > e.clientWidth + 1, cutY: e.scrollHeight > e.clientHeight + 2, lines: e.clientHeight / parseFloat(getComputedStyle(e).lineHeight), page: document.documentElement.scrollWidth }));
-    expect(m).toMatchObject({ cutX: false, cutY: false, page: 320 });
-    expect(m.lines).toBeGreaterThan(1.5);
+    // tried again if the card is redrawn while it is being measured
+    await expect(async () => {
+      const m = await el.evaluate(e => ({ cutX: e.scrollWidth > e.clientWidth + 1, cutY: e.scrollHeight > e.clientHeight + 2, lines: e.clientHeight / parseFloat(getComputedStyle(e).lineHeight), page: document.documentElement.scrollWidth }));
+      expect(m).toMatchObject({ cutX: false, cutY: false, page: 320 });
+      expect(m.lines).toBeGreaterThan(1.5);
+    }).toPass({ timeout: 10000 });
     allowServerOnly();
   });
 });
