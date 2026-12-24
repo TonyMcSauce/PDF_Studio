@@ -3662,14 +3662,32 @@ test('protect, a wrong password, unlock and Word against the real server (option
   allowServerOnly();
 });
 
-/* ── The app icon: iPad Safari shows a bare letter unless it finds a PNG at the size the page promises ── */
-test('the app icon comes as real pictures, at the sizes the page promises', async ({ page }) => {
+/* ── The app icon: an iPad shows a bare letter when it cannot fetch the picture, so that one is built into the page ── */
+test('the app icon is built into the page, and every other icon exists at the size it promises', async ({ page }) => {
+  const root = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f));
+  const size = png => { expect(png.subarray(1, 4).toString()).toBe('PNG'); return `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`; };
+  // In the HTML as served, not added later by a script, and the same picture as the backup file
+  const touch = read('index.html').toString().match(/<link rel="apple-touch-icon"[^>]*href="data:image\/png;base64,([^"]+)"/g);
+  expect(touch).toHaveLength(1);
+  const png = Buffer.from(touch[0].match(/base64,([^"]+)"/)[1], 'base64');
+  expect(size(png)).toBe('180x180');
+  expect(png.equals(read('apple-touch-icon.png'))).toBe(true);
+  for (const i of JSON.parse(read('manifest.webmanifest')).icons) if (i.type === 'image/png') expect(size(read(i.src)), i.src).toBe(i.sizes);
   await page.goto('/');
-  const icons = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel="icon"][type="image/png"], link[rel="apple-touch-icon"]')].map(async l => {
-    const img = new Image(); img.src = l.href; await img.decode();
-    return { rel: l.rel, promised: l.getAttribute('sizes'), real: `${img.naturalWidth}x${img.naturalHeight}` };
-  })));
-  expect(icons.map(i => i.rel)).toEqual(['icon', 'icon', 'apple-touch-icon']);
-  for (const i of icons) expect(i.real).toBe(i.promised);
-  expect((await page.request.get('/favicon.ico')).ok()).toBe(true);
+  const seen = await page.evaluate(async () => {
+    const pixels = async src => {
+      const img = new Image(); img.src = src; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0); return x.getImageData(0, 0, c.width, c.height);
+    };
+    const t = await pixels(document.querySelector('link[rel="apple-touch-icon"]').href);
+    const m = await pixels('icon-maskable-512.png'); let cut = 0;             // artwork a round crop would lose
+    for (let i = 0; i < m.data.length; i += 4) {
+      const x = i / 4 % m.width - m.width / 2, y = Math.floor(i / 4 / m.width) - m.height / 2;
+      if (Math.hypot(x, y) > m.width * .4 && [0, 1, 2].some(k => Math.abs(m.data[i + k] - m.data[k]) > 24)) cut++;
+    }
+    const tabs = await Promise.all([...document.querySelectorAll('link[rel="icon"][type="image/png"]')].map(async l => { const p = await pixels(l.href); return `${p.width}x${p.height}` === l.getAttribute('sizes'); }));
+    return { solid: t.data.every((v, i) => i % 4 !== 3 || v === 255), cut, tabs };
+  });
+  expect(seen).toEqual({ solid: true, cut: 0, tabs: [true, true] });
 });
