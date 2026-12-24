@@ -271,7 +271,7 @@ async function imApply() {
     imDiscard();
     await previewMain(S.curPage);
     imRenderList();
-    toast(`Image placed on ${targets.length > 1 ? `all ${targets.length} pages` : `page ${S.curPage}`}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+    toast(`Image placed on ${targets.length > 1 ? `all ${targets.length} pages` : `page ${S.curPage}`}. ${nextDownload()}`, 'success', 6000);
     return true;
   } catch (e) { toast(friendlyError(e, 'place that image'), 'error'); }
   finally { loading(false); }

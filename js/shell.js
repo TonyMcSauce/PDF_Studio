@@ -58,11 +58,10 @@ function showPage() {
   /* ── Header promise ── */
   function promise() {
     const name = nav.querySelector('.tool-btn.active')?.dataset.panel;
-    const where = isOpen(workspace) ? 'Runs on your device, except steps marked Server'
+    const text = isOpen(workspace) ? 'Runs on your device, except steps marked Server'
       : !isOpen(editor) ? 'Most tools run on your device'
       : SERVER_TOOLS.has(name) ? 'Uses our server, then deletes your file'
       : 'This tool runs on your device';
-    const text = `${where} · No sign-up · No tracking`;
     if ($('tagline').textContent !== text) $('tagline').textContent = text;
   }
 

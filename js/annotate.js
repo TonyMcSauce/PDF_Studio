@@ -69,7 +69,7 @@ async function annotateApply(){
   S.annoteStrokes.forEach(o=>pages[o.page-1].overlays.push(o));
   S.annoteStrokes=[]; exitAnnotateMode();
   await previewMain(pgNum); enterAnnotateMode();
-  toast(`Your drawing is on ${drawn.length===1?'page':'pages'} ${drawn.join(', ')}. ${NEXT_DOWNLOAD}`,'success',6000);
+  toast(`Your drawing is on ${drawn.length===1?'page':'pages'} ${drawn.join(', ')}. ${nextDownload()}`,'success',6000);
   return true;
 }
 $('annotateApplyBtn').addEventListener('click',annotateApply);

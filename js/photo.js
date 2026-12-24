@@ -139,7 +139,7 @@ function phBuildPanel(m) {
     <p class="panel-desc">${cfg.desc}</p>
     <div class="tool-upload-zone" id="${m}Zone">
       <i class="fa-solid fa-images"></i>
-      <p><span class="on-mouse">${cfg.drop}</span><span class="on-touch">Choose photos to get started</span>${cfg.kinds || ''}</p>
+      <p><span class="on-mouse">${cfg.drop}</span><span class="on-touch">Up to 100 MB each</span>${cfg.kinds || ''}</p>
       <input type="file" id="${m}Input" accept="${cfg.accept}" multiple hidden/>
       <button class="btn-primary" type="button" data-pick><i class="fa-solid fa-plus"></i> ${cfg.pick}</button>
     </div>
@@ -149,7 +149,7 @@ function phBuildPanel(m) {
     </div>
     ${phControls(m, cfg)}
     <button id="${m}Btn" class="btn-action" disabled><i class="fa-solid fa-download"></i> ${cfg.action}</button>
-    <p class="hint photo-local"><i class="fa-solid fa-laptop" aria-hidden="true"></i> Photos are processed on this device and never uploaded.</p>`;
+    <p class="hint photo-local"><i class="fa-solid fa-laptop" aria-hidden="true"></i> Your photos stay on this device.</p>`;
 
   PH[m] = { items: [], chain: Promise.resolve() };
   const input = $(`${m}Input`), zone = $(`${m}Zone`);

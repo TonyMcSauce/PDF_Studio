@@ -358,7 +358,7 @@ async function renderGrid() {
       // Update preview to show new page order
       const newCur = Math.min(S.curPage, p.length);
       previewMain(newCur);
-      toast(`Page order changed. ${NEXT_DOWNLOAD}`,'info');
+      toast(`Page order changed. ${nextDownload()}`,'info');
     }});
   } finally { loading(false); }
   updateGridBtns();
@@ -391,7 +391,7 @@ async function rotateSel(deg){
   S.selectedPgs.clear();
   await renderGrid();
   if(S.activeTool==='pages') previewMain(S.curPage);
-  toast(`Rotated ${plural(n, 'page')}. ${NEXT_DOWNLOAD}`,'success');
+  toast(`Rotated ${plural(n, 'page')}. ${nextDownload()}`,'success');
 }
 $('rotateLeftBtn').addEventListener('click',()=>rotateSel(-90));
 $('rotateRightBtn').addEventListener('click',()=>rotateSel(90));

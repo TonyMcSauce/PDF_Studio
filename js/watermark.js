@@ -229,7 +229,7 @@ async function wmApply() {
     });
     await previewMain(S.curPage);
     wmUpdateUndoBtns();
-    if (marked) toast(`Watermark added to ${plural(marked, 'page')}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+    if (marked) toast(`Watermark added to ${plural(marked, 'page')}. ${nextDownload()}`, 'success', 6000);
     else toast(`This PDF has no ${filter} pages, so nothing was added.`, 'info');
     return true;
   } finally {

@@ -92,7 +92,7 @@ test('home shows every tool', async ({ page }) => {
 test('home counts match the tools shown', async ({ page }) => {
   const n = await page.locator('.tool-card').count();
   await expect(page.locator('.hero-facts b').first()).toHaveText(String(n));
-  await expect(page.locator('a.btn-ghost[href="#tools"]')).toContainText(`all ${n} tools`);
+  await expect(page.locator('a.btn-ghost[href="#tools"]')).toHaveText('Browse the tools');           // the count is said once, just below
   await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', new RegExp(`^${n} tools`));
 });
 
@@ -2624,6 +2624,29 @@ test('a wrong password does not offer Try again', async ({ page }) => {
   allowServerOnly();
 });
 
+/* ── Said once is enough ── */
+test('no screen says the same thing twice', async ({ page }) => {
+  await quietServer(page);
+  await page.goto('/');
+  const texts = root => page.evaluate(sel => [...document.querySelectorAll(`${sel} :is(p, h1, h2, small, .btn-ghost)`)].filter(e => e.checkVisibility()).map(e => e.innerText.trim().toLowerCase()), root);
+  const home = (await texts('.hero')).join('\n') + '\n' + (await page.locator('#tagline').innerText()).toLowerCase();
+  for (const words of ['by design', 'sign-up', 'track', 'never leave', 'device']) expect(home.split(words).length - 1, words).toBeLessThanOrEqual(1);
+  for (const tool of POLISH_TOOLS) {
+    await page.evaluate(t => showEditor(t), tool);
+    const all = await texts(`#panel-${tool}`);
+    expect(new Set(all).size, tool).toBe(all.length);
+    const words = all.join('\n');
+    for (const w of ['our server', 'your device', 'this device', 'choose a pdf']) expect(words.split(w).length - 1, `${tool}: ${w}`).toBeLessThanOrEqual(1);
+  }
+  allowServerOnly();
+});
+
+test('where downloads go is explained once, then kept short', async ({ page }) => {
+  await page.goto('/');
+  expect(await page.evaluate(() => [lookFor('a.pdf'), lookFor('b.pdf'), nextDownload(), nextDownload()])).toEqual(
+    ['Look for a.pdf where your browser saves downloads.', 'Look for b.pdf.', 'When you are ready, choose Download PDF.', '']);
+});
+
 /* ── The drawing on the home screen ── */
 test('the papers on the home screen never cover the words, on any screen', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -3098,7 +3121,7 @@ for (const [width, height] of [[390, 664], [390, 844], [360, 640], [1280, 800]])
 test('the promise in the header is true for whatever is open', async ({ page }) => {
   await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, body: '{}' }));
   const line = page.locator('#tagline');
-  await expect(line).toHaveText('Most tools run on your device · No sign-up · No tracking');
+  await expect(line).toHaveText('Most tools run on your device');
   for (const tool of POLISH_TOOLS) {
     await page.evaluate(t => showEditor(t), tool);
     if (POLISH_SERVER.includes(tool)) {
@@ -3134,7 +3157,7 @@ test.describe('on a touch screen', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test('file choosers do not mention dropping', async ({ page }) => {
     await openTool(page, 'split');
-    expect(await page.locator('#splitUploadZone p').evaluate(p => p.innerText)).toBe('Choose a PDF to get started');
+    expect(await page.locator('#splitUploadZone p').evaluate(p => p.innerText)).toBe('PDFs up to 100 MB');
   });
 });
 

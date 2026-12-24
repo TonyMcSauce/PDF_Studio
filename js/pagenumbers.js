@@ -66,7 +66,7 @@ async function pnApply() {
     await Promise.all(jobs);
     await previewMain(S.curPage);
     pnUpdateUndoBtn();
-    toast(`Page numbers added to ${plural(pages.length, 'page')}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+    toast(`Page numbers added to ${plural(pages.length, 'page')}. ${nextDownload()}`, 'success', 6000);
     return true;
   } finally { loading(false); }
 }

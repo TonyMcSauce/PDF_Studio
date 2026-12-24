@@ -11,7 +11,7 @@ const NEWS_MOST = 4;                                  // things shown at once, h
 const NEWS = [
   { v: 28, title: 'Every file, by its full name', art: 'names', go: 'merge', button: 'Open Merge',
     line: 'Long names now show in full, so you can always tell which file is which.',
-    more: ['When something goes wrong, the message tells you what to do next.'] },
+    more: ['When something goes wrong, the message tells you what to do next.', 'Less to read on every screen, so the next step stands out.'] },
   { v: 27, title: 'Your next step, always in reach', art: 'reach', go: 'signature', button: 'Open Sign',
     line: 'On phones, the main button now stays at the bottom of the screen while you work.',
     more: ['The app opens right away, even on a weak signal.', 'PDFs that arrive without their usual label now open too.'] },

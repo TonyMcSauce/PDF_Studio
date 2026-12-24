@@ -217,7 +217,7 @@ async function sigApply() {
   await previewMain(S.curPage);
   S.activeTool = prevTool;
   sigUpdateBtns();
-  toast(`Signature added to page ${S.curPage}. ${NEXT_DOWNLOAD}`, 'success', 6000);
+  toast(`Signature added to page ${S.curPage}. ${nextDownload()}`, 'success', 6000);
   return true;
 }
 $('addSigBtn').addEventListener('click', sigApply);
