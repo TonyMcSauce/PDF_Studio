@@ -92,12 +92,12 @@ $('unlockBtn').addEventListener('click', async () => {
   btn.disabled = true;
   try {
     const bytes = await unlockPdf(UL.file, $('unlockPassword').value), name = `${IK.baseName(UL.file.name)}-unlocked.pdf`;
+    // The unlocked copy is the file other tools open with from here on. Set before the download, so a quick switch cannot pick up an older file
+    try { followSource(await openPdfSource(new File([bytes], name, { type: 'application/pdf' }), 'unlock')); carryShown(); }
+    catch (e) { console.warn(e); }
     dlBytes(bytes, name);
     $('unlockPassword').value = '';
     toast(`Your PDF no longer needs a password. ${lookFor(name)}`, 'success', 6000);
-    // The unlocked copy is the file other tools open with from here on
-    try { followSource(await openPdfSource(new File([bytes], name, { type: 'application/pdf' }), 'unlock')); carryShown(); }
-    catch (e) { console.warn(e); }
   } catch (e) {
     srvReportFailure(e, 'unlock this PDF', () => btn.click());
   } finally {

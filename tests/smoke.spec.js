@@ -2640,7 +2640,7 @@ test.describe('on a phone, the page itself', () => {
   test('gives every control a 44px target', async ({ page }) => {
     await openTool(page, 'merge');
     await page.setInputFiles('#mergeInput', [await makePdf('t1', 1), await makePdf('t2', 1)]);
-    await page.evaluate(() => Promise.all(document.getAnimations().filter(x => x.effect.getTiming().iterations !== Infinity).map(x => x.finished)));   // measure once the panel has settled
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(x => x.effect.getTiming().iterations !== Infinity).map(x => x.finished)));   // measure once the panel has settled
     const small = await page.$$eval('button, select, input:not([type=hidden]):not([type=file])', els => els
       .filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && !e.closest('.hidden') && (r.width < 44 || r.height < 44); })
       .map(e => e.id || e.className));
@@ -3210,7 +3210,7 @@ async function flowOpen(page, tool, pdf) {
 async function flowWatermark(page) {
   await page.fill('#wmText', 'DRAFT');
   await page.click('#wmBtn');
-  await expect(page.locator('#toast')).toContainText('Watermark applied');
+  await expect(page.locator('#toast')).toContainText('Watermark added');
 }
 const flowHash = page => page.evaluate(() => location.hash);
 // Resolves whether closing the page asks first, and leaves the page open when it does
@@ -3406,7 +3406,7 @@ test('Back and Forward move between home and a tool, and the rail does not pile 
   await page.goBack();
   await expect(page.locator('#homeScreen')).toBeVisible();
   expect(await flowHash(page)).toBe('');
-  await expect(page).toHaveTitle(/^PDF Studio · Private/);
+  await expect(page).toHaveTitle(/^PDF Studio · Free/);
   await page.goForward();
   await expect(page.locator('#panel-signature')).toBeVisible();
   for (let i = 0; i < 4; i++) {                                                      // in and out with the app's own button
@@ -3618,8 +3618,9 @@ test('a drawing that was not applied is still there after a visit to another too
 });
 
 test('tool names in titles leave out the Server badge, and typed text counts as unsaved', async ({ page }) => {
-  await openTool(page, 'security');
-  await expect(page).toHaveTitle('Protect PDF · PDF Studio');
+  await openTool(page, 'merge');
+  await expect(page).toHaveTitle('Merge PDF · PDF Studio');
+  expect(await page.evaluate(() => ['security', 'pdftoword', 'edit'].map(toolTitle))).toEqual(['Protect PDF', 'PDF to Word', 'Edit PDF']);
   await page.evaluate(() => showEditor('txttopdf'));
   await page.fill('#txtInput', 'my notes');
   expect(await page.evaluate(() => unsavedPlaces())).toEqual(['TXT to PDF']);
@@ -3633,4 +3634,30 @@ test('unlock: a .pdf that the system gave no type is still sent as a PDF', async
     await unlockPdf(new File(['x'], 'a.pdf'), 'pw'); return seen;
   }));
   expect(types).toEqual(['application/pdf']);
+});
+
+test('protect, a wrong password, unlock and Word against the real server (optional)', async ({ page }) => {
+  test.skip(!process.env.SERVER_E2E, 'set SERVER_E2E to the address of a local server to run this');
+  test.setTimeout(90000);
+  await page.route(`${SERVER}/**`, async route => {
+    const response = await route.fetch({ url: route.request().url().replace(SERVER, process.env.SERVER_E2E) });
+    await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
+  });
+  await openTool(page, 'security');
+  await page.setInputFiles('#securityFileInput', await makePdf('vault', 1));
+  await page.fill('#userPassword', '-pä$s "1');
+  const locked = await download(page, '#applyPwdBtn');
+  await expect(pageTexts(locked)).rejects.toThrow(/password/i);
+  await page.evaluate(() => showEditor('unlock'));
+  await page.setInputFiles('#unlockFileInput', locked);
+  await page.fill('#unlockPassword', 'nope');
+  await page.click('#unlockBtn');
+  await expect(page.locator('#toast')).toContainText('Incorrect password.');
+  await page.fill('#unlockPassword', '-pä$s "1');
+  expect((await pageTexts(await download(page, '#unlockBtn')))[0]).toContain('vault page 1');
+  await page.evaluate(() => showEditor('pdftoword'));                       // the unlocked copy followed here
+  await expect(page.locator('#panel-pdftoword .fi-name')).toContainText('unlocked.pdf');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#panel-pdftoword .btn-action')]);
+  expect(dl.suggestedFilename()).toMatch(/unlocked\.docx$/);
+  allowServerOnly();
 });
