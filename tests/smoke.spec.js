@@ -3661,3 +3661,15 @@ test('protect, a wrong password, unlock and Word against the real server (option
   expect(dl.suggestedFilename()).toMatch(/unlocked\.docx$/);
   allowServerOnly();
 });
+
+/* ── The app icon: iPad Safari shows a bare letter unless it finds a PNG at the size the page promises ── */
+test('the app icon comes as real pictures, at the sizes the page promises', async ({ page }) => {
+  await page.goto('/');
+  const icons = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel="icon"][type="image/png"], link[rel="apple-touch-icon"]')].map(async l => {
+    const img = new Image(); img.src = l.href; await img.decode();
+    return { rel: l.rel, promised: l.getAttribute('sizes'), real: `${img.naturalWidth}x${img.naturalHeight}` };
+  })));
+  expect(icons.map(i => i.rel)).toEqual(['icon', 'icon', 'apple-touch-icon']);
+  for (const i of icons) expect(i.real).toBe(i.promised);
+  expect((await page.request.get('/favicon.ico')).ok()).toBe(true);
+});
