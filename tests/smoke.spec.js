@@ -3789,6 +3789,37 @@ test('Add Text: boxes on other pages keep their line breaks and width, and a lin
   expect(texts[1]).toContain('hello wide world of text here');
   expect(await page.evaluate(() => S.pages[0].overlays[0].w)).toBeGreaterThan(50);
 });
+test('Add Text: boxes follow the zoom, the page shows the text after a download, and another file starts clean', async ({ page }) => {
+  const doc = await PDFDocument.create(); doc.addPage([595, 842]);
+  const blank = path.join(tmp, 'blank.pdf'); fs.writeFileSync(blank, await doc.save());
+  await openText(page, blank);
+  await typeAt(page, 0.3, 0.2, 'stay here');
+  const spot = () => page.evaluate(() => {
+    const b = TB.boxes[0].el.getBoundingClientRect(), c = $('previewCanvas').getBoundingClientRect();
+    return [(b.x - c.x) / c.width, (b.y - c.y) / c.height, parseFloat(getComputedStyle(TB.boxes[0].contentEl).fontSize) / c.width];
+  });
+  const before = await spot();
+  await page.click('#zoomIn'); await page.click('#zoomIn');
+  await expect(page.locator('#zoomLabel')).toHaveText('150%');
+  await expect.poll(async () => (await spot()).every((v, i) => Math.abs(v - before[i]) < 0.005)).toBe(true);
+
+  await page.evaluate(() => { window._build = buildPdf; buildPdf = () => Promise.reject(new Error('no')); });
+  await page.click('#addTextBtn');
+  await expect(page.locator('#toast')).toContainText('add your text');
+  await page.evaluate(() => { buildPdf = window._build; });
+  errors.length = 0;
+  const texts = await pageTexts(await download(page, '#addTextBtn'));
+  expect(texts[0].trim()).toBe('stay here');                                // once, although the first try failed
+  await expect.poll(() => page.evaluate(() => {
+    const c = $('previewCanvas');
+    return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v < 100);
+  })).toBe(true);
+
+  await typeAt(page, 0.3, 0.1, 'for the old file');
+  await page.setInputFiles('#textFileInput', await makePdf('newer', 1));
+  await expect(page.locator('#textFileInfo .fi-name')).toHaveText('newer.pdf');
+  await expect(page.locator('.inline-textbox')).toHaveCount(0);
+});
 
 test('text, redaction and signature layers sit exactly on the page, also when it is still sliding in', async ({ page }) => {
   const file = await makePdf('exact', 1);

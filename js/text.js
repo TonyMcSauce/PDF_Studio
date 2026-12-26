@@ -24,6 +24,7 @@ const TB = {
   nextId:     1,
   active:     false,
   selectedId: null,
+  src:        null,    // the opened file (see carry.js) the boxes were typed on
 };
 
 // ── Grab float bar elements ────────────────────────
@@ -57,6 +58,8 @@ function tbApplyStyleToEl(el, s) {
 // ── Mode enter/exit ───────────────────────────────
 function tbEnter() {
   TB.active = true;
+  // Coming back to the same file finds the boxes as they were left; a different file starts clean
+  if (TB.src !== CARRY.of.text) { if (TB.boxes.length) tbClearAll(); TB.src = CARRY.of.text; }
   $('previewWrap').classList.add('text-mode');
   $('textBoxLayer').classList.add('active');
 }
@@ -310,10 +313,17 @@ function tbUpdateApplyBtn() {
     : `<i class="fa-solid fa-check"></i> Apply Text to PDF &amp; Download`;
 }
 
-// Show only boxes for current page, hide others
+// Show only boxes for current page, hide others. After a zoom the boxes grow or shrink with the page.
 function tbSyncToPage(pg) {
+  const cv = $('previewCanvas');
   TB.boxes.forEach(b => {
-    const onThisPage = b.page === pg;
+    const onThisPage = b.page === pg, k = cv.offsetWidth / b.canvasW;
+    if (onThisPage && k > 0 && Math.abs(k - 1) > 0.001) {
+      ['left', 'top', 'width', 'height'].forEach(p => { if (b.el.style[p]) b.el.style[p] = parseFloat(b.el.style[p]) * k + 'px'; });
+      b.contentEl.style.fontSize = parseFloat(b.contentEl.style.fontSize) * k + 'px';
+      b.canvasW = cv.offsetWidth; b.canvasH = cv.offsetHeight;
+      if (TB.selectedId === b.id) tbSelect(b.id);
+    }
     b.el.style.display = onThisPage ? '' : 'none';
     if (!onThisPage && TB.selectedId === b.id) tbDeselect();
   });
@@ -349,6 +359,7 @@ $('addTextBtn').addEventListener('click', async () => {
   if (!pages?.length) return;
   const validBoxes = TB.boxes.filter(b => b.contentEl.innerText.trim().length > 0);
   if (!validBoxes.length) { toast('Tap or click the page and type some text first.', 'error'); return; }
+  const added = [];
 
   for (const box of validBoxes) {
     box.el.style.display = '';                         // boxes on other pages are hidden, and a hidden box has no width or line breaks to read
@@ -361,7 +372,7 @@ $('addTextBtn').addEventListener('click', async () => {
     const by = parseFloat(box.el.style.top)  || 0;
 
     // Scale from canvas display size → PDF coordinate space
-    // Use the canvas size that was recorded when this box was created
+    // Use the canvas size this box was last placed or resized for
     const canvasW = box.canvasW;
     const canvasH = box.canvasH;
 
@@ -373,7 +384,7 @@ $('addTextBtn').addEventListener('click', async () => {
     const cs   = window.getComputedStyle(box.contentEl);
     const size = parseFloat(cs.fontSize) * scaleX;     // not rounded: a little larger and the last word would wrap
 
-    pages[pageIdx].overlays.push({
+    const overlay = {
       type:   'text',
       text,
       size,
@@ -387,7 +398,8 @@ $('addTextBtn').addEventListener('click', async () => {
       font:   cs.fontFamily.replace(/['"]/g,'').split(',')[0].trim(),
       bold:   cs.fontWeight === 'bold' || parseInt(cs.fontWeight) >= 700,
       italic: cs.fontStyle === 'italic',
-    });
+    };
+    pages[pageIdx].overlays.push(overlay); added.push([pages[pageIdx], overlay]);
   }
 
   tbSyncToPage(S.curPage);
@@ -397,8 +409,10 @@ $('addTextBtn').addEventListener('click', async () => {
     dlBytes(await buildPdf(pages), 'text-edited.pdf');
     toast(`Your text is on the PDF. ${lookFor('text-edited.pdf')}`, 'success', 6000);
     tbClearAll();
+    await previewMain(S.curPage);                      // the page now shows the text the boxes held
   } catch(e) {
     console.error('[TB apply]', e);
+    added.forEach(([page, o]) => page.overlays.splice(page.overlays.indexOf(o), 1));   // the boxes are still there, so another try must not add the text twice
     toast(friendlyError(e, 'add your text'), 'error');
   } finally {
     loading(false);
