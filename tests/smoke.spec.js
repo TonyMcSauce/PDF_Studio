@@ -2253,6 +2253,13 @@ test('bold on a cell whose words are not changed is kept', async ({ page }) => {
   expect(await page.evaluate(() => [WS.items.length, WS.undo.length])).toEqual([0, 0]);
 });
 
+test('Redact shows its own panel right after a line was edited', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click(); await wsReplace(page, 'Changed');
+  await page.click('[data-ws-tool="redact"]');
+  await expect(page.locator('#wsFindText')).toBeVisible();
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));

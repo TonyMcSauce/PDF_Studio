@@ -1248,6 +1248,7 @@ wsDropEl.addEventListener('drop', e => { e.preventDefault(); wsDropEl.classList.
 $('wsThumbs').addEventListener('click', e => { const t = e.target.closest('.ws-thumb'); if (t) wsGoto(+t.dataset.page); });
 $('wsTools').addEventListener('click', e => {
   const b = e.target.closest('.ws-tool'); if (!b) return;
+  const sel = wsFind(WS.selId); if (sel && sel.kind === 'textedit') WS.selId = null;      // an edited line would keep its own panel in place of the tool's
   if (b.dataset.wsTool === 'edit') { wsStartEditTool(); return; }
   WS.tool = b.dataset.wsTool; wsRenderPanels();
   if (WS.tool === 'image' && !WS.pendingImage) $('wsImageInput').click();          // opens the file chooser right away
