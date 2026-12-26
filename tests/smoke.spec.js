@@ -3907,6 +3907,36 @@ test('sign and image: Undo takes back the one added last, also when it is on an 
   await page.click('#imgUndoBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
 });
 
+test.describe('on an iPhone, which draws nothing on a canvas over 16.7 million pixels', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  test('a poster size page and a very large photo stay under it, and still come out whole', async ({ page }) => {
+    await page.evaluate(() => {                                              // what an iPhone does: over the limit there is no picture
+      const real = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function (...a) { return this.width * this.height > 16777216 ? 'data:,' : real.apply(this, a); };
+    });
+    const doc = await PDFDocument.create(); doc.addPage([1684, 2384]).drawText('poster', { x: 100, y: 200, size: 40 });
+    const poster = path.join(tmp, 'poster.pdf'); fs.writeFileSync(poster, await doc.save());
+    await opened(page, 'annotate', '#annotateFileInput', poster);
+    await dragOn(page, '#drawingLayer', [0.05, 0.05], [0.2, 0.1]);
+    expect((await pageTexts(await download(page, '#downloadBtn')))[0]).toContain('poster');
+
+    const sizes = await page.evaluate(async () => {
+      const cv = document.createElement('canvas'); cv.width = 6000; cv.height = 4000;
+      cv.getContext('2d').fillRect(0, 0, 6000, 4000);
+      const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg'));
+      await addImgToPdfFiles([new File([blob], 'big.jpg', { type: 'image/jpeg' })]);
+      const turned = await imRotated(S.imgToPdfFiles[0].imgEl, 90);
+      return [turned.naturalWidth * turned.naturalHeight, turned.naturalHeight / turned.naturalWidth];
+    });
+    expect(await page.evaluate(() => { const s = IK.fitSize(8064, 6048, null); return s.width * s.height; })).toBeLessThanOrEqual(16777216);   // a 48 megapixel photo
+    expect(sizes[0]).toBeGreaterThan(1.6e7); expect(sizes[0]).toBeLessThanOrEqual(16777216); expect(sizes[1]).toBeCloseTo(1.5, 2);
+    await page.evaluate(() => showEditor('imagestopdf'));
+    await page.selectOption('#imgToPdfPageSize', 'fit');
+    const out = await PDFDocument.load(fs.readFileSync(await download(page, '#imgToPdfBtn')));
+    expect(out.getPage(0).getSize()).toEqual({ width: 6000, height: 4000 });
+  });
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',

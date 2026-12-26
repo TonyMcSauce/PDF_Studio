@@ -847,10 +847,13 @@ async function drawVectorOverlays(doc, page, overlays, total, fonts) {
   return leftover;
 }
 
+// The scale to draw a page at for the file: iPhones and iPads draw nothing on a canvas over their limit, which a poster or plan reaches
+const fileScale = (scale, vp) => Math.min(scale, Math.sqrt(IK.MAX_PX / (vp.width * vp.height)) * 0.999);
+
 async function renderOverlayLayer(desc, scale, overlays) {
   const pdfPage = await desc.pdfJsDoc.getPage(desc.pageNum);
   const rotation = (pdfPage.getViewport({ scale: 1 }).rotation + desc.rotation) % 360;
-  const vp = pdfPage.getViewport({ scale, rotation });
+  const vp = pdfPage.getViewport({ scale: fileScale(scale, pdfPage.getViewport({ scale: 1 })), rotation });
   const cv = document.createElement('canvas');
   cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
   drawOverlaysOnCanvas(cv, overlays || liveOverlays(desc), vp);
@@ -858,11 +861,11 @@ async function renderOverlayLayer(desc, scale, overlays) {
 }
 
 async function addRasterPage(doc, desc, quality) {
-  const { canvas } = await renderPageToCanvas(desc, CFG.RENDER_SCALE);
-  const img = await doc.embedJpg(dataUrlToBytes(canvas.toDataURL('image/jpeg', quality)));
   const pg1 = await desc.pdfJsDoc.getPage(desc.pageNum);
   const rot = (pg1.getViewport({ scale: 1 }).rotation + desc.rotation) % 360;
   const vp1 = pg1.getViewport({ scale: 1, rotation: rot });
+  const { canvas } = await renderPageToCanvas(desc, fileScale(CFG.RENDER_SCALE, vp1));
+  const img = await doc.embedJpg(dataUrlToBytes(canvas.toDataURL('image/jpeg', quality)));
   const page = doc.addPage([vp1.width, vp1.height]);
   page.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
 }

@@ -298,10 +298,11 @@ $('imgToPdfBtn').addEventListener('click', async () => {
         // Everything else goes through a canvas, so phone photos keep their EXIF
         // orientation and WebP, AVIF and GIF files become JPGs pdf-lib can embed
         const cv = document.createElement('canvas');
-        cv.width=item.imgEl.naturalWidth; cv.height=item.imgEl.naturalHeight;
+        const sz = IK.fitSize(item.imgEl.naturalWidth, item.imgEl.naturalHeight, null);     // a 48 megapixel photo is over the canvas limit on iPhones
+        cv.width=sz.width; cv.height=sz.height;
         const cx = cv.getContext('2d');
         cx.fillStyle='#ffffff'; cx.fillRect(0,0,cv.width,cv.height);
-        cx.drawImage(item.imgEl,0,0);
+        cx.drawImage(item.imgEl,0,0,cv.width,cv.height);
         img = await doc.embedJpg(dataUrlToBytes(cv.toDataURL('image/jpeg',0.95)));
       }
       const iw=item.imgEl.naturalWidth, ih=item.imgEl.naturalHeight;

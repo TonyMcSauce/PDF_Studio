@@ -164,12 +164,13 @@ function imRotated(src, deg) {
   if (!deg) return Promise.resolve(src);
   const swap = deg % 180 !== 0;
   const cv = document.createElement('canvas');
-  cv.width = swap ? src.naturalHeight : src.naturalWidth;
-  cv.height = swap ? src.naturalWidth : src.naturalHeight;
+  const { width: w, height: h } = IK.fitSize(src.naturalWidth, src.naturalHeight, null);     // over the canvas limit nothing would come back
+  cv.width = swap ? h : w;
+  cv.height = swap ? w : h;
   const ctx = cv.getContext('2d');
   ctx.translate(cv.width / 2, cv.height / 2);
   ctx.rotate(deg * Math.PI / 180);
-  ctx.drawImage(src, -src.naturalWidth / 2, -src.naturalHeight / 2);
+  ctx.drawImage(src, -w / 2, -h / 2, w, h);
   return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.src = cv.toDataURL('image/png'); });
 }
 
