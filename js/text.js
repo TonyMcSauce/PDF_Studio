@@ -351,6 +351,7 @@ $('addTextBtn').addEventListener('click', async () => {
   if (!validBoxes.length) { toast('Tap or click the page and type some text first.', 'error'); return; }
 
   for (const box of validBoxes) {
+    box.el.style.display = '';                         // boxes on other pages are hidden, and a hidden box has no width or line breaks to read
     const text    = box.contentEl.innerText.trim();
     const pageIdx = (box.page || 1) - 1;
     if (!pages[pageIdx]) continue;
@@ -370,7 +371,7 @@ $('addTextBtn').addEventListener('click', async () => {
     const scaleY   = viewport.height / canvasH;
 
     const cs   = window.getComputedStyle(box.contentEl);
-    const size = Math.round(parseFloat(cs.fontSize) * scaleX);
+    const size = parseFloat(cs.fontSize) * scaleX;     // not rounded: a little larger and the last word would wrap
 
     pages[pageIdx].overlays.push({
       type:   'text',
@@ -388,6 +389,8 @@ $('addTextBtn').addEventListener('click', async () => {
       italic: cs.fontStyle === 'italic',
     });
   }
+
+  tbSyncToPage(S.curPage);
 
   loading(true, 'Building PDF…');
   try {

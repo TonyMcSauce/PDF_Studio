@@ -3763,6 +3763,33 @@ test('page numbers: they land on the visible page when its crop box sticks out p
   }
 });
 
+const typeAt = async (page, fx, fy, text) => {
+  await page.locator('#textBoxLayer').scrollIntoViewIfNeeded();
+  const b = await page.locator('#textBoxLayer').boundingBox();
+  await page.mouse.click(b.x + b.width * fx, b.y + b.height * fy);
+  for (const [i, line] of text.split('\n').entries()) { if (i) await page.keyboard.press('Enter'); await page.keyboard.type(line); }
+};
+const openText = async (page, file) => {
+  await openTool(page, 'text');
+  await page.setInputFiles('#textFileInput', file);
+  await expect(page.locator('#textBoxLayer')).toHaveClass(/active/);
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.waitForTimeout(200);
+};
+test('Add Text: boxes on other pages keep their line breaks and width, and a line that fits stays one line', async ({ page }) => {
+  await openText(page, await makePdf('lines', 2));
+  await typeAt(page, 0.1, 0.1, 'first line\nsecond line');
+  await page.click('#nextPage');
+  await expect(page.locator('#pageIndicator')).toHaveText('2 / 2');
+  await page.waitForTimeout(200);
+  await page.fill('#tbDefSize', '12');
+  await typeAt(page, 0.1, 0.1, 'hello wide world of text here');
+  const texts = await pageTexts(await download(page, '#addTextBtn'));       // page 1 is not the one on screen
+  expect(texts[0]).toMatch(/first line +second line/);
+  expect(texts[1]).toContain('hello wide world of text here');
+  expect(await page.evaluate(() => S.pages[0].overlays[0].w)).toBeGreaterThan(50);
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',
