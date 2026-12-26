@@ -6,7 +6,7 @@
 // Live preview helper, computes overlay for given page index
 async function pnMakeOverlay(pages, i) {
   const pos   = $('pnPosition').value;
-  const start = parseInt($('pnStart').value, 10) || 1;
+  const first = parseInt($('pnStart').value, 10), start = Number.isFinite(first) ? first : 1;      // 0 is a real choice, for a cover page
   const size  = +$('pnSize').value || 14;
   const color = $('pnColor').value;
   const fmt   = $('pnFormat').value;

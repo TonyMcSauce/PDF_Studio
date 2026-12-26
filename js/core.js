@@ -798,7 +798,7 @@ function hexToRgb(hex) {
 // Draws what it can as real text. Returns the overlays it could not (left for the raster layer).
 async function drawVectorOverlays(doc, page, overlays, total, fonts) {
   const { StandardFonts, degrees } = PDFLib;
-  const box = page.getCropBox();
+  const box = pageViewBox(page.getCropBox(), page.getMediaBox());
   const sideways = total % 180 !== 0;
   const Wv = sideways ? box.height : box.width, Hv = sideways ? box.width : box.height;
   // view (top-left origin, y down, after rotation) -> page user space
@@ -984,7 +984,7 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
     if (rest.length) {
       const layer = await renderOverlayLayer(d, CFG.OVERLAY_SCALE, rest);
       const png = await doc.embedPng(dataUrlToBytes(layer.toDataURL('image/png')));
-      const box = page.getCropBox();
+      const box = pageViewBox(page.getCropBox(), page.getMediaBox());
       const sideways = total % 180 !== 0;
       const anchor = {
         0:   [box.x, box.y],

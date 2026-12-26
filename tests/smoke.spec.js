@@ -3745,6 +3745,24 @@ test('split: links keep working, and pages left out are not hidden in the file',
   expect(await wordsInside(await download(page, '#splitBtn'))).not.toMatch(/words3|value3/);
 });
 
+test('page numbers: they land on the visible page when its crop box sticks out past it, and can start at 0', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  for (const turn of [0, 90]) { const p = doc.addPage([500, 700]); p.setCropBox(-60, -80, 700, 900); p.setRotation(degrees(turn)); }
+  const file = path.join(tmp, 'sticks-out.pdf');
+  fs.writeFileSync(file, await doc.save());
+  await opened(page, 'pagenumbers', '#pnFileInput', file);
+  await page.selectOption('#pnPosition', 'bottom-left');
+  await page.fill('#pnStart', '0');
+  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+  const out = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(await download(page, '#downloadBtn'))) }).promise;
+  for (const n of [1, 2]) {
+    const p = await out.getPage(n), [it] = (await p.getTextContent()).items, vp = p.getViewport({ scale: 1 });
+    const [x, y] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+    expect(it.str).toBe(String(n - 1));
+    expect(x).toBeCloseTo(20, 0); expect(y).toBeCloseTo(vp.height - 20, 0);
+  }
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',
