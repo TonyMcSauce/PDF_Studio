@@ -203,10 +203,12 @@ async function sigApply() {
 
   const pdfPage = await pages[S.curPage-1].pdfJsDoc.getPage(pages[S.curPage-1].pageNum);
   const vp      = pdfPage.getViewport({ scale:1 });
-  const xPdf = (bx / scaleX) * vp.width;
-  const yPdf = (by / scaleY) * vp.height;
-  const wPdf = (bw / scaleX) * vp.width;
-  const hPdf = (bh / scaleY) * vp.height;
+  // The box shows the whole signature centred at its own proportions, so the file gets it that way too
+  const fit  = Math.min(bw / sigCv.width, bh / sigCv.height), sw = sigCv.width * fit, sh = sigCv.height * fit;
+  const xPdf = ((bx + (bw - sw) / 2) / scaleX) * vp.width;
+  const yPdf = ((by + (bh - sh) / 2) / scaleY) * vp.height;
+  const wPdf = (sw / scaleX) * vp.width;
+  const hPdf = (sh / scaleY) * vp.height;
 
   const img = new Image(); img.src = sigCv.toDataURL('image/png');
   await new Promise(r => { img.onload = r; });

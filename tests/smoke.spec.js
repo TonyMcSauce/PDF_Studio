@@ -3833,6 +3833,27 @@ test('text, redaction and signature layers sit exactly on the page, also when it
   }
 });
 
+test('a signature and a picture keep their proportions in the file, as they do on the screen', async ({ page }) => {
+  await opened(page, 'signature', '#signatureFileInput', await makePdf('sigshape', 1));
+  await dragOn(page, '#sigCanvas', [0.1, 0.2], [0.9, 0.8]);
+  await page.click('#addSigBtn');
+  await expect(page.locator('#sigUndoBtn')).toBeEnabled();
+  const shape = i => page.evaluate(i => { const o = S.pages[i].overlays[0]; return o.w / o.h; }, i);
+  expect(await shape(0)).toBeCloseTo(500 / 160, 2);
+
+  const doc = await PDFDocument.create(); doc.addPage([842, 595]); doc.addPage([595, 842]);
+  const mixed = path.join(tmp, 'mixed.pdf'); fs.writeFileSync(mixed, await doc.save());
+  await page.evaluate(() => showEditor('image'));
+  await page.setInputFiles('#pdfImageFileInput', mixed);
+  await page.waitForTimeout(300);
+  await page.setInputFiles('#overlayImageInput', path.join(__dirname, '..', 'icon-192.png'));
+  await expect(page.locator('#addImageBtn')).toBeEnabled();
+  await page.check('#imgAllPages');                                          // one page lies down, the other stands
+  await page.click('#addImageBtn');
+  await expect(page.locator('#imgList .rdbox-item')).toHaveCount(2);
+  for (const i of [0, 1]) expect(await shape(i)).toBeCloseTo(1, 2);
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',

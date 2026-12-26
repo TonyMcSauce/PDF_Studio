@@ -263,9 +263,12 @@ async function imApply() {
   try {
     for (const page of targets) {
       const vp = (await page.pdfJsDoc.getPage(page.pageNum)).getViewport({ scale: 1 });
+      // The box shows the whole picture centred at its own proportions, so every page gets it that way, whatever its shape
+      const bw = IM.fw * vp.width, bh = IM.fh * vp.height, iw = IM.imgEl.naturalWidth, ih = IM.imgEl.naturalHeight;
+      const fit = Math.min(bw / iw, bh / ih), w = iw * fit, h = ih * fit;
       page.overlays.push({
         type: 'image', imgEl: IM.imgEl, opacity,
-        x: IM.fx * vp.width, y: IM.fy * vp.height, w: IM.fw * vp.width, h: IM.fh * vp.height,
+        x: IM.fx * vp.width + (bw - w) / 2, y: IM.fy * vp.height + (bh - h) / 2, w, h,
       });
     }
     imDiscard();
