@@ -3937,6 +3937,22 @@ test.describe('on an iPhone, which draws nothing on a canvas over 16.7 million p
   });
 });
 
+test('page numbers: choosing a place or a style shows it on the page straight away', async ({ page }) => {
+  const doc = await PDFDocument.create(); doc.addPage([595, 842]);
+  const file = path.join(tmp, 'empty-page.pdf'); fs.writeFileSync(file, await doc.save());
+  await opened(page, 'pagenumbers', '#pnFileInput', file);
+  const inkAt = () => page.evaluate(() => {                                 // how far down the page the number is, or -1
+    const c = $('previewCanvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, i = d.findIndex((v, n) => n % 4 < 3 && v < 100);
+    return i < 0 ? -1 : Math.floor(i / 4 / c.width) / c.height;
+  });
+  await page.selectOption('#pnPosition', 'top-center');
+  await page.waitForTimeout(400);
+  expect(await inkAt()).toBeGreaterThan(0); expect(await inkAt()).toBeLessThan(0.1);
+  await page.selectOption('#pnPosition', 'bottom-right');
+  await page.waitForTimeout(400);
+  expect(await inkAt()).toBeGreaterThan(0.9);
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',

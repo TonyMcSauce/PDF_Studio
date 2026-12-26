@@ -38,8 +38,9 @@ async function pnPreview() {
   o.type = 'pagenumber_preview'; // mark as preview, not saved
   pages[idx].overlays.push(o);
   await previewMain(S.curPage);
-  // Clean up preview overlay (it's just for display, removed on next render)
-  pages[idx].overlays = pages[idx].overlays.filter(o => o.type !== 'pagenumber_preview');
+  // Clean up this preview overlay (it's just for display, removed on next render). A menu asks twice for each choice,
+  // so only this one goes, not the newer one still being drawn
+  pages[idx].overlays = pages[idx].overlays.filter(x => x !== o);
 }
 
 // Wire all pn inputs to trigger live preview
