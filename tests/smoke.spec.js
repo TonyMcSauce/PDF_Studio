@@ -2986,6 +2986,9 @@ test.describe('on a phone, the page itself', () => {
   });
 
   test('gives every control a 44px target', async ({ page }) => {
+    await page.evaluate(() => toast('Removed.', 'info', 4500, { label: 'Undo', run() {} }));
+    expect((await page.locator('.toast-action').boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await page.evaluate(() => hideToast());
     await openTool(page, 'merge');
     await page.setInputFiles('#mergeInput', [await makePdf('t1', 1), await makePdf('t2', 1)]);
     await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(x => x.effect.getTiming().iterations !== Infinity).map(x => x.finished)));   // measure once the panel has settled

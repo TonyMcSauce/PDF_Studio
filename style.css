@@ -1358,7 +1358,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .color-input.small, .text-toolbar .color-input { width: 44px }
   select.input { background-position: calc(100% - 17px) 20px, calc(100% - 12px) 20px }
   .range-input { height: 44px !important }
-  .fi-change, .tab-btn, .check-row, .ws-btn, .ws-link, .ws-chip, .ws-ctl select, .ws-find input { min-height: 44px }
+  .toast-action, .fi-change, .tab-btn, .check-row, .ws-btn, .ws-link, .ws-chip, .ws-ctl select, .ws-find input { min-height: 44px }
   .fi-change { padding: 0 14px }
   .check-row { margin: 0 }
   .annotate-tool-btn, .rdbox-item button, .ws-rm { width: 44px; height: 44px }
