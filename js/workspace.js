@@ -235,9 +235,16 @@ function wsSmartUndo() {
     if (!a.textContent.replace(/\n+$/, '').trim()) { wsDiscard(id); return; }
     wsCommitText(it, a);
   }
-  wsUndo(); wsShowWords();
+  wsUndo(); if (wsBoxJustPlaced()) wsUndo();
+  wsShowWords();
   const after = id !== null ? wsFind(id) : null;
   if (after && after.kind === 'text' && !(after.text || '').trim()) wsDiscard(id);
+}
+// True when the last step only placed a text box and it has no words. Placing and typing are two steps, but nobody can see an
+// empty box, so the buttons take both at once.
+function wsBoxJustPlaced() {
+  const top = WS.undo[WS.undo.length - 1], it = top && wsFind(top.addId);
+  return !!it && it.kind === 'text' && !String(it.text || '').trim();
 }
 // A box with the caret in it is never redrawn, so after Undo or Redo it would keep its old words and save them again
 function wsShowWords() {
@@ -258,7 +265,8 @@ function wsSmartUndoEdit(it, box) {
 function wsSmartRedo() {
   const t = document.activeElement, el = t && t.classList.contains('ws-txt') ? t.closest('.ws-obj') : null, it = el && wsFind(+el.dataset.id);
   if (it && t.textContent.replace(/\n+$/, '') !== (it.text || '')) { if (it.kind === 'textedit') wsCommitEdit(it, t); else wsCommitText(it, t); }
-  wsRedo(); wsShowWords();
+  wsRedo(); if (wsBoxJustPlaced()) wsRedo();
+  wsShowWords();
 }
 function wsRedo() { const c = WS.redo.pop(); if (!c) return; c.do(); WS.undo.push(c); wsChanged(); }
 function wsSelect(id) { WS.selId = id; wsChanged(); }
@@ -1298,8 +1306,8 @@ document.addEventListener('keydown', e => {
     wsOpenDialog(); return;
   }
   if (typing || dialogOpen) return;
-  if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) wsRedo(); else wsUndo(); return; }
-  if (mod && key === 'y') { e.preventDefault(); wsRedo(); return; }
+  if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) wsSmartRedo(); else wsSmartUndo(); return; }
+  if (mod && key === 'y') { e.preventDefault(); wsSmartRedo(); return; }
   if (mod || e.altKey) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && WS.selId !== null) { e.preventDefault(); wsRemove(WS.selId); }
   else if (e.key === 'Escape' && WS.selId !== null) { wsPick(null); }

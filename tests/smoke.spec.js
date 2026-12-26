@@ -2299,6 +2299,17 @@ test('Undo with the caret in a text box goes back to the earlier words', async (
   expect(await page.evaluate(() => WS.items[0].text)).toBe('First');
 });
 
+test('undoing a text box takes the whole box away, and Redo brings it back with its words', async ({ page }) => {
+  await wsWith(page, await makePdf('boxghost', 1));
+  await wsPlaceText(page);
+  await page.keyboard.type('Hello'); await page.keyboard.press('Escape');
+  await page.click('#wsUndo');
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+  await expect(page.locator('#wsDownload')).toBeDisabled();
+  await page.click('#wsRedo');
+  await expect(page.locator('.ws-text .ws-txt')).toHaveText('Hello');
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));
