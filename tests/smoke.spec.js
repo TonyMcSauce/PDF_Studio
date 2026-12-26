@@ -3953,6 +3953,17 @@ test('page numbers: choosing a place or a style shows it on the page straight aw
   expect(await inkAt()).toBeGreaterThan(0.9);
 });
 
+test('sign: opening another tool while the page is still being drawn does not mix the two up', async ({ page }) => {
+  await opened(page, 'signature', '#signatureFileInput', await makePdf('race', 1));
+  await dragOn(page, '#sigCanvas', [0.1, 0.2], [0.9, 0.8]);
+  await page.click('#addSigBtn');
+  await expect(page.locator('#sigUndoBtn')).toBeEnabled();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { $('sigUndoBtn').click(); showEditor('image'); });
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => S.activeTool)).toBe('image');
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',

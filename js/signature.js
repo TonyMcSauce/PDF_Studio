@@ -214,10 +214,7 @@ async function sigApply() {
   await new Promise(r => { img.onload = r; });
 
   pages[S.curPage-1].overlays.push({ type:'signature', imgEl:img, x:xPdf, y:yPdf, w:wPdf, h:hPdf, nth: ++SIG.count });
-  const prevTool = S.activeTool;
-  S.activeTool = 'signature';
   await previewMain(S.curPage);
-  S.activeTool = prevTool;
   sigUpdateBtns();
   toast(`Signature added to page ${S.curPage}. ${nextDownload()}`, 'success', 6000);
   return true;
@@ -235,10 +232,7 @@ $('sigUndoBtn').addEventListener('click', async () => {
   const removed = !!last;
   if (removed) last.p.overlays.splice(last.p.overlays.indexOf(last.o), 1);
   if (removed) {
-    const prevTool = S.activeTool;
-    S.activeTool = 'signature';
     await previewMain(S.curPage);
-    S.activeTool = prevTool;
   }
   sigUpdateBtns();
   toast(removed ? 'Signature removed.' : 'Nothing to undo.', removed ? 'success' : 'info');
@@ -247,10 +241,7 @@ $('sigUndoBtn').addEventListener('click', async () => {
 $('sigClearBtn').addEventListener('click', async () => {
   const pages = S.toolPages['signature']; if (!pages?.length) return;
   pages.forEach(p => { p.overlays = p.overlays.filter(o => o.type !== 'signature'); });
-  const prevTool = S.activeTool;
-  S.activeTool = 'signature';
   await previewMain(S.curPage);
-  S.activeTool = prevTool;
   sigUpdateBtns();
   toast('All signatures removed.', 'success');
 });
