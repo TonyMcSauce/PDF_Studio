@@ -3888,6 +3888,25 @@ test('resize: a small size is used as typed, and an empty one is explained', asy
   await expect(page.locator('#toast')).toContainText('enter a size above 0');
 });
 
+test('sign and image: Undo takes back the one added last, also when it is on an earlier page', async ({ page }) => {
+  const counts = () => page.evaluate(() => S.pages.map(p => p.overlays.length));
+  await opened(page, 'signature', '#signatureFileInput', await makePdf('undo', 3));
+  await dragOn(page, '#sigCanvas', [0.1, 0.2], [0.9, 0.8]);
+  await page.click('#nextPage'); await expect(page.locator('#pageIndicator')).toHaveText('2 / 3');
+  await page.click('#addSigBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
+  await page.click('#prevPage'); await expect(page.locator('#pageIndicator')).toHaveText('1 / 3');
+  await page.click('#addSigBtn'); await expect.poll(counts).toEqual([1, 1, 0]);
+  await page.click('#sigUndoBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
+
+  await page.evaluate(() => showEditor('image'));
+  const icon = path.join(__dirname, '..', 'icon-192.png');
+  await page.click('#nextPage'); await expect(page.locator('#pageIndicator')).toHaveText('2 / 3');
+  await page.setInputFiles('#overlayImageInput', icon); await page.click('#addImageBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
+  await page.click('#prevPage'); await expect(page.locator('#pageIndicator')).toHaveText('1 / 3');
+  await page.setInputFiles('#overlayImageInput', icon); await page.click('#addImageBtn'); await expect.poll(counts).toEqual([1, 1, 0]);
+  await page.click('#imgUndoBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',

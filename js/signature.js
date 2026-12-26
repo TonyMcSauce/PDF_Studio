@@ -47,7 +47,7 @@ sigCv.addEventListener('pointerup', sigEnd);
 sigCv.addEventListener('pointercancel', sigEnd);
 
 // State
-const SIG = { boxEl: null, active: false };
+const SIG = { boxEl: null, active: false, count: 0 };
 
 function sigCheckDrawn() {
   if (!SIG.active) return;
@@ -213,7 +213,7 @@ async function sigApply() {
   const img = new Image(); img.src = sigCv.toDataURL('image/png');
   await new Promise(r => { img.onload = r; });
 
-  pages[S.curPage-1].overlays.push({ type:'signature', imgEl:img, x:xPdf, y:yPdf, w:wPdf, h:hPdf });
+  pages[S.curPage-1].overlays.push({ type:'signature', imgEl:img, x:xPdf, y:yPdf, w:wPdf, h:hPdf, nth: ++SIG.count });
   const prevTool = S.activeTool;
   S.activeTool = 'signature';
   await previewMain(S.curPage);
@@ -230,16 +230,10 @@ new IntersectionObserver(sigAway, { rootMargin: '-110px 0px -69px', threshold: A
 // Undo / Clear
 $('sigUndoBtn').addEventListener('click', async () => {
   const pages = S.toolPages['signature']; if (!pages?.length) return;
-  // Remove last signature overlay from any page (scan all)
-  let removed = false;
-  for (let pi = pages.length - 1; pi >= 0 && !removed; pi--) {
-    for (let oi = pages[pi].overlays.length - 1; oi >= 0; oi--) {
-      if (pages[pi].overlays[oi].type === 'signature') {
-        pages[pi].overlays.splice(oi, 1);
-        removed = true; break;
-      }
-    }
-  }
+  // Remove the signature added last, whichever page it is on
+  const last = pages.flatMap(p => p.overlays.filter(o => o.type === 'signature').map(o => ({ p, o }))).sort((a, b) => b.o.nth - a.o.nth)[0];
+  const removed = !!last;
+  if (removed) last.p.overlays.splice(last.p.overlays.indexOf(last.o), 1);
   if (removed) {
     const prevTool = S.activeTool;
     S.activeTool = 'signature';
