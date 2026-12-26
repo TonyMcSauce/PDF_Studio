@@ -845,10 +845,15 @@ async function drawVectorOverlays(doc, page, overlays, total, fonts) {
   return leftover;
 }
 
+/* iPhones and iPads give back an empty picture from a canvas of more than 4096 x 4096 pixels, so a poster size page
+   is drawn a little less sharply instead of coming out blank */
+const MAX_PIXELS = 4096 * 4096 * 0.98;
+const safeScale = (scale, vp) => Math.min(scale, Math.sqrt(MAX_PIXELS / (vp.width * vp.height)));
+
 async function renderOverlayLayer(desc, scale, overlays) {
   const pdfPage = await desc.pdfJsDoc.getPage(desc.pageNum);
   const rotation = (pdfPage.getViewport({ scale: 1 }).rotation + desc.rotation) % 360;
-  const vp = pdfPage.getViewport({ scale, rotation });
+  const vp = pdfPage.getViewport({ scale: safeScale(scale, pdfPage.getViewport({ scale: 1 })), rotation });
   const cv = document.createElement('canvas');
   cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
   drawOverlaysOnCanvas(cv, overlays || liveOverlays(desc), vp);
@@ -856,9 +861,9 @@ async function renderOverlayLayer(desc, scale, overlays) {
 }
 
 async function addRasterPage(doc, desc, quality) {
-  const { canvas } = await renderPageToCanvas(desc, CFG.RENDER_SCALE);
-  const img = await doc.embedJpg(dataUrlToBytes(canvas.toDataURL('image/jpeg', quality)));
   const pg1 = await desc.pdfJsDoc.getPage(desc.pageNum);
+  const { canvas } = await renderPageToCanvas(desc, safeScale(CFG.RENDER_SCALE, pg1.getViewport({ scale: 1 })));
+  const img = await doc.embedJpg(dataUrlToBytes(canvas.toDataURL('image/jpeg', quality)));
   const rot = (pg1.getViewport({ scale: 1 }).rotation + desc.rotation) % 360;
   const vp1 = pg1.getViewport({ scale: 1, rotation: rot });
   const page = doc.addPage([vp1.width, vp1.height]);
