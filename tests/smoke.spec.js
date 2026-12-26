@@ -3760,6 +3760,24 @@ test('while a file is being made the keyboard cannot start it again, and Tab rea
   expect(await page.evaluate(() => window.__stopped)).toBe(true);
 });
 
+test('Change asks before throwing away work that is not downloaded', async ({ page }) => {
+  await flowOpen(page, 'watermark', await makePdf('worked', 1));
+  await flowWatermark(page);
+  const change = page.locator('#watermarkFileInfo .fi-change');
+  await change.click();
+  await expect(change).toHaveText('Discard changes?');
+  await expect(page.locator('#previewCanvas')).toBeVisible();
+  await expect(change).toHaveText('Change', { timeout: 6000 });      // left alone, it goes back
+  await download(page, '#downloadBtn');
+  await change.click();                                              // saved, so there is nothing to ask
+  await expect(page.locator('#watermarkUploadZone')).toBeVisible();
+  await page.setInputFiles('#watermarkFileInput', await makePdf('again', 1));
+  await expect(page.locator('#toast')).toContainText('Loaded "again.pdf"');
+  await flowWatermark(page);
+  await change.click(); await change.click();
+  await expect(page.locator('#watermarkUploadZone')).toBeVisible();
+});
+
 /* iPhones and iPads give back an empty picture from a canvas of more than 4096 x 4096 pixels */
 test('a poster size page is never drawn on a canvas too big for a phone', async ({ page }) => {
   const doc = await PDFDocument.create();

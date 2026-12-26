@@ -106,14 +106,12 @@ function toolDownloaded() {
   if (MAKES_COPY.has(tool)) CARRY.made[tool] = CARRY.of[tool].id;
 }
 
+const isUnsaved = tool => { const mark = toolMark(tool); return !!(mark && mark !== CARRY.saved[tool]) || toolPending(tool); };
 /* The names of the tools holding work that would be lost if the page closed now. The one place that decides
    this: used when leaving the site (below) and by the update notice (update.js). */
 function unsavedPlaces() {
   const typed = $('txtInput').value, txt = typed.trim() && typed !== TX.saved ? [toolTitle('txttopdf')] : [];
-  return [...new Set(['edit', ...Object.keys(CARRY.of)])].filter(tool => {
-    const mark = toolMark(tool);
-    return (mark && mark !== CARRY.saved[tool]) || toolPending(tool);
-  }).map(toolTitle).concat(txt);
+  return [...new Set(['edit', ...Object.keys(CARRY.of)])].filter(isUnsaved).map(toolTitle).concat(txt);
 }
 const LEAVE = { agreed: false };                  // true once the person has already agreed to lose unsaved work
 window.addEventListener('beforeunload', e => {

@@ -433,6 +433,13 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
 }
 
 window.resetToolUpload = (toolName, inputId, zoneId, infoId, controlsId) => {
+  // Taking the file away throws away what was done to it, so ask first, on the button itself, as Edit PDF does
+  const change = $(infoId).querySelector('.fi-change');
+  if (change && !change.dataset.armed && isUnsaved(toolName)) {
+    change.textContent = 'Discard changes?'; change.dataset.armed = '1';
+    setTimeout(() => { change.textContent = 'Change'; change.dataset.armed = ''; }, 4000);
+    return;
+  }
   dropSource(toolName);
   S.toolPages[toolName] = [];
   $(inputId).value = '';
