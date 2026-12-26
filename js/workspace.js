@@ -824,7 +824,15 @@ async function wsPlaceText(x, y) {
   WS.selId = id; wsChanged();
   const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();      // only exists if that page is still shown
 }
+// A finger that comes down may be about to scroll or pinch, so on a touch screen the page waits for the tap to be over.
+// Redact is the exception: there a finger draws the box, and two fingers scroll and zoom.
+let wsFinger = false;
 document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e => {
+  wsFinger = e.pointerType === 'touch';
+  if (!wsFinger || WS.tool === 'redact' || WS.tool === 'select') wsPressPage(e);
+});
+document.querySelector('#wsStage .ws-page').addEventListener('click', e => { if (wsFinger && WS.tool !== 'redact' && WS.tool !== 'select') wsPressPage(e); });
+function wsPressPage(e) {
   if (e.button !== 0) return;
   const markEl = e.target.closest('.ws-mark');
   if (WS.tool === 'mark' && markEl) { e.preventDefault(); wsRemove(+markEl.dataset.id); return; }     // click a highlight again to remove it
@@ -840,7 +848,7 @@ document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e =>
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // commits (or discards) the box being edited
   const lr = wsLayerRect();
   wsPlaceText(Math.min(0.96, Math.max(0, (e.clientX - lr.left) / lr.width)), Math.min(0.97, Math.max(0, (e.clientY - lr.top) / lr.height)));
-});
+}
 
 /* ── Image and Sign ── */
 function wsPlacePicture(kind, src, ratio, label, wFrac, cx, cy, thumb) {
@@ -1018,7 +1026,10 @@ function wsFrac(e) {
   const lr = wsLayerRect();
   return [Math.min(1, Math.max(0, (e.clientX - lr.left) / lr.width)), Math.min(1, Math.max(0, (e.clientY - lr.top) / lr.height))];
 }
+function wsDropRedact() { if (wsRedactDrag) { wsRedactDrag.el.remove(); wsRedactDrag = null; } }
 function wsStartRedact(e, fx, fy) {
+  wsDropRedact();
+  if (!e.isPrimary) return;                                                // a second finger: this is a pinch, not a box
   const el = document.createElement('div');
   el.className = 'ws-obj ws-redact ws-drag'; el.style.pointerEvents = 'none'; $('wsLayer').appendChild(el);
   wsRedactDrag = { x0: fx, y0: fy, x1: fx, y1: fy, el };
@@ -1344,5 +1355,5 @@ window.addEventListener('resize', () => {
   const pageEl = document.querySelector('#wsStage .ws-page');
   pageEl.addEventListener('pointermove', wsMoveRedact);
   pageEl.addEventListener('pointerup', wsEndRedact);
-  pageEl.addEventListener('pointercancel', wsEndRedact);
+  pageEl.addEventListener('pointercancel', wsDropRedact);
 }

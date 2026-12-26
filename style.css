@@ -1306,6 +1306,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 /* Workspace zoom: page can be wider than the stage, so it scrolls from the left edge instead of being centred off screen */
 .ws-stage { justify-content: flex-start; touch-action: pan-x pan-y; overscroll-behavior: contain }
 .ws-page { margin: 0 auto }
+.ws-stage[data-tool="redact"] .ws-page { touch-action: none }   /* a finger draws the box; two fingers scroll and zoom */
 .ws-obj.ws-textedit { touch-action: pan-x pan-y }
 .ws-zoombar { position: absolute; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; align-items: stretch;
   background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.18); overflow: hidden }

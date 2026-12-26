@@ -2336,6 +2336,50 @@ test.describe('the workspace under a finger', () => {
     await page.waitForTimeout(700);
     expect(await page.evaluate(() => [WS.cur, WS.items.length, WS.undo.length])).toEqual([1, 0, 0]);
   });
+  const touch = async (page, frames) => {                                              // real touches, so the browser scrolls as it would
+    const cdp = await page.context().newCDPSession(page);
+    for (const [i, pts] of frames.entries()) {
+      await cdp.send('Input.dispatchTouchEvent', { type: i === 0 ? 'touchStart' : 'touchMove', touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(150);
+  };
+  const stage = async (page, tool) => {
+    await wsWith(page, await makeFontPdf('finger', 'Helvetica', 18));
+    await page.evaluate(() => wsSetZoom(2));
+    await page.click(`[data-ws-tool="${tool}"]`);
+    const b = await page.locator('#wsStage').boundingBox();
+    return [b.x + 120, b.y + 82];                                                      // on the first line of text
+  };
+  const STEPS = [0, 6, 14, 26, 40, 60, 80];
+  for (const tool of ['text', 'mark']) {
+    test(`with ${tool} on, scrolling and pinching add nothing and a tap still works`, async ({ page }) => {
+      const [x, y] = await stage(page, tool);
+      await touch(page, STEPS.map(d => [[x, y - d]]));
+      expect(await page.evaluate(() => [$('wsStage').scrollTop > 0, WS.items.length])).toEqual([true, 0]);
+      await page.evaluate(() => { $('wsStage').scrollTop = 0; });
+      await touch(page, [[[x, y]], ...STEPS.map(d => [[x, y], [x + 60 + d, y + d]])]);
+      expect(await page.evaluate(() => [WS.zoom > 2, WS.items.length])).toEqual([true, 0]);
+      await page.evaluate(async () => { await wsSetZoom(2); $('wsStage').scrollTo(0, 0); });
+      await page.touchscreen.tap(x, y);
+      await expect.poll(() => page.evaluate(() => WS.items.map(i => i.kind))).toEqual([tool]);
+      if (tool === 'text') await expect(page.locator('.ws-text .ws-txt')).toBeFocused();
+      else { await page.touchscreen.tap(x, y); expect(await page.evaluate(() => WS.items.length)).toBe(0); }      // a second tap takes the highlight away
+    });
+  }
+  test('with Redact on, one finger draws the box and two scroll and zoom', async ({ page }) => {
+    const [x, y] = await stage(page, 'redact');
+    await touch(page, STEPS.map(d => [[x + d, y + d]]));
+    const r = await page.evaluate(() => WS.items.map(i => [i.w * wsLayerRect().width, i.h * wsLayerRect().height].map(Math.round)));
+    expect(r).toEqual([[80, 80]]);
+    await page.evaluate(() => wsUndo());
+    await touch(page, [[[x, y + 100]], ...STEPS.map(d => [[x, y + 100 - d], [x + 80, y + 100 - d]])]);
+    const top = await page.evaluate(() => [$('wsStage').scrollTop, WS.items.length, WS.zoom]);
+    expect(top[0]).toBeGreaterThan(50); expect(top.slice(1)).toEqual([0, 2]);
+    await touch(page, [[[x, y]], ...STEPS.map(d => [[x, y], [x + 60 + d, y + d]])]);
+    expect(await page.evaluate(() => [WS.zoom > 2, WS.items.length, document.querySelectorAll('.ws-drag').length])).toEqual([true, 0, 0]);
+  });
 });
 
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
