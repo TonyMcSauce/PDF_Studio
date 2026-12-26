@@ -136,7 +136,13 @@ function loading(on, txt = 'Processing…', opts = {}) {
 }
 $('loadingCancel').addEventListener('click', () => { if (_loadingCancel) _loadingCancel(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && _loadingCancel && !$('loadingOverlay').classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); _loadingCancel(); }
+  const overlay = $('loadingOverlay');
+  if (overlay.classList.contains('hidden')) return;
+  if (e.key === 'Escape' && _loadingCancel) { e.preventDefault(); e.stopPropagation(); _loadingCancel(); return; }
+  // The overlay stops taps on what is under it. Stop the keyboard too, or a second Enter makes the file twice.
+  if (overlay.contains(e.target)) return;
+  if (e.key === 'Tab') { e.preventDefault(); if (_loadingCancel) $('loadingCancel').focus(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a, summary')) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 function mkTimeout(ms) {
   // AbortSignal.timeout is not available in all browsers; use controller fallback

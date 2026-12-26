@@ -3741,6 +3741,22 @@ test('a PDF with editing restrictions is explained and sent to Unlock, never sav
   allowServerOnly();
 });
 
+test('while a file is being made the keyboard cannot start it again, and Tab reaches Cancel', async ({ page }) => {
+  let files = 0;
+  page.on('download', () => files++);
+  await flowOpen(page, 'split', await makePdf('once', 60));
+  await page.focus('#splitBtn');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.waitForTimeout(1500);
+  expect(files).toBe(1);
+  await page.evaluate(() => { $('splitBtn').focus(); loading(true, 'Working', { onCancel: () => { window.__stopped = true; loading(false); } }); });
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#loadingCancel')).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => window.__stopped)).toBe(true);
+});
+
 test('a shared document closes only when no tool needs it', async ({ page }) => {
   const alive = () => page.evaluate(() => !window.__doc.loadingTask.destroyed);
   await flowOpen(page, 'split', await makePdf('shared', 2));
