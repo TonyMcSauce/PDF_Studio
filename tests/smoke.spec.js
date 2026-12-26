@@ -3689,6 +3689,62 @@ test('split: the same page listed in two merged copies still comes out right', a
   expect((await pageTexts(await download(page, '#mergeBtn'))).map(t => t.trim())).toEqual([1, 2, 1, 2].map(n => `twice page ${n} selectable`));
 });
 
+/* ── What ends up in the saved file, not only on the screen ── */
+// Every word anywhere in a file, on a page or not
+async function wordsInside(file) {
+  const { PDFRawStream, decodePDFRawStream } = require('pdf-lib');
+  const doc = await PDFDocument.load(fs.readFileSync(file)), out = [];
+  for (const [, o] of doc.context.enumerateIndirectObjects()) {
+    out.push(o.toString());
+    if (o instanceof PDFRawStream && !/Image/.test(String(o.dict)))
+      out.push(Buffer.from(decodePDFRawStream(o).decode()).toString('latin1').replace(/<([0-9A-Fa-f]+)>/g, (m, h) => Buffer.from(h, 'hex').toString('latin1')));
+  }
+  return out.join('\n');
+}
+// Three pages: page 1 links to page 3, and one form has a field on page 1 and another on page 3
+async function linkedPdf() {
+  const doc = await PDFDocument.create(), c = doc.context, { PDFString } = require('pdf-lib');
+  const pages = [1, 2, 3].map(n => { const p = doc.addPage([400, 400]); p.drawText(`words${n}`, { x: 40, y: 350, size: 14 }); return p; });
+  const form = c.nextRef(), rect = [40, 200, 140, 220];
+  const field = (n, p) => c.register(c.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: PDFString.of(`box${n}`), V: PDFString.of(`value${n}`), Rect: rect, P: p.ref, Parent: form }));
+  const f1 = field(1, pages[0]), f3 = field(3, pages[2]);
+  c.assign(form, c.obj({ T: PDFString.of('form'), Kids: [f1, f3] }));
+  const link = c.register(c.obj({ Type: 'Annot', Subtype: 'Link', Rect: rect, Dest: [pages[2].ref, 'Fit'] }));
+  const { PDFName } = require('pdf-lib');
+  pages[0].node.set(PDFName.of('Annots'), c.obj([link, f1]));
+  pages[2].node.set(PDFName.of('Annots'), c.obj([f3]));
+  const file = path.join(tmp, 'linked.pdf');
+  fs.writeFileSync(file, await doc.save());
+  return file;
+}
+
+test('redact: a page that is linked to leaves none of its words or form fields in the file', async ({ page }) => {
+  await opened(page, 'redact', '#redactFileInput', await linkedPdf());
+  await page.click('#nextPage'); await page.click('#nextPage');
+  await expect(page.locator('#pageIndicator')).toHaveText('3 / 3');
+  await dragOn(page, '#redactLayer', [0.03, 0.03], [0.95, 0.6]);
+  const out = await download(page, '#downloadBtn'), all = await wordsInside(out);
+  expect(all).toContain('words1'); expect(all).toContain('value1');
+  expect(all).not.toContain('words3'); expect(all).not.toContain('value3');
+  expect(await pageTexts(out)).toHaveLength(3);
+});
+
+test('split: links keep working, and pages left out are not hidden in the file', async ({ page }) => {
+  await openTool(page, 'split');
+  await page.setInputFiles('#splitFileInput', await linkedPdf());
+  await expect(page.locator('#splitBtn')).toBeEnabled();
+  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+  const linkTo = async file => {
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(file)) }).promise;
+    const dest = (await (await doc.getPage(1)).getAnnotations()).find(a => a.subtype === 'Link').dest;
+    return dest[0] && doc.getPageIndex(dest[0]);
+  };
+  await page.fill('#splitPages', '1, 3');
+  expect(await linkTo(await download(page, '#splitBtn'))).toBe(1);
+  await page.fill('#splitPages', '1-2');
+  expect(await wordsInside(await download(page, '#splitBtn'))).not.toMatch(/words3|value3/);
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',

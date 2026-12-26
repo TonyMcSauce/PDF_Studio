@@ -914,17 +914,49 @@ function withCancel(txt, run) {
 const nextFrame = () => new Promise(res => { setTimeout(res, 60); requestAnimationFrame(() => setTimeout(res)); });
 
 /* Copies one page. doc.copyPages would start afresh on every call and repeat whatever the pages share, such as
-   fonts and a logo, once per page. Keeping one copier per source file stores those once. */
-function copyPageInto(doc, src, index, copiers) {
-  const { PDFObjectCopier, PDFPage, PDFName, PDFArray } = PDFLib;
-  let c = copiers.get(src);
-  if (!c || c.used.has(index)) copiers.set(src, c = { copier: PDFObjectCopier.for(src.context, doc.context), used: new Set() });   // a page used twice needs its own copy
-  c.used.add(index);
-  const node = c.copier.copy(src.getPage(index).node);
+   fonts and a logo, once per page. Keeping one copier per source file stores those once.
+   A link or a form field can lead to other pages, and the copier follows it. So each page in kept, the indexes
+   copied from this file, is given its place first, and links land on the real page. All other pages, such as one
+   flattened by a redaction, lead nowhere, or their words would travel along unseen. */
+function copyPageInto(doc, src, index, copiers, kept) {
+  const { PDFObjectCopier, PDFPage, PDFName, PDFArray, PDFNull } = PDFLib;
+  let file = copiers.get(src);
+  if (!file) {
+    copiers.set(src, file = { at: new Map(), gone: droppedObjects(src, kept), placed: new Set() });
+    kept.forEach(i => file.at.set(src.getPage(i).ref, doc.context.nextRef()));
+  }
+  if (!file.copier || file.used.has(index)) {                      // a page used twice needs its own copy
+    file.copier = PDFObjectCopier.for(src.context, doc.context); file.used = new Set();
+    file.at.forEach((to, ref) => file.copier.traversedObjects.set(ref, to));
+    file.gone.forEach(ref => file.copier.traversedObjects.set(ref, PDFNull));
+  }
+  const page = src.getPage(index), refs = file.copier.traversedObjects;
+  if (file.placed.has(index)) refs.set(page.ref, doc.context.nextRef());
+  file.used.add(index); file.placed.add(index);
+  const ref = refs.get(page.ref), node = file.copier.copy(page.node);
   // Pages may share one list of drawing steps; give this page its own, so an overlay cannot land on the others
   const steps = node.Contents();
   if (steps instanceof PDFArray) node.set(PDFName.of('Contents'), steps.clone(doc.context));
-  return PDFPage.of(node, doc.context.register(node), doc);
+  doc.context.assign(ref, node);
+  return PDFPage.of(node, ref, doc);
+}
+// Pages that are not copied, with the form fields found only on them
+function droppedObjects(src, kept) {
+  const { PDFName, PDFArray, PDFDict, PDFRef } = PDFLib, name = k => PDFName.of(k), gone = new Set();
+  src.getPages().forEach((p, i) => {
+    if (kept.has(i)) return;
+    gone.add(p.ref);
+    const annots = p.node.lookup(name('Annots'));
+    for (let ref of annots instanceof PDFArray ? annots.asArray() : []) {
+      while (ref instanceof PDFRef && !gone.has(ref)) {            // up through the fields that hold nothing else
+        const dict = src.context.lookup(ref), kids = dict instanceof PDFDict && dict.lookup(name('Kids'));
+        if (kids instanceof PDFArray && !kids.asArray().every(k => gone.has(k))) break;
+        gone.add(ref);
+        ref = dict instanceof PDFDict ? dict.get(name('Parent')) : null;
+      }
+    }
+  });
+  return gone;
 }
 
 /* job is optional, an AbortController from withCancel: it keeps the Cancel button up while pages are added */
@@ -932,6 +964,9 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
   const { PDFDocument, degrees } = PDFLib;
   const doc = await PDFDocument.create();
   const fonts = new Map(), copiers = new Map();
+  const flat = d => rasterize || liveOverlays(d).some(o => o.type === 'redact');
+  const kept = new Map(pageDescs.map(d => [d.pdfJsDoc, new Set()]));     // which pages of each file are copied as they are
+  pageDescs.forEach(d => { if (!flat(d)) kept.get(d.pdfJsDoc).add(d.pageNum - 1); });
   let painted = 0;
   for (let i = 0; i < pageDescs.length; i++) {
     const d = pageDescs[i];
@@ -943,9 +978,9 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
       painted = performance.now();
     }
     const overlays = liveOverlays(d);
-    if (rasterize || overlays.some(o => o.type === 'redact')) { await addRasterPage(doc, d, quality); continue; }
+    if (flat(d)) { await addRasterPage(doc, d, quality); continue; }
 
-    const page = copyPageInto(doc, await libDocFor(d.pdfJsDoc), d.pageNum - 1, copiers);
+    const page = copyPageInto(doc, await libDocFor(d.pdfJsDoc), d.pageNum - 1, copiers, kept.get(d.pdfJsDoc));
     const total = (((page.getRotation().angle + d.rotation) % 360) + 360) % 360;
     page.setRotation(degrees(total));
     doc.addPage(page);
