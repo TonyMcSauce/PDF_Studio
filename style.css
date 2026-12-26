@@ -108,6 +108,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   height: 100vh; height: 100dvh;
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);      /* a phone on its side: nothing under the camera or the round corners */
   display: flex; flex-direction: column; overflow: hidden;
   transition: background .35s var(--ease), color .35s var(--ease);
   -webkit-font-smoothing: antialiased;
@@ -982,7 +983,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   /* The pinned bar: the open tool's own button first, then Download PDF. js/shell.js brings the button here. */
   .preview-footer {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 350; display: flex; gap: 10px;
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    padding: 10px calc(14px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
   }
   .preview-footer.hidden:has(> .btn-action) { display: flex !important }      /* a tool that makes its own file has only its own button */
   .preview-footer.hidden > .download-btn { display: none }

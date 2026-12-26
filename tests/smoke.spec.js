@@ -3757,6 +3757,23 @@ test('while a file is being made the keyboard cannot start it again, and Tab rea
   expect(await page.evaluate(() => window.__stopped)).toBe(true);
 });
 
+test.describe('a phone on its side', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  test('nothing sits under the camera or the round corners', async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 47, right: 47, bottom: 21 } });
+    const under = () => page.evaluate(() => [...document.querySelectorAll('button, a, input, h1, h2, label')].filter(e => {
+      const r = e.getBoundingClientRect();
+      return r.width && r.height && !e.closest('.sidebar') && (r.left < 47 || r.right > innerWidth - 47);
+    }).map(e => e.id || e.className));
+    expect(await under()).toEqual([]);
+    await flowOpen(page, 'split', await makePdf('side', 2));
+    expect(await under()).toEqual([]);
+    await page.evaluate(() => wsOpen());
+    expect(await under()).toEqual([]);
+  });
+});
+
 test('a shared document closes only when no tool needs it', async ({ page }) => {
   const alive = () => page.evaluate(() => !window.__doc.loadingTask.destroyed);
   await flowOpen(page, 'split', await makePdf('shared', 2));
