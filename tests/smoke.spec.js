@@ -2260,6 +2260,18 @@ test('Redact shows its own panel right after a line was edited', async ({ page }
   await expect(page.locator('#wsFindText')).toBeVisible();
 });
 
+test('the first tap on a change works while a cell is being typed in', async ({ page }) => {
+  await wsTableOn(page);
+  await wsLine(page, 'p0c4').click(); await wsReplace(page, 'Paint the gate');
+  await wsLine(page, 'p0c7').click(); await wsReplace(page, 'Oil the gate');
+  await page.locator('#wsChanges .ws-row', { hasText: 'Paint the gate' }).locator('[data-ws-rm]').click();
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => [e.id, e.newText]))).toEqual([['p0c7', 'Oil the gate']]);      // gone, and what was typed is saved
+  await wsLine(page, 'p0c5').click(); await wsReplace(page, 'Soon');
+  await page.locator('#wsChanges .ws-row', { hasText: 'Oil the gate' }).click();
+  await expect.poll(() => page.evaluate(() => WS.cell)).toBe('p0c7');
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => e.newText).sort())).toEqual(['Oil the gate', 'Soon']);
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));

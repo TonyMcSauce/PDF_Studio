@@ -1257,10 +1257,13 @@ $('wsTools').addEventListener('click', e => {
 ['wsUndo', 'wsRedo'].forEach(id => $(id).addEventListener('mousedown', e => e.preventDefault()));
 $('wsUndo').addEventListener('click', wsSmartUndo);
 $('wsRedo').addEventListener('click', wsRedo);
+// Pressing on the list must not save the box being typed in: that redraws the list between press and release, and the tap is lost.
+// The click saves it instead, once it knows what was tapped.
+$('wsChanges').addEventListener('mousedown', e => e.preventDefault());
 $('wsChanges').addEventListener('click', e => {
-  const rm = e.target.closest('[data-ws-rm]');
+  const rm = e.target.closest('[data-ws-rm]'), row = e.target.closest('.ws-row'); if (!row) return;
+  const t = document.activeElement; if (t && t.classList.contains('ws-txt')) t.blur();
   if (rm) { wsRemove(+rm.dataset.wsRm); return; }
-  const row = e.target.closest('.ws-row'); if (!row) return;
   const it = wsFind(+row.dataset.id); if (!it) return;
   wsSelect(it.id);
   const go = async () => {
