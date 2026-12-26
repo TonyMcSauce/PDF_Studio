@@ -173,7 +173,7 @@ function phOpts(m) {
   return {
     format:  v('Format') ? v('Format').value : cfg.format,
     quality: v('Quality') ? +v('Quality').value / 100 : 0.92,
-    resize:  { mode: resizeMode, value: v('ResizeVal') ? Math.max(1, +v('ResizeVal').value || 0) : 0 },
+    resize:  { mode: resizeMode, value: v('ResizeVal') ? +v('ResizeVal').value || 0 : 0 },
     target:  v('Target') ? +v('Target').value : 0,
     strip:   v('Strip') ? v('Strip').checked : true,
     rotate:  v('Rotate') ? +v('Rotate').value : 90,
@@ -190,8 +190,10 @@ function phOptionsChanged(m, initial) {
     const pct = o.resize.mode === 'pct';
     v('ResizeValLabel').textContent = pct ? 'Percent' : 'Pixels';
     v('ResizeVal').max = pct ? 100 : 20000;
-    if (!initial && pct && +v('ResizeVal').value > 100) v('ResizeVal').value = 50;
-    if (!initial && !pct && +v('ResizeVal').value <= 100) v('ResizeVal').value = 1920;
+    // Only a change between pixels and percent needs another number; one the person typed is left alone
+    if (!initial && pct && v('ResizeVal').dataset.mode !== 'pct') v('ResizeVal').value = 50;
+    if (!initial && !pct && v('ResizeVal').dataset.mode === 'pct') v('ResizeVal').value = 1920;
+    if (o.resize.mode !== 'none') v('ResizeVal').dataset.mode = o.resize.mode;
   }
   const png = o.format === 'png';
   if (v('QualityWrap')) v('QualityWrap').classList.toggle('hidden', png || o.target > 0);

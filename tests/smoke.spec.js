@@ -3871,6 +3871,23 @@ test('images to PDF: after a drag, Remove takes away the image on its own row', 
   expect(await page.evaluate(() => S.imgToPdfFiles.map(f => f.name))).toEqual(['icon-192.png', 'favicon-96.png']);
 });
 
+test('resize: a small size is used as typed, and an empty one is explained', async ({ page }) => {
+  await openTool(page, 'resizeimg');
+  await page.setInputFiles('#resizeimgInput', path.join(__dirname, '..', 'icon-192.png'));
+  await expect(page.locator('#resizeimgBtn')).toBeEnabled();
+  await page.fill('#resizeimgResizeVal', '64'); await page.locator('#resizeimgResizeVal').blur();
+  await expect(page.locator('#resizeimgResizeVal')).toHaveValue('64');
+  const out = fs.readFileSync(await download(page, '#resizeimgBtn'));
+  expect(out.readUInt32BE(16)).toBe(64);                                     // the width in the PNG header
+  await page.selectOption('#resizeimgResize', 'pct');
+  await expect(page.locator('#resizeimgResizeVal')).toHaveValue('50');
+  await page.selectOption('#resizeimgResize', 'none'); await page.selectOption('#resizeimgResize', 'long');
+  await expect(page.locator('#resizeimgResizeVal')).toHaveValue('1920');
+  await page.fill('#resizeimgResizeVal', '');
+  await page.click('#resizeimgBtn');
+  await expect(page.locator('#toast')).toContainText('enter a size above 0');
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',
