@@ -190,7 +190,7 @@ function wsStage(kind) { return kind === 'textedit' ? 1 : kind === 'redact' ? 2 
 function wsItemsOf(page) { return WS.items.filter(i => i.page === page); }
 function wsFind(id) { return WS.items.find(i => i.id === id) || null; }
 
-function wsRun(cmd) { cmd.do(); WS.undo.push(cmd); WS.redo = []; wsChanged(); }
+function wsRun(cmd) { cmd.do(); cmd.redo = WS.redo; WS.undo.push(cmd); WS.redo = []; wsChanged(); }
 
 function wsAdd(item) {
   const it = { pw: WS.vp.width, ph: WS.vp.height, ...item, id: ++WS.seq };     // pw, ph: the page size in points when this was made, so a later resize cannot change what is sent
@@ -202,10 +202,10 @@ function wsAdd(item) {
   });
   return it.id;
 }
-// Removes an item that was only just added and never filled in, leaving no undo step behind
+// Removes an item that was only just added and never filled in, leaving no undo step behind and Redo as it was
 function wsDiscard(id) {
   const top = WS.undo[WS.undo.length - 1];
-  if (top && top.addId === id) { WS.undo.pop(); top.undo(); wsChanged(); } else wsRemove(id);
+  if (top && top.addId === id) { WS.undo.pop(); top.undo(); WS.redo = top.redo; wsChanged(); } else wsRemove(id);
 }
 function wsRemove(id) {
   const it = wsFind(id); if (!it) return;

@@ -2310,6 +2310,15 @@ test('undoing a text box takes the whole box away, and Redo brings it back with 
   await expect(page.locator('.ws-text .ws-txt')).toHaveText('Hello');
 });
 
+test('looking at a line does not throw Redo away', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click(); await wsReplace(page, 'Changed'); await page.keyboard.press('Escape');
+  await page.click('#wsUndo');
+  await wsLine(page, 'p0l2').click(); await page.keyboard.press('Escape');
+  await page.click('#wsRedo');
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => e.newText))).toEqual(['Changed']);
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));
