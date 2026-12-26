@@ -3978,25 +3978,28 @@ test('Change asks before throwing away work that is not downloaded', async ({ pa
 });
 
 /* iPhones and iPads give back an empty picture from a canvas of more than 4096 x 4096 pixels */
-test('a poster size page is never drawn on a canvas too big for a phone', async ({ page }) => {
-  const doc = await PDFDocument.create();
-  doc.addPage([2384, 3370]).drawText('poster', { x: 100, y: 3000, size: 90 });
-  const file = path.join(tmp, 'poster.pdf'); fs.writeFileSync(file, await doc.save());
-  await flowOpen(page, 'compress', file);
-  const biggest = await page.evaluate(async () => {
-    let most = 0;
-    const real = HTMLCanvasElement.prototype.toDataURL;
-    HTMLCanvasElement.prototype.toDataURL = function (...a) { most = Math.max(most, this.width * this.height); return real.apply(this, a); };
-    const pages = S.toolPages.compress;
-    const redacted = await buildPdf(pages.map(p => ({ ...p, overlays: [{ type: 'redact', x: 10, y: 10, w: 50, h: 50 }] })));
-    await buildPdf(pages.map(p => ({ ...p, overlays: [{ type: 'annotation', tool: 'rect', x: 10, y: 10, w: 50, h: 50, size: 2, color: '#f00' }] })));
-    loading(false);
-    const { width, height } = (await PDFLib.PDFDocument.load(redacted)).getPage(0).getSize();
-    return { most, width, height };
+test.describe('on an iPhone', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  test('a poster size page is never drawn on a canvas too big for a phone', async ({ page }) => {
+    const doc = await PDFDocument.create();
+    doc.addPage([2384, 3370]).drawText('poster', { x: 100, y: 3000, size: 90 });
+    const file = path.join(tmp, 'poster.pdf'); fs.writeFileSync(file, await doc.save());
+    await flowOpen(page, 'compress', file);
+    const biggest = await page.evaluate(async () => {
+      let most = 0;
+      const real = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function (...a) { most = Math.max(most, this.width * this.height); return real.apply(this, a); };
+      const pages = S.toolPages.compress;
+      const redacted = await buildPdf(pages.map(p => ({ ...p, overlays: [{ type: 'redact', x: 10, y: 10, w: 50, h: 50 }] })));
+      await buildPdf(pages.map(p => ({ ...p, overlays: [{ type: 'annotation', tool: 'rect', x: 10, y: 10, w: 50, h: 50, size: 2, color: '#f00' }] })));
+      loading(false);
+      const { width, height } = (await PDFLib.PDFDocument.load(redacted)).getPage(0).getSize();
+      return { most, width, height };
+    });
+    expect(biggest.most).toBeGreaterThan(1e6);
+    expect(biggest.most).toBeLessThanOrEqual(4096 * 4096);
+    expect([biggest.width, biggest.height]).toEqual([2384, 3370]);     // the page itself keeps its size
   });
-  expect(biggest.most).toBeGreaterThan(1e6);
-  expect(biggest.most).toBeLessThanOrEqual(4096 * 4096);
-  expect([biggest.width, biggest.height]).toEqual([2384, 3370]);     // the page itself keeps its size
 });
 
 test.describe('a phone on its side', () => {
