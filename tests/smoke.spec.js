@@ -2239,6 +2239,20 @@ test.describe('a table on an iPad', () => {
   });
 });
 
+/* ── Workspace: undo, styles and taps while a line or cell is open ── */
+test('bold on a cell whose words are not changed is kept', async ({ page }) => {
+  await wsTableOn(page);
+  await wsLine(page, 'p0c4').click();
+  await page.click('[data-ws-edit-style="bold"]');
+  await expect(page.locator('[data-ws-edit-style="bold"]')).toHaveAttribute('aria-pressed', 'true');
+  await wsCellBtn(page, 'next').click();
+  await expect.poll(() => page.evaluate(() => WS.cell)).toBe('p0c5');
+  await wsCellBtn(page, 'done').click();
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => [e.id, e.newText, e.bold]))).toEqual([['p0c4', 'Paint the door', true]]);
+  await page.click('#wsUndo');
+  expect(await page.evaluate(() => [WS.items.length, WS.undo.length])).toEqual([0, 0]);
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));

@@ -650,11 +650,12 @@ function wsMakeEditSpan(it) {
   });
   return t;
 }
-// Leaving the line commits it. Back to the original words means no change at all.
+const wsRestyled = it => !!it.was && (!!it.bold !== it.was.bold || !!it.italic !== it.was.italic);
+// Leaving the line commits it. Back to the original words and style means no change at all.
 function wsCommitEdit(it, t) {
   if (!wsFind(it.id)) return;
   const text = wsPlain(t.textContent), top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === it.id && !it.committed;
-  if (text === wsPlain(it.orig)) { if (fresh) wsDiscard(it.id); else if (it.text !== it.orig) wsRemove(it.id); else wsDiscard(it.id); return; }
+  if (text === wsPlain(it.orig) && !wsRestyled(it)) { if (fresh) wsDiscard(it.id); else if (it.text !== it.orig) wsRemove(it.id); else wsDiscard(it.id); return; }
   if (text === it.text) return;
   const patch = { text, label: text ? 'Text edit: “' + wsClip(text, 34) + '”' : (it.cell ? 'Cleared: “' : 'Remove line: “') + wsClip(wsPlain(it.orig), 30) + '”' };
   if (fresh) { Object.assign(it, patch); it.committed = true; wsChanged(); }        // the first edit of a new line joins the step that created it; later edits are their own steps
@@ -685,7 +686,7 @@ async function wsEditLine(lineId) {
   else {
     const [bx0, by0, bx1, by1] = line.bbox, frac = { x: bx0 / pg.width, y: by0 / pg.height, w: (bx1 - bx0) / pg.width, h: (by1 - by0) / pg.height };
     id = wsAdd({ kind: 'textedit', page: WS.cur, lineId, ...frac, orig: line.text, text: line.text, origin: line.origin, size: line.size, fit: line.fit, color: line.color,
-      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', cell: line.cell, meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${wsPt(line.size)} pt`, bg: wsBgColor(frac, line.color) });
+      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', was: { bold: !!line.bold, italic: !!line.italic }, cell: line.cell, meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${wsPt(line.size)} pt`, bg: wsBgColor(frac, line.color) });
   }
   WS.selId = id; wsChanged();
   wsGrabFocus();                                              // iOS only opens the keyboard for focus gained inside the tap itself
@@ -749,7 +750,13 @@ $('wsInspector').addEventListener('click', e => {
   if ((b = e.target.closest('[data-ws-color]'))) { wsSetSpec({ color: b.dataset.wsColor }); wsRefocusText(); }
   else if ((b = e.target.closest('[data-ws-edit-style]'))) {
     const it = WS.selId !== null ? wsFind(WS.selId) : null;
-    if (it && it.kind === 'textedit') { wsUpdate(it.id, { [b.dataset.wsEditStyle]: !it[b.dataset.wsEditStyle] }); const el = wsObjEl(it.id); if (el) el.querySelector('.ws-txt').focus(); }
+    if (it && it.kind === 'textedit') {
+      const key = b.dataset.wsEditStyle, el = wsObjEl(it.id), t = el && el.querySelector('.ws-txt'), typed = t ? wsPlain(t.textContent) : it.text;
+      if (typed !== it.text && typed !== wsPlain(it.orig)) wsCommitEdit(it, t);      // new words are their own undo step
+      const patch = { text: typed, [key]: !it[key], label: typed === wsPlain(it.orig) ? 'Text edit: “' + wsClip(typed, 34) + '”' : it.label }, top = WS.undo[WS.undo.length - 1];
+      if (top && top.addId === it.id && !it.committed) { Object.assign(it, patch); it.committed = true; wsChanged(); } else wsUpdate(it.id, patch);      // joins the step that opened the line, as the first words do
+      if (t) t.focus();
+    }
   }
   else if ((b = e.target.closest('[data-ws-style]'))) { wsSetSpec({ [b.dataset.wsStyle]: !spec[b.dataset.wsStyle] }); wsRefocusText(); }
   else if ((b = e.target.closest('[data-ws-step]'))) {
@@ -761,6 +768,8 @@ $('wsInspector').addEventListener('click', e => {
   else if (e.target.closest('[data-ws-choose]')) { $('wsImageInput').click(); }
   else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Tap or click the page to draw a new signature.', 'info'); }
 });
+// The caret stays in the line while its style is changed: leaving it would drop a line whose words are still the same
+$('wsInspector').addEventListener('mousedown', e => { if (e.target.closest('[data-ws-edit-style]')) e.preventDefault(); });
 $('wsInspector').addEventListener('change', e => {
   const k = e.target.dataset && e.target.dataset.wsK;
   if (k === 'font') { wsSetSpec({ font: e.target.value }); wsRefocusText(); }
