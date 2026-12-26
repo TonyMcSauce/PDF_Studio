@@ -2272,6 +2272,33 @@ test('the first tap on a change works while a cell is being typed in', async ({ 
   expect(await page.evaluate(() => wsEditJobs().edits.map(e => e.newText).sort())).toEqual(['Oil the gate', 'Soon']);
 });
 
+test('Undo and Redo with the caret in the words show the right words and keep them', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click(); await wsReplace(page, 'First'); await page.keyboard.press('Escape');
+  await wsEditBox(page).click(); await wsReplace(page, 'Second');
+  await page.click('#wsUndo');
+  await expect(wsEditBox(page)).toHaveText('First');
+  await page.click('#wsRedo');
+  await expect(wsEditBox(page)).toHaveText('Second');
+  await page.click('#wsUndo'); await page.keyboard.type(' again');
+  await page.click('#wsRedo');                                                         // typing is a new change, so there is nothing to redo and nothing is lost
+  await expect(wsEditBox(page)).toHaveText('First again');
+  await page.click('[data-ws-tool="select"]');
+  expect((await page.evaluate(() => wsEditJobs().edits))[0].newText).toBe('First again');
+});
+
+test('Undo with the caret in a text box goes back to the earlier words', async ({ page }) => {
+  await wsWith(page, await makePdf('boxundo', 1));
+  await wsPlaceText(page);
+  const box = page.locator('.ws-text .ws-txt');
+  await page.keyboard.type('First'); await page.keyboard.press('Escape');
+  await box.click(); await page.keyboard.press('End'); await page.keyboard.type(' and more');
+  await page.click('#wsUndo');
+  await expect(box).toHaveText('First');
+  await page.click('[data-ws-tool="select"]');
+  expect(await page.evaluate(() => WS.items[0].text)).toBe('First');
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));

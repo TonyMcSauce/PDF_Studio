@@ -235,9 +235,16 @@ function wsSmartUndo() {
     if (!a.textContent.replace(/\n+$/, '').trim()) { wsDiscard(id); return; }
     wsCommitText(it, a);
   }
-  wsUndo();
+  wsUndo(); wsShowWords();
   const after = id !== null ? wsFind(id) : null;
   if (after && after.kind === 'text' && !(after.text || '').trim()) wsDiscard(id);
+}
+// A box with the caret in it is never redrawn, so after Undo or Redo it would keep its old words and save them again
+function wsShowWords() {
+  const t = document.activeElement, el = t && t.classList.contains('ws-txt') ? t.closest('.ws-obj') : null, it = el && wsFind(+el.dataset.id);
+  if (!it || t.textContent === (it.text || '')) return;
+  t.textContent = it.text || ''; wsCaretToEnd(t);
+  if (it.kind === 'textedit') wsUpdateFitNote(it, it.text);
 }
 // Undo while an edited line is being typed in: what is typed is saved first, then undone, and the line on screen shows
 // what the model now holds (a focused line is otherwise never redrawn, so it would keep the undone words and save them again).
@@ -245,9 +252,13 @@ function wsSmartUndoEdit(it, box) {
   const id = it.id, top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === id && !it.committed;
   if (wsPlain(box.textContent) === wsPlain(it.orig) && fresh) { wsDiscard(id); return; }      // nothing was typed: just drop the new line
   if (wsPlain(box.textContent) !== wsPlain(it.text)) wsCommitEdit(it, box);
-  wsUndo();
-  const after = wsFind(id), el = wsObjEl(id);
-  if (after && el) el.querySelector('.ws-txt').textContent = after.text;
+  wsUndo(); wsShowWords();
+}
+// Redo from the button. Words typed since the last Undo are saved first, and like any new change they leave nothing to redo.
+function wsSmartRedo() {
+  const t = document.activeElement, el = t && t.classList.contains('ws-txt') ? t.closest('.ws-obj') : null, it = el && wsFind(+el.dataset.id);
+  if (it && t.textContent.replace(/\n+$/, '') !== (it.text || '')) { if (it.kind === 'textedit') wsCommitEdit(it, t); else wsCommitText(it, t); }
+  wsRedo(); wsShowWords();
 }
 function wsRedo() { const c = WS.redo.pop(); if (!c) return; c.do(); WS.undo.push(c); wsChanged(); }
 function wsSelect(id) { WS.selId = id; wsChanged(); }
@@ -1256,7 +1267,7 @@ $('wsTools').addEventListener('click', e => {
 // Mouse presses on Undo and Redo must not pull focus out of a text box being typed in
 ['wsUndo', 'wsRedo'].forEach(id => $(id).addEventListener('mousedown', e => e.preventDefault()));
 $('wsUndo').addEventListener('click', wsSmartUndo);
-$('wsRedo').addEventListener('click', wsRedo);
+$('wsRedo').addEventListener('click', wsSmartRedo);
 // Pressing on the list must not save the box being typed in: that redraws the list between press and release, and the tap is lost.
 // The click saves it instead, once it knows what was tapped.
 $('wsChanges').addEventListener('mousedown', e => e.preventDefault());
