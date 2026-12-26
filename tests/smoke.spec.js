@@ -3709,6 +3709,38 @@ test('the unlocked copy follows, a locked PDF never does, and Merge stays empty'
   allowServerOnly();
 });
 
+/* restricted.pdf opens without a password but limits changes, as many statements and forms do. Its insides are still
+   scrambled, so a copy of its pages would come out blank. */
+test('a PDF with editing restrictions is explained and sent to Unlock, never saved as blank pages', async ({ page }) => {
+  const plain = fs.readFileSync(await makePdf('freed', 3)).toString('base64');
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: plain }) }));
+  await openTool(page, 'merge');
+  await page.setInputFiles('#mergeInput', [fixture('restricted.pdf'), await makePdf('free', 1)]);
+  await expect(page.locator('#toast')).toContainText('restricted.pdf: This PDF does not allow changes');
+  await expect(page.locator('#mergeList li')).toHaveCount(1);
+  await page.click('#homeBtn'); await page.click('#openWorkspace');
+  await page.setInputFiles('#wsFileInput', fixture('restricted.pdf'));
+  await expect(page.locator('#toast')).toContainText('does not allow changes');
+  await page.click('#homeBtn');
+
+  await openTool(page, 'pdftoimages');                               // only reads the page, so it still works
+  await page.setInputFiles('#pdfImgFileInput', fixture('restricted.pdf'));
+  await expect(page.locator('#toast')).toContainText('Loaded');
+  await flowRail(page, 'split');
+  await expect(page.locator('#splitUploadZone')).toBeVisible();      // and does not follow into a tool that cannot use it
+  await page.setInputFiles('#splitFileInput', fixture('restricted.pdf'));
+  await expect(page.locator('#toast')).toContainText('Unlock PDF');
+  await expect(page.locator('#splitBtn')).toBeDisabled();
+  await page.click('.toast-action');
+  await expect(page.locator('#unlockFileInfo .fi-name')).toHaveText('restricted.pdf');
+  await download(page, '#unlockBtn');
+  await flowRail(page, 'split');
+  await expect(page.locator('#splitFileInfo .fi-name')).toHaveText('restricted-unlocked.pdf');
+  expect((await pageTexts(await download(page, '#splitBtn'))).join()).toContain('freed page 3');
+  expect(errors.every(e => /does not allow changes/.test(e))).toBe(true); errors.length = 0;      // logged for us as well
+  allowServerOnly();
+});
+
 test('a shared document closes only when no tool needs it', async ({ page }) => {
   const alive = () => page.evaluate(() => !window.__doc.loadingTask.destroyed);
   await flowOpen(page, 'split', await makePdf('shared', 2));

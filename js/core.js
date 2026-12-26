@@ -413,7 +413,7 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
       followSource(src);                                           // this is now the file other tools open with
       if (S.activeTool === toolName) await activatePanel(toolName, true);
       toast(`Loaded "${file.name}", ${plural(src.doc.numPages, 'page')}.`, 'success', 2500);   // brief: the file card says it too
-    } catch (e) { console.error(e); toast(friendlyError(e, `open ${file.name}`), 'error'); }
+    } catch (e) { console.error(e); toast(friendlyError(e, `open ${file.name}`), 'error', 4500, offerUnlock(e, file)); }
     finally { loading(false); }
   }
 
@@ -717,11 +717,11 @@ function setPlaceMode(mode, btnId) {
  * on top. A page is only flattened to an image when it holds redactions
  * (so hidden content is truly gone) or when compressing.
  */
-const _libDocCache = new WeakMap();
+const _libDocCache = new WeakMap();                                 // a scrambled file is refused here too, never saved as blank pages
 function libDocFor(pdfJsDoc) {
   let p = _libDocCache.get(pdfJsDoc);
   if (!p) {
-    p = pdfJsDoc.getData().then(b => PDFLib.PDFDocument.load(b, { ignoreEncryption: true }));
+    p = pdfJsDoc.getData().then(b => PDFLib.PDFDocument.load(b));
     _libDocCache.set(pdfJsDoc, p);
   }
   return p;

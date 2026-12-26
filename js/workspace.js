@@ -78,7 +78,7 @@ async function wsLoad(picked) {
     await wsUseSource(src, await src.doc.getData());
   } catch (e) {
     if (e && e.name === 'PasswordException') toast('This PDF is password protected. Open it with Unlock PDF first, then add the unlocked copy here.', 'error', 7000);
-    else { console.warn(e); toast(friendlyError(e, 'open this PDF'), 'error'); }
+    else { console.warn(e); toast(friendlyError(e, 'open this PDF'), 'error', 4500, offerUnlock(e, file)); }
   } finally { loading(false); }
 }
 
@@ -102,7 +102,7 @@ async function wsUseSource(src, bytes) {
 // An empty workspace opens with the PDF used last. Stays on this device, like every other way of opening one.
 async function wsCarryIn() {
   const src = CARRY.src;
-  if (!src || WS.pages.length) return;
+  if (!src || src.restricted || WS.pages.length) return;
   try {
     const bytes = await src.doc.getData();
     if (WS.pages.length || CARRY.src !== src || $('workspaceScreen').classList.contains('hidden')) return;     // they moved on

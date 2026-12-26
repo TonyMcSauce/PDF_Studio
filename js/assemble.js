@@ -13,6 +13,7 @@ async function addMergeFiles(files) {
       if (!okSize(f)) continue;
       try {
         const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+        if (await isRestricted(doc)) throw restrictedErr();
         S.mergeSources.push({ name: f.name, pdfJsDoc: doc, curPage: 1 });
       } catch (e) { console.error(e); problems.push(`${f.name}: ${friendlyError(e, 'open this PDF')}`); }     // the others still load
     }
