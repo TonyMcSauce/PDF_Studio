@@ -593,15 +593,14 @@ async function previewMain(pg) {
     ['drawingLayer', 'placementOverlay'].forEach(id => {
       $(id).style.top = cv.offsetTop + 'px'; $(id).style.left = cv.offsetLeft + 'px';
     });
-    const layer = $('textBoxLayer');
-    const wrap  = $('previewWrap');
-    const wRect = wrap.getBoundingClientRect();
-    const cRect = cv.getBoundingClientRect();
-    // Position relative to the wrap (scrollable container)
-    layer.style.top    = (cRect.top  - wRect.top  + wrap.scrollTop)  + 'px';
-    layer.style.left   = (cRect.left - wRect.left + wrap.scrollLeft) + 'px';
-    layer.style.width  = cRect.width  + 'px';
-    layer.style.height = cRect.height + 'px';
+    // (offsets, not getBoundingClientRect: a page still sliding in would leave the layer a little below it)
+    const glue = layer => {
+      layer.style.top    = cv.offsetTop    + 'px';
+      layer.style.left   = cv.offsetLeft   + 'px';
+      layer.style.width  = cv.offsetWidth  + 'px';
+      layer.style.height = cv.offsetHeight + 'px';
+    };
+    glue($('textBoxLayer'));
     if (typeof tbSyncToPage === 'function') tbSyncToPage(pg);
     if (typeof imSync === 'function') imSync();
     if (typeof cpSync === 'function') cpSync();
@@ -613,14 +612,10 @@ async function previewMain(pg) {
     wmc.style.left = cv.offsetLeft + 'px';
     if (typeof wmDrawPreview === 'function') wmDrawPreview();
 
-    // Keep signature placement layer in sync (scroll-aware)
-    const spl = $('sigPlacementLayer');
-    spl.style.top    = (cRect.top  - wRect.top  + wrap.scrollTop)  + 'px';
-    spl.style.left   = (cRect.left - wRect.left + wrap.scrollLeft) + 'px';
-    spl.style.width  = cRect.width  + 'px';
-    spl.style.height = cRect.height + 'px';
+    // Keep signature placement layer in sync
+    glue($('sigPlacementLayer'));
 
-    // Sync redact layer (scroll-aware)
+    // Sync redact layer
     if (typeof rdSyncLayer === 'function') { rdSyncLayer(); rdRenderBoxes(); }
   });
 }

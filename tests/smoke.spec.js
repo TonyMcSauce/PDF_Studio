@@ -3790,6 +3790,18 @@ test('Add Text: boxes on other pages keep their line breaks and width, and a lin
   expect(await page.evaluate(() => S.pages[0].overlays[0].w)).toBeGreaterThan(50);
 });
 
+test('text, redaction and signature layers sit exactly on the page, also when it is still sliding in', async ({ page }) => {
+  const file = await makePdf('exact', 1);
+  for (const [tool, input, layer] of [['redact', '#redactFileInput', '#redactLayer'], ['text', '#textFileInput', '#textBoxLayer'], ['signature', '#signatureFileInput', '#sigPlacementLayer']]) {
+    await page.goto('/'); await openTool(page, tool);
+    await page.setInputFiles(input, file);
+    await expect(page.locator(layer)).toHaveClass(/active/);
+    await page.waitForTimeout(600);                                         // the page has come to rest
+    const [a, b] = [await page.locator(layer).boundingBox(), await page.locator('#previewCanvas').boundingBox()];
+    for (const k of ['x', 'y', 'width', 'height']) expect(Math.abs(a[k] - b[k]), `${tool} ${k}`).toBeLessThan(1);
+  }
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',
