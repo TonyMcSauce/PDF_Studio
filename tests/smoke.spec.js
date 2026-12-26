@@ -2319,6 +2319,25 @@ test('looking at a line does not throw Redo away', async ({ page }) => {
   expect(await page.evaluate(() => wsEditJobs().edits.map(e => e.newText))).toEqual(['Changed']);
 });
 
+test.describe('the workspace under a finger', () => {
+  test.use({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true });
+  test('tapping on while the page still zooms leaves only the last cell open', async ({ page }) => {
+    await wsTableOn(page);
+    await page.evaluate(() => { wsEditLine('p0c4'); wsMoveCell('next'); });
+    await page.waitForTimeout(700);
+    const r = await page.evaluate(() => ({ cell: WS.cell, lines: WS.items.map(i => i.lineId), caret: wsFind(+document.activeElement.closest('.ws-obj')?.dataset.id)?.lineId }));
+    expect(r).toEqual({ cell: 'p0c5', lines: ['p0c5'], caret: 'p0c5' });
+    await wsCellBtn(page, 'done').tap();
+    expect(await page.evaluate(() => [WS.items.length, WS.undo.length])).toEqual([0, 0]);
+  });
+  test('changing page while the page still zooms leaves no change behind', async ({ page }) => {
+    await wsTableOn(page);
+    await page.evaluate(() => { wsEditLine('p0c4'); wsGoto(1); });
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => [WS.cur, WS.items.length, WS.undo.length])).toEqual([1, 0, 0]);
+  });
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));

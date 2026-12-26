@@ -437,7 +437,11 @@ function wsObjEl(id) { return document.querySelector(`#wsLayer .ws-obj[data-id="
 function wsRenderLayer() {
   const layer = $('wsLayer'); if (!layer) return;
   const want = wsItemsOf(WS.cur), have = new Map([...layer.children].map(el => [+el.dataset.id, el]));
-  have.forEach((el, id) => { if (!want.some(i => i.id === id)) { el.remove(); have.delete(id); } });
+  have.forEach((el, id) => {
+    if (want.some(i => i.id === id)) return;
+    if (el.contains(document.activeElement)) document.activeElement.blur();      // saves what was typed; doing that during remove() would redraw the layer half way
+    el.remove(); have.delete(id);
+  });
   want.forEach(it => {
     const el = have.get(it.id);
     if (el) wsPatchObj(el, it); else { const made = layer.appendChild(wsMakeObj(it)); if (it.cell) wsFitCell(made, it); }
@@ -709,8 +713,19 @@ async function wsEditLine(lineId) {
   }
   WS.selId = id; wsChanged();
   wsGrabFocus();                                              // iOS only opens the keyboard for focus gained inside the tap itself
+  const page = WS.cur;
   await wsRevealEdit(id);                                     // zoom so the text is easy to read, before the keyboard opens
+  if (WS.selId !== id || WS.cur !== page) { wsDropUnopened(id, page); return; }       // another line or page was asked for meanwhile
   const el = wsObjEl(id); if (el) { const t = el.querySelector('.ws-txt'); t.focus({ preventScroll: true }); if (line.cell) { wsCaretToEnd(t); wsRenderCellBar(); wsKeepCellInView(id); } else wsScrollIntoClear(id); }
+}
+// A line that was left while the page was still zooming to it. The caret never reached it, so nothing else would clear it away.
+function wsDropUnopened(id, page) {
+  const it = wsFind(id), now = wsFind(WS.selId), proxy = document.getElementById('wsFocusProxy');
+  if (it && !it.committed && it.text === it.orig && !wsRestyled(it)) {
+    WS.undo = WS.undo.filter(c => c.addId !== id); WS.items = WS.items.filter(i => i.id !== id); wsChanged();
+  }
+  if (WS.cur !== page) { if (proxy && now === it) proxy.blur(); }
+  else if (now && now.cell) wsKeepCellInView(now.id); else if (now && now.kind === 'textedit') wsScrollIntoClear(now.id);
 }
 function wsRenderHot() {
   const hot = $('wsHot'); if (!hot) return;
