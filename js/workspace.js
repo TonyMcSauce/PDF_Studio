@@ -48,7 +48,7 @@ const WS_HELP = {
   select: ['Select', 'Pick a tool to start. All of them work on this same document, so you can add text, place images and redact without leaving.'],
   text:   ['Add text', 'Tap or click the page to place a text box, then type.'],
   image:  ['Image', 'Choose a picture, then tap or click the page to place it. Drag the round handle to move it and the square corner to resize.'],
-  redact: ['Redact', 'Tap or click a line to redact it, or drag a box over anything else, such as a picture. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
+  redact: ['Redact', 'Tap or click a line to redact it, or drag a box over anything else, such as a picture. On a touch screen, scroll with two fingers. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
   sign:   ['Sign', 'Tap or click where the signature should go. Draw it once and place it as often as you like.'],
   mark:   ['Mark up', 'Tap or click a line of text to highlight it. Do the same on the highlight to take it away.'],
 };
