@@ -271,7 +271,7 @@ function refreshImgToPdfList() {
   $('imgToPdfBtn').disabled = S.imgToPdfFiles.length === 0;
   if (S.imgToPdfFiles.length > 1 && !S._imgSortable) {
     S._imgSortable = Sortable.create(list, { animation:150,
-      onEnd(ev){const m=S.imgToPdfFiles.splice(ev.oldIndex,1)[0];S.imgToPdfFiles.splice(ev.newIndex,0,m);}
+      onEnd(ev){const m=S.imgToPdfFiles.splice(ev.oldIndex,1)[0];S.imgToPdfFiles.splice(ev.newIndex,0,m);refreshImgToPdfList();}   // each row's Remove button knows its place in the list
     });
   }
 }

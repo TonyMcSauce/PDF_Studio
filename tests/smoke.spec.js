@@ -3854,6 +3854,23 @@ test('a signature and a picture keep their proportions in the file, as they do o
   for (const i of [0, 1]) expect(await shape(i)).toBeCloseTo(1, 2);
 });
 
+test('images to PDF: after a drag, Remove takes away the image on its own row', async ({ page }) => {
+  const icons = ['icon-192.png', 'icon-512.png', 'favicon-96.png'];
+  await openTool(page, 'imagestopdf');
+  await page.setInputFiles('#imgToPdfInput', icons.map(n => path.join(__dirname, '..', n)));
+  const rows = page.locator('#imgToPdfList li');
+  await expect(rows).toHaveCount(3);
+  await rows.nth(0).scrollIntoViewIfNeeded();
+  const a = await rows.nth(0).boundingBox(), b = await rows.nth(1).boundingBox();
+  await page.mouse.move(a.x + 60, a.y + a.height / 2); await page.mouse.down();
+  await page.mouse.move(b.x + 60, b.y + b.height * 0.9, { steps: 15 }); await page.mouse.up();
+  await expect(rows.nth(0)).toContainText('icon-512.png');
+  await rows.nth(0).locator('button').click();
+  await expect(rows).toHaveCount(2);
+  expect(await rows.locator('span').allTextContents()).toEqual(['icon-192.png', 'favicon-96.png']);
+  expect(await page.evaluate(() => S.imgToPdfFiles.map(f => f.name))).toEqual(['icon-192.png', 'favicon-96.png']);
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',
