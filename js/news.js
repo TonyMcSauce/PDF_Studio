@@ -9,6 +9,9 @@
 const NEWS_KEY = 'pdfstudio-seen';
 const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
 const NEWS = [
+  { v: 32, title: 'A tidier way in', art: 'open', go: 'edit', button: 'Open Edit PDF',
+    line: 'The icon on the Choose PDF button in Edit PDF is now the right size.',
+    more: [] },
   { v: 31, title: 'Safer redaction, steadier taps', art: 'mark', go: 'edit', button: 'Open Edit PDF',
     line: 'Hidden copies of the words you black out now leave the file too, and every box lands where you draw it.',
     more: ['With Redact on, one finger draws and two fingers scroll.', 'PDFs that do not allow changes now tell you so, and open in Unlock with one tap.'] },
@@ -28,6 +31,10 @@ const NEWS = [
 
 // Drawn with the app's own paper, ink and proof red. The colours come from .news-art in style.css.
 const NEWS_ART = {
+  open: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
+    <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
+    <path class="n-ink" d="M50 28h40M42 40h56M48 51h44"/>
+    <rect class="n-red" x="42" y="65" width="56" height="17" rx="3"/>` },
   mark: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
     <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
     <path class="n-ink" d="M34 28h50M34 40h70M34 76h64M34 87h40"/><path class="n-mark" d="M34 64h22"/>

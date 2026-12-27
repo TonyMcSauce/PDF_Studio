@@ -935,6 +935,13 @@ test('workspace opens from the home page and returns home', async ({ page }) => 
   await expect(page.locator('#workspaceScreen')).toBeHidden();
 });
 
+test('the Choose PDF icon in the workspace matches its label', async ({ page }) => {
+  await page.click('#openWorkspace');
+  const size = sel => page.locator(sel).evaluate(e => ({ font: getComputedStyle(e).fontSize, color: getComputedStyle(e).color }));
+  expect(await size('#wsDrop button i')).toEqual(await size('#wsDrop button'));
+  expect((await size('#wsDrop > i')).font).toBe('34px');                    // the large file icon above keeps its size
+});
+
 test('workspace loads a PDF and shows its pages', async ({ page }) => {
   await wsWith(page, await makePdf('ws', 3));
   await expect(page.locator('#wsThumbs .ws-thumb')).toHaveCount(3);
