@@ -6,7 +6,7 @@
 // Live preview helper, computes overlay for given page index
 async function pnMakeOverlay(pages, i) {
   const pos   = $('pnPosition').value;
-  const start = parseInt($('pnStart').value, 10) || 1;
+  const first = parseInt($('pnStart').value, 10), start = Number.isFinite(first) ? first : 1;      // 0 is a real choice, for a cover page
   const size  = +$('pnSize').value || 14;
   const color = $('pnColor').value;
   const fmt   = $('pnFormat').value;
@@ -38,8 +38,9 @@ async function pnPreview() {
   o.type = 'pagenumber_preview'; // mark as preview, not saved
   pages[idx].overlays.push(o);
   await previewMain(S.curPage);
-  // Clean up preview overlay (it's just for display, removed on next render)
-  pages[idx].overlays = pages[idx].overlays.filter(o => o.type !== 'pagenumber_preview');
+  // Clean up this preview overlay (it's just for display, removed on next render). A menu asks twice for each choice,
+  // so only this one goes, not the newer one still being drawn
+  pages[idx].overlays = pages[idx].overlays.filter(x => x !== o);
 }
 
 // Wire all pn inputs to trigger live preview

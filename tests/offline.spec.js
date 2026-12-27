@@ -339,3 +339,21 @@ test('without a service worker the card still checks, and nothing breaks', async
   expect(await running(page)).toEqual(all(V + 1));
   expect(errors).toEqual([]);
 });
+
+test('updating in one tab does not reload another that is in the middle of a job', async ({ page, context }) => {
+  await firstVisit(page);
+  const other = await context.newPage();
+  await other.goto(site.url);
+  await other.evaluate(() => { window.__same = true; loading(true, 'Converting to Word…'); });
+  release(V + 1);
+  await page.click('#updateCheck');
+  await expect(card(page)).toHaveAttribute('data-state', 'ready', { timeout: 30000 });
+  await Promise.all([page.waitForEvent('load'), page.click('#updateCheck')]);
+  await expect.poll(() => running(page).catch(() => null), { timeout: 15000 }).toEqual(all(V + 1));
+  await other.waitForTimeout(1500);
+  expect(await other.evaluate(() => window.__same)).toBe(true);
+  await expect(other.locator('.update-title')).toHaveText(`Version ${V + 1} is ready`);
+  await other.evaluate(() => loading(false));
+  await Promise.all([other.waitForEvent('load'), other.click('.update-go')]);
+  expect(await running(other)).toEqual(all(V + 1));
+});

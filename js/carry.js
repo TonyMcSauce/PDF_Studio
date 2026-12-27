@@ -16,9 +16,19 @@ const CARRY = {
   seq: 0,
 };
 
+/* Some PDFs open without a password but limit what may be done with them. Their contents stay scrambled in the file,
+   so pages copied from one come out blank. Only the tools that read a page, or send the file on, can use them. */
+const READS_ONLY = new Set(['compress', 'pdftoimages', 'pdftoword', 'pdftoexcel', 'pdftopptx']);
+const isRestricted = async doc => !!await doc.getPermissions();
+const restrictedErr = () => Object.assign(userErr('This PDF does not allow changes. Open it with Unlock PDF first and leave the password empty, then use the copy it saves.'), { restricted: true });
+// The button beside that message: Unlock PDF, with the file already in it
+const offerUnlock = (err, file) => err && err.restricted ? { label: 'Open Unlock', run: () => { showEditor('unlock'); ulSetFile(file); } } : null;
+
 async function openPdfSource(file, from) {
   const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-  return { id: ++CARRY.seq, file, name: file.name, size: file.size, doc, from };
+  const restricted = await isRestricted(doc);
+  if (restricted && !READS_ONLY.has(from)) { doc.destroy().catch(() => {}); throw restrictedErr(); }
+  return { id: ++CARRY.seq, file, name: file.name, size: file.size, doc, from, restricted };
 }
 const sourcePages = src => Array.from({ length: src.doc.numPages }, (_, i) => ({ pdfJsDoc: src.doc, pageNum: i + 1, rotation: 0, overlays: [] }));
 
@@ -49,7 +59,7 @@ function followSource(src) {
    with no waiting in which someone could switch tools. */
 function canCarry(tool) {
   const t = PDF_TOOLS[tool];
-  return !!t && !!CARRY.src && CARRY.dropped[tool] !== CARRY.src.id && $(t.infoId).classList.contains('hidden');
+  return !!t && !!CARRY.src && CARRY.dropped[tool] !== CARRY.src.id && (!CARRY.src.restricted || READS_ONLY.has(tool)) && $(t.infoId).classList.contains('hidden');
 }
 function carryInto(tool) {
   if (!canCarry(tool)) return false;
@@ -96,14 +106,12 @@ function toolDownloaded() {
   if (MAKES_COPY.has(tool)) CARRY.made[tool] = CARRY.of[tool].id;
 }
 
+const isUnsaved = tool => { const mark = toolMark(tool); return !!(mark && mark !== CARRY.saved[tool]) || toolPending(tool); };
 /* The names of the tools holding work that would be lost if the page closed now. The one place that decides
    this: used when leaving the site (below) and by the update notice (update.js). */
 function unsavedPlaces() {
   const typed = $('txtInput').value, txt = typed.trim() && typed !== TX.saved ? [toolTitle('txttopdf')] : [];
-  return [...new Set(['edit', ...Object.keys(CARRY.of)])].filter(tool => {
-    const mark = toolMark(tool);
-    return (mark && mark !== CARRY.saved[tool]) || toolPending(tool);
-  }).map(toolTitle).concat(txt);
+  return [...new Set(['edit', ...Object.keys(CARRY.of)])].filter(isUnsaved).map(toolTitle).concat(txt);
 }
 const LEAVE = { agreed: false };                  // true once the person has already agreed to lose unsaved work
 window.addEventListener('beforeunload', e => {

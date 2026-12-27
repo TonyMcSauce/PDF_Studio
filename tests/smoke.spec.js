@@ -2239,6 +2239,149 @@ test.describe('a table on an iPad', () => {
   });
 });
 
+/* ── Workspace: undo, styles and taps while a line or cell is open ── */
+test('bold on a cell whose words are not changed is kept', async ({ page }) => {
+  await wsTableOn(page);
+  await wsLine(page, 'p0c4').click();
+  await page.click('[data-ws-edit-style="bold"]');
+  await expect(page.locator('[data-ws-edit-style="bold"]')).toHaveAttribute('aria-pressed', 'true');
+  await wsCellBtn(page, 'next').click();
+  await expect.poll(() => page.evaluate(() => WS.cell)).toBe('p0c5');
+  await wsCellBtn(page, 'done').click();
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => [e.id, e.newText, e.bold]))).toEqual([['p0c4', 'Paint the door', true]]);
+  await page.click('#wsUndo');
+  expect(await page.evaluate(() => [WS.items.length, WS.undo.length])).toEqual([0, 0]);
+});
+
+test('Redact shows its own panel right after a line was edited', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click(); await wsReplace(page, 'Changed');
+  await page.click('[data-ws-tool="redact"]');
+  await expect(page.locator('#wsFindText')).toBeVisible();
+});
+
+test('the first tap on a change works while a cell is being typed in', async ({ page }) => {
+  await wsTableOn(page);
+  await wsLine(page, 'p0c4').click(); await wsReplace(page, 'Paint the gate');
+  await wsLine(page, 'p0c7').click(); await wsReplace(page, 'Oil the gate');
+  await page.locator('#wsChanges .ws-row', { hasText: 'Paint the gate' }).locator('[data-ws-rm]').click();
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => [e.id, e.newText]))).toEqual([['p0c7', 'Oil the gate']]);      // gone, and what was typed is saved
+  await wsLine(page, 'p0c5').click(); await wsReplace(page, 'Soon');
+  await page.locator('#wsChanges .ws-row', { hasText: 'Oil the gate' }).click();
+  await expect.poll(() => page.evaluate(() => WS.cell)).toBe('p0c7');
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => e.newText).sort())).toEqual(['Oil the gate', 'Soon']);
+});
+
+test('Undo and Redo with the caret in the words show the right words and keep them', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click(); await wsReplace(page, 'First'); await page.keyboard.press('Escape');
+  await wsEditBox(page).click(); await wsReplace(page, 'Second');
+  await page.click('#wsUndo');
+  await expect(wsEditBox(page)).toHaveText('First');
+  await page.click('#wsRedo');
+  await expect(wsEditBox(page)).toHaveText('Second');
+  await page.click('#wsUndo'); await page.keyboard.type(' again');
+  await page.click('#wsRedo');                                                         // typing is a new change, so there is nothing to redo and nothing is lost
+  await expect(wsEditBox(page)).toHaveText('First again');
+  await page.click('[data-ws-tool="select"]');
+  expect((await page.evaluate(() => wsEditJobs().edits))[0].newText).toBe('First again');
+});
+
+test('Undo with the caret in a text box goes back to the earlier words', async ({ page }) => {
+  await wsWith(page, await makePdf('boxundo', 1));
+  await wsPlaceText(page);
+  const box = page.locator('.ws-text .ws-txt');
+  await page.keyboard.type('First'); await page.keyboard.press('Escape');
+  await box.click(); await page.keyboard.press('End'); await page.keyboard.type(' and more');
+  await page.click('#wsUndo');
+  await expect(box).toHaveText('First');
+  await page.click('[data-ws-tool="select"]');
+  expect(await page.evaluate(() => WS.items[0].text)).toBe('First');
+});
+
+test('undoing a text box takes the whole box away, and Redo brings it back with its words', async ({ page }) => {
+  await wsWith(page, await makePdf('boxghost', 1));
+  await wsPlaceText(page);
+  await page.keyboard.type('Hello'); await page.keyboard.press('Escape');
+  await page.click('#wsUndo');
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+  await expect(page.locator('#wsDownload')).toBeDisabled();
+  await page.click('#wsRedo');
+  await expect(page.locator('.ws-text .ws-txt')).toHaveText('Hello');
+});
+
+test('looking at a line does not throw Redo away', async ({ page }) => {
+  await wsEditOn(page);
+  await wsLine(page, 'p0l0').click(); await wsReplace(page, 'Changed'); await page.keyboard.press('Escape');
+  await page.click('#wsUndo');
+  await wsLine(page, 'p0l2').click(); await page.keyboard.press('Escape');
+  await page.click('#wsRedo');
+  expect(await page.evaluate(() => wsEditJobs().edits.map(e => e.newText))).toEqual(['Changed']);
+});
+
+test.describe('the workspace under a finger', () => {
+  test.use({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true });
+  test('tapping on while the page still zooms leaves only the last cell open', async ({ page }) => {
+    await wsTableOn(page);
+    await page.evaluate(() => { wsEditLine('p0c4'); wsMoveCell('next'); });
+    await page.waitForTimeout(700);
+    const r = await page.evaluate(() => ({ cell: WS.cell, lines: WS.items.map(i => i.lineId), caret: wsFind(+document.activeElement.closest('.ws-obj')?.dataset.id)?.lineId }));
+    expect(r).toEqual({ cell: 'p0c5', lines: ['p0c5'], caret: 'p0c5' });
+    await wsCellBtn(page, 'done').tap();
+    expect(await page.evaluate(() => [WS.items.length, WS.undo.length])).toEqual([0, 0]);
+  });
+  test('changing page while the page still zooms leaves no change behind', async ({ page }) => {
+    await wsTableOn(page);
+    await page.evaluate(() => { wsEditLine('p0c4'); wsGoto(1); });
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => [WS.cur, WS.items.length, WS.undo.length])).toEqual([1, 0, 0]);
+  });
+  const touch = async (page, frames) => {                                              // real touches, so the browser scrolls as it would
+    const cdp = await page.context().newCDPSession(page);
+    for (const [i, pts] of frames.entries()) {
+      await cdp.send('Input.dispatchTouchEvent', { type: i === 0 ? 'touchStart' : 'touchMove', touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(150);
+  };
+  const stage = async (page, tool) => {
+    await wsWith(page, await makeFontPdf('finger', 'Helvetica', 18));
+    await page.evaluate(() => wsSetZoom(2));
+    await page.click(`[data-ws-tool="${tool}"]`);
+    const b = await page.locator('#wsStage').boundingBox();
+    return [b.x + 120, b.y + 82];                                                      // on the first line of text
+  };
+  const STEPS = [0, 6, 14, 26, 40, 60, 80];
+  for (const tool of ['text', 'mark']) {
+    test(`with ${tool} on, scrolling and pinching add nothing and a tap still works`, async ({ page }) => {
+      const [x, y] = await stage(page, tool);
+      await touch(page, STEPS.map(d => [[x, y - d]]));
+      expect(await page.evaluate(() => [$('wsStage').scrollTop > 0, WS.items.length])).toEqual([true, 0]);
+      await page.evaluate(() => { $('wsStage').scrollTop = 0; });
+      await touch(page, [[[x, y]], ...STEPS.map(d => [[x, y], [x + 60 + d, y + d]])]);
+      expect(await page.evaluate(() => [WS.zoom > 2, WS.items.length])).toEqual([true, 0]);
+      await page.evaluate(async () => { await wsSetZoom(2); $('wsStage').scrollTo(0, 0); });
+      await page.touchscreen.tap(x, y);
+      await expect.poll(() => page.evaluate(() => WS.items.map(i => i.kind))).toEqual([tool]);
+      if (tool === 'text') await expect(page.locator('.ws-text .ws-txt')).toBeFocused();
+      else { await page.touchscreen.tap(x, y); expect(await page.evaluate(() => WS.items.length)).toBe(0); }      // a second tap takes the highlight away
+    });
+  }
+  test('with Redact on, one finger draws the box and two scroll and zoom', async ({ page }) => {
+    const [x, y] = await stage(page, 'redact');
+    await touch(page, STEPS.map(d => [[x + d, y + d]]));
+    const r = await page.evaluate(() => WS.items.map(i => [i.w * wsLayerRect().width, i.h * wsLayerRect().height].map(Math.round)));
+    expect(r).toEqual([[80, 80]]);
+    await page.evaluate(() => wsUndo());
+    await touch(page, [[[x, y + 100]], ...STEPS.map(d => [[x, y + 100 - d], [x + 80, y + 100 - d]])]);
+    const top = await page.evaluate(() => [$('wsStage').scrollTop, WS.items.length, WS.zoom]);
+    expect(top[0]).toBeGreaterThan(50); expect(top.slice(1)).toEqual([0, 2]);
+    await touch(page, [[[x, y]], ...STEPS.map(d => [[x, y], [x + 60 + d, y + d]])]);
+    expect(await page.evaluate(() => [WS.zoom > 2, WS.items.length, document.querySelectorAll('.ws-drag').length])).toEqual([true, 0, 0]);
+  });
+});
+
 test('download with a text edit sends the file, the edit and the redactions in one request', async ({ page }) => {
   const calls = await wsMockApply(page);
   await wsWith(page, await makePdf('one', 1));
@@ -2986,6 +3129,9 @@ test.describe('on a phone, the page itself', () => {
   });
 
   test('gives every control a 44px target', async ({ page }) => {
+    await page.evaluate(() => toast('Removed.', 'info', 4500, { label: 'Undo', run() {} }));
+    expect((await page.locator('.toast-action').boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await page.evaluate(() => hideToast());
     await openTool(page, 'merge');
     await page.setInputFiles('#mergeInput', [await makePdf('t1', 1), await makePdf('t2', 1)]);
     await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(x => x.effect.getTiming().iterations !== Infinity).map(x => x.finished)));   // measure once the panel has settled
@@ -3543,6 +3689,281 @@ test('split: the same page listed in two merged copies still comes out right', a
   expect((await pageTexts(await download(page, '#mergeBtn'))).map(t => t.trim())).toEqual([1, 2, 1, 2].map(n => `twice page ${n} selectable`));
 });
 
+/* ── What ends up in the saved file, not only on the screen ── */
+// Every word anywhere in a file, on a page or not
+async function wordsInside(file) {
+  const { PDFRawStream, decodePDFRawStream } = require('pdf-lib');
+  const doc = await PDFDocument.load(fs.readFileSync(file)), out = [];
+  for (const [, o] of doc.context.enumerateIndirectObjects()) {
+    out.push(o.toString());
+    if (o instanceof PDFRawStream && !/Image/.test(String(o.dict)))
+      out.push(Buffer.from(decodePDFRawStream(o).decode()).toString('latin1').replace(/<([0-9A-Fa-f]+)>/g, (m, h) => Buffer.from(h, 'hex').toString('latin1')));
+  }
+  return out.join('\n');
+}
+// Three pages: page 1 links to page 3, and one form has a field on page 1 and another on page 3
+async function linkedPdf() {
+  const doc = await PDFDocument.create(), c = doc.context, { PDFString } = require('pdf-lib');
+  const pages = [1, 2, 3].map(n => { const p = doc.addPage([400, 400]); p.drawText(`words${n}`, { x: 40, y: 350, size: 14 }); return p; });
+  const form = c.nextRef(), rect = [40, 200, 140, 220];
+  const field = (n, p) => c.register(c.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: PDFString.of(`box${n}`), V: PDFString.of(`value${n}`), Rect: rect, P: p.ref, Parent: form }));
+  const f1 = field(1, pages[0]), f3 = field(3, pages[2]);
+  c.assign(form, c.obj({ T: PDFString.of('form'), Kids: [f1, f3] }));
+  const link = c.register(c.obj({ Type: 'Annot', Subtype: 'Link', Rect: rect, Dest: [pages[2].ref, 'Fit'] }));
+  const { PDFName } = require('pdf-lib');
+  pages[0].node.set(PDFName.of('Annots'), c.obj([link, f1]));
+  pages[2].node.set(PDFName.of('Annots'), c.obj([f3]));
+  const file = path.join(tmp, 'linked.pdf');
+  fs.writeFileSync(file, await doc.save());
+  return file;
+}
+
+test('redact: a page that is linked to leaves none of its words or form fields in the file', async ({ page }) => {
+  await opened(page, 'redact', '#redactFileInput', await linkedPdf());
+  await page.click('#nextPage'); await page.click('#nextPage');
+  await expect(page.locator('#pageIndicator')).toHaveText('3 / 3');
+  await dragOn(page, '#redactLayer', [0.03, 0.03], [0.95, 0.6]);
+  const out = await download(page, '#downloadBtn'), all = await wordsInside(out);
+  expect(all).toContain('words1'); expect(all).toContain('value1');
+  expect(all).not.toContain('words3'); expect(all).not.toContain('value3');
+  expect(await pageTexts(out)).toHaveLength(3);
+});
+
+test('split: links keep working, and pages left out are not hidden in the file', async ({ page }) => {
+  await openTool(page, 'split');
+  await page.setInputFiles('#splitFileInput', await linkedPdf());
+  await expect(page.locator('#splitBtn')).toBeEnabled();
+  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+  const linkTo = async file => {
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(file)) }).promise;
+    const dest = (await (await doc.getPage(1)).getAnnotations()).find(a => a.subtype === 'Link').dest;
+    return dest[0] && doc.getPageIndex(dest[0]);
+  };
+  await page.fill('#splitPages', '1, 3');
+  expect(await linkTo(await download(page, '#splitBtn'))).toBe(1);
+  await page.fill('#splitPages', '1-2');
+  expect(await wordsInside(await download(page, '#splitBtn'))).not.toMatch(/words3|value3/);
+});
+
+test('page numbers: they land on the visible page when its crop box sticks out past it, and can start at 0', async ({ page }) => {
+  const doc = await PDFDocument.create();
+  for (const turn of [0, 90]) { const p = doc.addPage([500, 700]); p.setCropBox(-60, -80, 700, 900); p.setRotation(degrees(turn)); }
+  const file = path.join(tmp, 'sticks-out.pdf');
+  fs.writeFileSync(file, await doc.save());
+  await opened(page, 'pagenumbers', '#pnFileInput', file);
+  await page.selectOption('#pnPosition', 'bottom-left');
+  await page.fill('#pnStart', '0');
+  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+  const out = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(await download(page, '#downloadBtn'))) }).promise;
+  for (const n of [1, 2]) {
+    const p = await out.getPage(n), [it] = (await p.getTextContent()).items, vp = p.getViewport({ scale: 1 });
+    const [x, y] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+    expect(it.str).toBe(String(n - 1));
+    expect(x).toBeCloseTo(20, 0); expect(y).toBeCloseTo(vp.height - 20, 0);
+  }
+});
+
+const typeAt = async (page, fx, fy, text) => {
+  await page.locator('#textBoxLayer').scrollIntoViewIfNeeded();
+  const b = await page.locator('#textBoxLayer').boundingBox();
+  await page.mouse.click(b.x + b.width * fx, b.y + b.height * fy);
+  for (const [i, line] of text.split('\n').entries()) { if (i) await page.keyboard.press('Enter'); await page.keyboard.type(line); }
+};
+const openText = async (page, file) => {
+  await openTool(page, 'text');
+  await page.setInputFiles('#textFileInput', file);
+  await expect(page.locator('#textBoxLayer')).toHaveClass(/active/);
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.waitForTimeout(200);
+};
+test('Add Text: boxes on other pages keep their line breaks and width, and a line that fits stays one line', async ({ page }) => {
+  await openText(page, await makePdf('lines', 2));
+  await typeAt(page, 0.1, 0.1, 'first line\nsecond line');
+  await page.click('#nextPage');
+  await expect(page.locator('#pageIndicator')).toHaveText('2 / 2');
+  await page.waitForTimeout(200);
+  await page.fill('#tbDefSize', '12');
+  await typeAt(page, 0.1, 0.1, 'hello wide world of text here');
+  const texts = await pageTexts(await download(page, '#addTextBtn'));       // page 1 is not the one on screen
+  expect(texts[0]).toMatch(/first line +second line/);
+  expect(texts[1]).toContain('hello wide world of text here');
+  expect(await page.evaluate(() => S.pages[0].overlays[0].w)).toBeGreaterThan(50);
+});
+test('Add Text: boxes follow the zoom, the page shows the text after a download, and another file starts clean', async ({ page }) => {
+  const doc = await PDFDocument.create(); doc.addPage([595, 842]);
+  const blank = path.join(tmp, 'blank.pdf'); fs.writeFileSync(blank, await doc.save());
+  await openText(page, blank);
+  await typeAt(page, 0.3, 0.2, 'stay here');
+  const spot = () => page.evaluate(() => {
+    const b = TB.boxes[0].el.getBoundingClientRect(), c = $('previewCanvas').getBoundingClientRect();
+    return [(b.x - c.x) / c.width, (b.y - c.y) / c.height, parseFloat(getComputedStyle(TB.boxes[0].contentEl).fontSize) / c.width];
+  });
+  const before = await spot();
+  await page.click('#zoomIn'); await page.click('#zoomIn');
+  await expect(page.locator('#zoomLabel')).toHaveText('150%');
+  await expect.poll(async () => (await spot()).every((v, i) => Math.abs(v - before[i]) < 0.005)).toBe(true);
+
+  await page.evaluate(() => { window._build = buildPdf; buildPdf = () => Promise.reject(new Error('no')); });
+  await page.click('#addTextBtn');
+  await expect(page.locator('#toast')).toContainText('add your text');
+  await page.evaluate(() => { buildPdf = window._build; });
+  errors.length = 0;
+  const texts = await pageTexts(await download(page, '#addTextBtn'));
+  expect(texts[0].trim()).toBe('stay here');                                // once, although the first try failed
+  await expect.poll(() => page.evaluate(() => {
+    const c = $('previewCanvas');
+    return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(v => v < 100);
+  })).toBe(true);
+
+  await typeAt(page, 0.3, 0.1, 'for the old file');
+  await page.setInputFiles('#textFileInput', await makePdf('newer', 1));
+  await expect(page.locator('#textFileInfo .fi-name')).toHaveText('newer.pdf');
+  await expect(page.locator('.inline-textbox')).toHaveCount(0);
+});
+
+test('text, redaction and signature layers sit exactly on the page, also when it is still sliding in', async ({ page }) => {
+  const file = await makePdf('exact', 1);
+  for (const [tool, input, layer] of [['redact', '#redactFileInput', '#redactLayer'], ['text', '#textFileInput', '#textBoxLayer'], ['signature', '#signatureFileInput', '#sigPlacementLayer']]) {
+    await page.goto('/'); await openTool(page, tool);
+    await page.setInputFiles(input, file);
+    await expect(page.locator(layer)).toHaveClass(/active/);
+    await page.waitForTimeout(600);                                         // the page has come to rest
+    const [a, b] = [await page.locator(layer).boundingBox(), await page.locator('#previewCanvas').boundingBox()];
+    for (const k of ['x', 'y', 'width', 'height']) expect(Math.abs(a[k] - b[k]), `${tool} ${k}`).toBeLessThan(1);
+  }
+});
+
+test('a signature and a picture keep their proportions in the file, as they do on the screen', async ({ page }) => {
+  await opened(page, 'signature', '#signatureFileInput', await makePdf('sigshape', 1));
+  await dragOn(page, '#sigCanvas', [0.1, 0.2], [0.9, 0.8]);
+  await page.click('#addSigBtn');
+  await expect(page.locator('#sigUndoBtn')).toBeEnabled();
+  const shape = i => page.evaluate(i => { const o = S.pages[i].overlays[0]; return o.w / o.h; }, i);
+  expect(await shape(0)).toBeCloseTo(500 / 160, 2);
+
+  const doc = await PDFDocument.create(); doc.addPage([842, 595]); doc.addPage([595, 842]);
+  const mixed = path.join(tmp, 'mixed.pdf'); fs.writeFileSync(mixed, await doc.save());
+  await page.evaluate(() => showEditor('image'));
+  await page.setInputFiles('#pdfImageFileInput', mixed);
+  await page.waitForTimeout(300);
+  await page.setInputFiles('#overlayImageInput', path.join(__dirname, '..', 'icon-192.png'));
+  await expect(page.locator('#addImageBtn')).toBeEnabled();
+  await page.check('#imgAllPages');                                          // one page lies down, the other stands
+  await page.click('#addImageBtn');
+  await expect(page.locator('#imgList .rdbox-item')).toHaveCount(2);
+  for (const i of [0, 1]) expect(await shape(i)).toBeCloseTo(1, 2);
+});
+
+test('images to PDF: after a drag, Remove takes away the image on its own row', async ({ page }) => {
+  const icons = ['icon-192.png', 'icon-512.png', 'favicon-96.png'];
+  await openTool(page, 'imagestopdf');
+  await page.setInputFiles('#imgToPdfInput', icons.map(n => path.join(__dirname, '..', n)));
+  const rows = page.locator('#imgToPdfList li');
+  await expect(rows).toHaveCount(3);
+  await rows.nth(0).scrollIntoViewIfNeeded();
+  const a = await rows.nth(0).boundingBox(), b = await rows.nth(1).boundingBox();
+  await page.mouse.move(a.x + 60, a.y + a.height / 2); await page.mouse.down();
+  await page.mouse.move(b.x + 60, b.y + b.height * 0.9, { steps: 15 }); await page.mouse.up();
+  await expect(rows.nth(0)).toContainText('icon-512.png');
+  await rows.nth(0).locator('button').click();
+  await expect(rows).toHaveCount(2);
+  expect(await rows.locator('span').allTextContents()).toEqual(['icon-192.png', 'favicon-96.png']);
+  expect(await page.evaluate(() => S.imgToPdfFiles.map(f => f.name))).toEqual(['icon-192.png', 'favicon-96.png']);
+});
+
+test('resize: a small size is used as typed, and an empty one is explained', async ({ page }) => {
+  await openTool(page, 'resizeimg');
+  await page.setInputFiles('#resizeimgInput', path.join(__dirname, '..', 'icon-192.png'));
+  await expect(page.locator('#resizeimgBtn')).toBeEnabled();
+  await page.fill('#resizeimgResizeVal', '64'); await page.locator('#resizeimgResizeVal').blur();
+  await expect(page.locator('#resizeimgResizeVal')).toHaveValue('64');
+  const out = fs.readFileSync(await download(page, '#resizeimgBtn'));
+  expect(out.readUInt32BE(16)).toBe(64);                                     // the width in the PNG header
+  await page.selectOption('#resizeimgResize', 'pct');
+  await expect(page.locator('#resizeimgResizeVal')).toHaveValue('50');
+  await page.selectOption('#resizeimgResize', 'none'); await page.selectOption('#resizeimgResize', 'long');
+  await expect(page.locator('#resizeimgResizeVal')).toHaveValue('1920');
+  await page.fill('#resizeimgResizeVal', '');
+  await page.click('#resizeimgBtn');
+  await expect(page.locator('#toast')).toContainText('enter a size above 0');
+});
+
+test('sign and image: Undo takes back the one added last, also when it is on an earlier page', async ({ page }) => {
+  const counts = () => page.evaluate(() => S.pages.map(p => p.overlays.length));
+  await opened(page, 'signature', '#signatureFileInput', await makePdf('undo', 3));
+  await dragOn(page, '#sigCanvas', [0.1, 0.2], [0.9, 0.8]);
+  await page.click('#nextPage'); await expect(page.locator('#pageIndicator')).toHaveText('2 / 3');
+  await page.click('#addSigBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
+  await page.click('#prevPage'); await expect(page.locator('#pageIndicator')).toHaveText('1 / 3');
+  await page.click('#addSigBtn'); await expect.poll(counts).toEqual([1, 1, 0]);
+  await page.click('#sigUndoBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
+
+  await page.evaluate(() => showEditor('image'));
+  const icon = path.join(__dirname, '..', 'icon-192.png');
+  await page.click('#nextPage'); await expect(page.locator('#pageIndicator')).toHaveText('2 / 3');
+  await page.setInputFiles('#overlayImageInput', icon); await page.click('#addImageBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
+  await page.click('#prevPage'); await expect(page.locator('#pageIndicator')).toHaveText('1 / 3');
+  await page.setInputFiles('#overlayImageInput', icon); await page.click('#addImageBtn'); await expect.poll(counts).toEqual([1, 1, 0]);
+  await page.click('#imgUndoBtn'); await expect.poll(counts).toEqual([0, 1, 0]);
+});
+
+test.describe('on an iPhone, which draws nothing on a canvas over 16.7 million pixels', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  test('a poster size page and a very large photo stay under it, and still come out whole', async ({ page }) => {
+    await page.evaluate(() => {                                              // what an iPhone does: over the limit there is no picture
+      const real = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function (...a) { return this.width * this.height > 16777216 ? 'data:,' : real.apply(this, a); };
+    });
+    const doc = await PDFDocument.create(); doc.addPage([1684, 2384]).drawText('poster', { x: 100, y: 200, size: 40 });
+    const poster = path.join(tmp, 'poster.pdf'); fs.writeFileSync(poster, await doc.save());
+    await opened(page, 'annotate', '#annotateFileInput', poster);
+    await dragOn(page, '#drawingLayer', [0.05, 0.05], [0.2, 0.1]);
+    expect((await pageTexts(await download(page, '#downloadBtn')))[0]).toContain('poster');
+
+    const sizes = await page.evaluate(async () => {
+      const cv = document.createElement('canvas'); cv.width = 6000; cv.height = 4000;
+      cv.getContext('2d').fillRect(0, 0, 6000, 4000);
+      const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg'));
+      await addImgToPdfFiles([new File([blob], 'big.jpg', { type: 'image/jpeg' })]);
+      const turned = await imRotated(S.imgToPdfFiles[0].imgEl, 90);
+      return [turned.naturalWidth * turned.naturalHeight, turned.naturalHeight / turned.naturalWidth];
+    });
+    expect(await page.evaluate(() => { const s = IK.fitSize(8064, 6048, null); return s.width * s.height; })).toBeLessThanOrEqual(16777216);   // a 48 megapixel photo
+    expect(sizes[0]).toBeGreaterThan(1.6e7); expect(sizes[0]).toBeLessThanOrEqual(16777216); expect(sizes[1]).toBeCloseTo(1.5, 2);
+    await page.evaluate(() => showEditor('imagestopdf'));
+    await page.selectOption('#imgToPdfPageSize', 'fit');
+    const out = await PDFDocument.load(fs.readFileSync(await download(page, '#imgToPdfBtn')));
+    expect(out.getPage(0).getSize()).toEqual({ width: 6000, height: 4000 });
+  });
+});
+
+test('page numbers: choosing a place or a style shows it on the page straight away', async ({ page }) => {
+  const doc = await PDFDocument.create(); doc.addPage([595, 842]);
+  const file = path.join(tmp, 'empty-page.pdf'); fs.writeFileSync(file, await doc.save());
+  await opened(page, 'pagenumbers', '#pnFileInput', file);
+  const inkAt = () => page.evaluate(() => {                                 // how far down the page the number is, or -1
+    const c = $('previewCanvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, i = d.findIndex((v, n) => n % 4 < 3 && v < 100);
+    return i < 0 ? -1 : Math.floor(i / 4 / c.width) / c.height;
+  });
+  await page.selectOption('#pnPosition', 'top-center');
+  await page.waitForTimeout(400);
+  expect(await inkAt()).toBeGreaterThan(0); expect(await inkAt()).toBeLessThan(0.1);
+  await page.selectOption('#pnPosition', 'bottom-right');
+  await page.waitForTimeout(400);
+  expect(await inkAt()).toBeGreaterThan(0.9);
+});
+
+test('sign: opening another tool while the page is still being drawn does not mix the two up', async ({ page }) => {
+  await opened(page, 'signature', '#signatureFileInput', await makePdf('race', 1));
+  await dragOn(page, '#sigCanvas', [0.1, 0.2], [0.9, 0.8]);
+  await page.click('#addSigBtn');
+  await expect(page.locator('#sigUndoBtn')).toBeEnabled();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { $('sigUndoBtn').click(); showEditor('image'); });
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => S.activeTool)).toBe('image');
+});
+
 /* ── FLOW: the file follows the person, Back and Forward, and leaving with unsaved work ── */
 const FLOW_INPUT = { split: 'splitFileInput', compress: 'compressFileInput', pages: 'pagesFileInput', annotate: 'annotateFileInput', text: 'textFileInput',
   image: 'pdfImageFileInput', watermark: 'watermarkFileInput', pagenumbers: 'pnFileInput', redact: 'redactFileInput', signature: 'signatureFileInput',
@@ -3707,6 +4128,114 @@ test('the unlocked copy follows, a locked PDF never does, and Merge stays empty'
   await flowRail(page, 'merge');
   await expect(page.locator('#mergeList li')).toHaveCount(0);
   allowServerOnly();
+});
+
+/* restricted.pdf opens without a password but limits changes, as many statements and forms do. Its insides are still
+   scrambled, so a copy of its pages would come out blank. */
+test('a PDF with editing restrictions is explained and sent to Unlock, never saved as blank pages', async ({ page }) => {
+  const plain = fs.readFileSync(await makePdf('freed', 3)).toString('base64');
+  await mockServer(page, (route, headers) => route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ ok: true, data: plain }) }));
+  await openTool(page, 'merge');
+  await page.setInputFiles('#mergeInput', [fixture('restricted.pdf'), await makePdf('free', 1)]);
+  await expect(page.locator('#toast')).toContainText('restricted.pdf: This PDF does not allow changes');
+  await expect(page.locator('#mergeList li')).toHaveCount(1);
+  await page.click('#homeBtn'); await page.click('#openWorkspace');
+  await page.setInputFiles('#wsFileInput', fixture('restricted.pdf'));
+  await expect(page.locator('#toast')).toContainText('does not allow changes');
+  await page.click('#homeBtn');
+
+  await openTool(page, 'pdftoimages');                               // only reads the page, so it still works
+  await page.setInputFiles('#pdfImgFileInput', fixture('restricted.pdf'));
+  await expect(page.locator('#toast')).toContainText('Loaded');
+  await flowRail(page, 'split');
+  await expect(page.locator('#splitUploadZone')).toBeVisible();      // and does not follow into a tool that cannot use it
+  await page.setInputFiles('#splitFileInput', fixture('restricted.pdf'));
+  await expect(page.locator('#toast')).toContainText('Unlock PDF');
+  await expect(page.locator('#splitBtn')).toBeDisabled();
+  await page.click('.toast-action');
+  await expect(page.locator('#unlockFileInfo .fi-name')).toHaveText('restricted.pdf');
+  await download(page, '#unlockBtn');
+  await flowRail(page, 'split');
+  await expect(page.locator('#splitFileInfo .fi-name')).toHaveText('restricted-unlocked.pdf');
+  expect((await pageTexts(await download(page, '#splitBtn'))).join()).toContain('freed page 3');
+  expect(errors.every(e => /does not allow changes/.test(e))).toBe(true); errors.length = 0;      // logged for us as well
+  allowServerOnly();
+});
+
+test('while a file is being made the keyboard cannot start it again, and Tab reaches Cancel', async ({ page }) => {
+  let files = 0;
+  page.on('download', () => files++);
+  await flowOpen(page, 'split', await makePdf('once', 60));
+  await page.focus('#splitBtn');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+  await expect(page.locator('#loadingOverlay')).toBeHidden();
+  await page.waitForTimeout(1500);
+  expect(files).toBe(1);
+  await page.evaluate(() => { $('splitBtn').focus(); loading(true, 'Working', { onCancel: () => { window.__stopped = true; loading(false); } }); });
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#loadingCancel')).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => window.__stopped)).toBe(true);
+});
+
+test('Change asks before throwing away work that is not downloaded', async ({ page }) => {
+  await flowOpen(page, 'watermark', await makePdf('worked', 1));
+  await flowWatermark(page);
+  const change = page.locator('#watermarkFileInfo .fi-change');
+  await change.click();
+  await expect(change).toHaveText('Discard changes?');
+  await expect(page.locator('#previewCanvas')).toBeVisible();
+  await expect(change).toHaveText('Change', { timeout: 6000 });      // left alone, it goes back
+  await download(page, '#downloadBtn');
+  await change.click();                                              // saved, so there is nothing to ask
+  await expect(page.locator('#watermarkUploadZone')).toBeVisible();
+  await page.setInputFiles('#watermarkFileInput', await makePdf('again', 1));
+  await expect(page.locator('#toast')).toContainText('Loaded "again.pdf"');
+  await flowWatermark(page);
+  await change.click(); await change.click();
+  await expect(page.locator('#watermarkUploadZone')).toBeVisible();
+});
+
+/* iPhones and iPads give back an empty picture from a canvas of more than 4096 x 4096 pixels */
+test.describe('on an iPhone', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  test('a poster size page is never drawn on a canvas too big for a phone', async ({ page }) => {
+    const doc = await PDFDocument.create();
+    doc.addPage([2384, 3370]).drawText('poster', { x: 100, y: 3000, size: 90 });
+    const file = path.join(tmp, 'poster.pdf'); fs.writeFileSync(file, await doc.save());
+    await flowOpen(page, 'compress', file);
+    const biggest = await page.evaluate(async () => {
+      let most = 0;
+      const real = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function (...a) { most = Math.max(most, this.width * this.height); return real.apply(this, a); };
+      const pages = S.toolPages.compress;
+      const redacted = await buildPdf(pages.map(p => ({ ...p, overlays: [{ type: 'redact', x: 10, y: 10, w: 50, h: 50 }] })));
+      await buildPdf(pages.map(p => ({ ...p, overlays: [{ type: 'annotation', tool: 'rect', x: 10, y: 10, w: 50, h: 50, size: 2, color: '#f00' }] })));
+      loading(false);
+      const { width, height } = (await PDFLib.PDFDocument.load(redacted)).getPage(0).getSize();
+      return { most, width, height };
+    });
+    expect(biggest.most).toBeGreaterThan(1e6);
+    expect(biggest.most).toBeLessThanOrEqual(4096 * 4096);
+    expect([biggest.width, biggest.height]).toEqual([2384, 3370]);     // the page itself keeps its size
+  });
+});
+
+test.describe('a phone on its side', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  test('nothing sits under the camera or the round corners', async ({ page }) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 47, right: 47, bottom: 21 } });
+    const under = () => page.evaluate(() => [...document.querySelectorAll('button, a, input, h1, h2, label')].filter(e => {
+      const r = e.getBoundingClientRect();
+      return r.width && r.height && !e.closest('.sidebar') && (r.left < 47 || r.right > innerWidth - 47);
+    }).map(e => e.id || e.className));
+    expect(await under()).toEqual([]);
+    await flowOpen(page, 'split', await makePdf('side', 2));
+    expect(await under()).toEqual([]);
+    await page.evaluate(() => wsOpen());
+    expect(await under()).toEqual([]);
+  });
 });
 
 test('a shared document closes only when no tool needs it', async ({ page }) => {

@@ -48,7 +48,7 @@ const WS_HELP = {
   select: ['Select', 'Pick a tool to start. All of them work on this same document, so you can add text, place images and redact without leaving.'],
   text:   ['Add text', 'Tap or click the page to place a text box, then type.'],
   image:  ['Image', 'Choose a picture, then tap or click the page to place it. Drag the round handle to move it and the square corner to resize.'],
-  redact: ['Redact', 'Tap or click a line to redact it, or drag a box over anything else, such as a picture. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
+  redact: ['Redact', 'Tap or click a line to redact it, or drag a box over anything else, such as a picture. On a touch screen, scroll with two fingers. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
   sign:   ['Sign', 'Tap or click where the signature should go. Draw it once and place it as often as you like.'],
   mark:   ['Mark up', 'Tap or click a line of text to highlight it. Do the same on the highlight to take it away.'],
 };
@@ -78,7 +78,7 @@ async function wsLoad(picked) {
     await wsUseSource(src, await src.doc.getData());
   } catch (e) {
     if (e && e.name === 'PasswordException') toast('This PDF is password protected. Open it with Unlock PDF first, then add the unlocked copy here.', 'error', 7000);
-    else { console.warn(e); toast(friendlyError(e, 'open this PDF'), 'error'); }
+    else { console.warn(e); toast(friendlyError(e, 'open this PDF'), 'error', 4500, offerUnlock(e, file)); }
   } finally { loading(false); }
 }
 
@@ -102,7 +102,7 @@ async function wsUseSource(src, bytes) {
 // An empty workspace opens with the PDF used last. Stays on this device, like every other way of opening one.
 async function wsCarryIn() {
   const src = CARRY.src;
-  if (!src || WS.pages.length) return;
+  if (!src || src.restricted || WS.pages.length) return;
   try {
     const bytes = await src.doc.getData();
     if (WS.pages.length || CARRY.src !== src || $('workspaceScreen').classList.contains('hidden')) return;     // they moved on
@@ -190,7 +190,7 @@ function wsStage(kind) { return kind === 'textedit' ? 1 : kind === 'redact' ? 2 
 function wsItemsOf(page) { return WS.items.filter(i => i.page === page); }
 function wsFind(id) { return WS.items.find(i => i.id === id) || null; }
 
-function wsRun(cmd) { cmd.do(); WS.undo.push(cmd); WS.redo = []; wsChanged(); }
+function wsRun(cmd) { cmd.do(); cmd.redo = WS.redo; WS.undo.push(cmd); WS.redo = []; wsChanged(); }
 
 function wsAdd(item) {
   const it = { pw: WS.vp.width, ph: WS.vp.height, ...item, id: ++WS.seq };     // pw, ph: the page size in points when this was made, so a later resize cannot change what is sent
@@ -202,10 +202,10 @@ function wsAdd(item) {
   });
   return it.id;
 }
-// Removes an item that was only just added and never filled in, leaving no undo step behind
+// Removes an item that was only just added and never filled in, leaving no undo step behind and Redo as it was
 function wsDiscard(id) {
   const top = WS.undo[WS.undo.length - 1];
-  if (top && top.addId === id) { WS.undo.pop(); top.undo(); wsChanged(); } else wsRemove(id);
+  if (top && top.addId === id) { WS.undo.pop(); top.undo(); WS.redo = top.redo; wsChanged(); } else wsRemove(id);
 }
 function wsRemove(id) {
   const it = wsFind(id); if (!it) return;
@@ -235,9 +235,23 @@ function wsSmartUndo() {
     if (!a.textContent.replace(/\n+$/, '').trim()) { wsDiscard(id); return; }
     wsCommitText(it, a);
   }
-  wsUndo();
+  wsUndo(); if (wsBoxJustPlaced()) wsUndo();
+  wsShowWords();
   const after = id !== null ? wsFind(id) : null;
   if (after && after.kind === 'text' && !(after.text || '').trim()) wsDiscard(id);
+}
+// True when the last step only placed a text box and it has no words. Placing and typing are two steps, but nobody can see an
+// empty box, so the buttons take both at once.
+function wsBoxJustPlaced() {
+  const top = WS.undo[WS.undo.length - 1], it = top && wsFind(top.addId);
+  return !!it && it.kind === 'text' && !String(it.text || '').trim();
+}
+// A box with the caret in it is never redrawn, so after Undo or Redo it would keep its old words and save them again
+function wsShowWords() {
+  const t = document.activeElement, el = t && t.classList.contains('ws-txt') ? t.closest('.ws-obj') : null, it = el && wsFind(+el.dataset.id);
+  if (!it || t.textContent === (it.text || '')) return;
+  t.textContent = it.text || ''; wsCaretToEnd(t);
+  if (it.kind === 'textedit') wsUpdateFitNote(it, it.text);
 }
 // Undo while an edited line is being typed in: what is typed is saved first, then undone, and the line on screen shows
 // what the model now holds (a focused line is otherwise never redrawn, so it would keep the undone words and save them again).
@@ -245,9 +259,14 @@ function wsSmartUndoEdit(it, box) {
   const id = it.id, top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === id && !it.committed;
   if (wsPlain(box.textContent) === wsPlain(it.orig) && fresh) { wsDiscard(id); return; }      // nothing was typed: just drop the new line
   if (wsPlain(box.textContent) !== wsPlain(it.text)) wsCommitEdit(it, box);
-  wsUndo();
-  const after = wsFind(id), el = wsObjEl(id);
-  if (after && el) el.querySelector('.ws-txt').textContent = after.text;
+  wsUndo(); wsShowWords();
+}
+// Redo from the button. Words typed since the last Undo are saved first, and like any new change they leave nothing to redo.
+function wsSmartRedo() {
+  const t = document.activeElement, el = t && t.classList.contains('ws-txt') ? t.closest('.ws-obj') : null, it = el && wsFind(+el.dataset.id);
+  if (it && t.textContent.replace(/\n+$/, '') !== (it.text || '')) { if (it.kind === 'textedit') wsCommitEdit(it, t); else wsCommitText(it, t); }
+  wsRedo(); if (wsBoxJustPlaced()) wsRedo();
+  wsShowWords();
 }
 function wsRedo() { const c = WS.redo.pop(); if (!c) return; c.do(); WS.undo.push(c); wsChanged(); }
 function wsSelect(id) { WS.selId = id; wsChanged(); }
@@ -418,7 +437,11 @@ function wsObjEl(id) { return document.querySelector(`#wsLayer .ws-obj[data-id="
 function wsRenderLayer() {
   const layer = $('wsLayer'); if (!layer) return;
   const want = wsItemsOf(WS.cur), have = new Map([...layer.children].map(el => [+el.dataset.id, el]));
-  have.forEach((el, id) => { if (!want.some(i => i.id === id)) { el.remove(); have.delete(id); } });
+  have.forEach((el, id) => {
+    if (want.some(i => i.id === id)) return;
+    if (el.contains(document.activeElement)) document.activeElement.blur();      // saves what was typed; doing that during remove() would redraw the layer half way
+    el.remove(); have.delete(id);
+  });
   want.forEach(it => {
     const el = have.get(it.id);
     if (el) wsPatchObj(el, it); else { const made = layer.appendChild(wsMakeObj(it)); if (it.cell) wsFitCell(made, it); }
@@ -650,11 +673,12 @@ function wsMakeEditSpan(it) {
   });
   return t;
 }
-// Leaving the line commits it. Back to the original words means no change at all.
+const wsRestyled = it => !!it.was && (!!it.bold !== it.was.bold || !!it.italic !== it.was.italic);
+// Leaving the line commits it. Back to the original words and style means no change at all.
 function wsCommitEdit(it, t) {
   if (!wsFind(it.id)) return;
   const text = wsPlain(t.textContent), top = WS.undo[WS.undo.length - 1], fresh = !!top && top.addId === it.id && !it.committed;
-  if (text === wsPlain(it.orig)) { if (fresh) wsDiscard(it.id); else if (it.text !== it.orig) wsRemove(it.id); else wsDiscard(it.id); return; }
+  if (text === wsPlain(it.orig) && !wsRestyled(it)) { if (fresh) wsDiscard(it.id); else if (it.text !== it.orig) wsRemove(it.id); else wsDiscard(it.id); return; }
   if (text === it.text) return;
   const patch = { text, label: text ? 'Text edit: “' + wsClip(text, 34) + '”' : (it.cell ? 'Cleared: “' : 'Remove line: “') + wsClip(wsPlain(it.orig), 30) + '”' };
   if (fresh) { Object.assign(it, patch); it.committed = true; wsChanged(); }        // the first edit of a new line joins the step that created it; later edits are their own steps
@@ -685,12 +709,23 @@ async function wsEditLine(lineId) {
   else {
     const [bx0, by0, bx1, by1] = line.bbox, frac = { x: bx0 / pg.width, y: by0 / pg.height, w: (bx1 - bx0) / pg.width, h: (by1 - by0) / pg.height };
     id = wsAdd({ kind: 'textedit', page: WS.cur, lineId, ...frac, orig: line.text, text: line.text, origin: line.origin, size: line.size, fit: line.fit, color: line.color,
-      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', cell: line.cell, meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${wsPt(line.size)} pt`, bg: wsBgColor(frac, line.color) });
+      fontName: line.font, bold: line.bold, italic: line.italic, label: 'Text edit', was: { bold: !!line.bold, italic: !!line.italic }, cell: line.cell, meta: `${String(line.font).replace(/^[A-Z]{6}\+/, '')} ${wsPt(line.size)} pt`, bg: wsBgColor(frac, line.color) });
   }
   WS.selId = id; wsChanged();
   wsGrabFocus();                                              // iOS only opens the keyboard for focus gained inside the tap itself
+  const page = WS.cur;
   await wsRevealEdit(id);                                     // zoom so the text is easy to read, before the keyboard opens
+  if (WS.selId !== id || WS.cur !== page) { wsDropUnopened(id, page); return; }       // another line or page was asked for meanwhile
   const el = wsObjEl(id); if (el) { const t = el.querySelector('.ws-txt'); t.focus({ preventScroll: true }); if (line.cell) { wsCaretToEnd(t); wsRenderCellBar(); wsKeepCellInView(id); } else wsScrollIntoClear(id); }
+}
+// A line that was left while the page was still zooming to it. The caret never reached it, so nothing else would clear it away.
+function wsDropUnopened(id, page) {
+  const it = wsFind(id), now = wsFind(WS.selId), proxy = document.getElementById('wsFocusProxy');
+  if (it && !it.committed && it.text === it.orig && !wsRestyled(it)) {
+    WS.undo = WS.undo.filter(c => c.addId !== id); WS.items = WS.items.filter(i => i.id !== id); wsChanged();
+  }
+  if (WS.cur !== page) { if (proxy && now === it) proxy.blur(); }
+  else if (now && now.cell) wsKeepCellInView(now.id); else if (now && now.kind === 'textedit') wsScrollIntoClear(now.id);
 }
 function wsRenderHot() {
   const hot = $('wsHot'); if (!hot) return;
@@ -749,7 +784,13 @@ $('wsInspector').addEventListener('click', e => {
   if ((b = e.target.closest('[data-ws-color]'))) { wsSetSpec({ color: b.dataset.wsColor }); wsRefocusText(); }
   else if ((b = e.target.closest('[data-ws-edit-style]'))) {
     const it = WS.selId !== null ? wsFind(WS.selId) : null;
-    if (it && it.kind === 'textedit') { wsUpdate(it.id, { [b.dataset.wsEditStyle]: !it[b.dataset.wsEditStyle] }); const el = wsObjEl(it.id); if (el) el.querySelector('.ws-txt').focus(); }
+    if (it && it.kind === 'textedit') {
+      const key = b.dataset.wsEditStyle, el = wsObjEl(it.id), t = el && el.querySelector('.ws-txt'), typed = t ? wsPlain(t.textContent) : it.text;
+      if (typed !== it.text && typed !== wsPlain(it.orig)) wsCommitEdit(it, t);      // new words are their own undo step
+      const patch = { text: typed, [key]: !it[key], label: typed === wsPlain(it.orig) ? 'Text edit: “' + wsClip(typed, 34) + '”' : it.label }, top = WS.undo[WS.undo.length - 1];
+      if (top && top.addId === it.id && !it.committed) { Object.assign(it, patch); it.committed = true; wsChanged(); } else wsUpdate(it.id, patch);      // joins the step that opened the line, as the first words do
+      if (t) t.focus();
+    }
   }
   else if ((b = e.target.closest('[data-ws-style]'))) { wsSetSpec({ [b.dataset.wsStyle]: !spec[b.dataset.wsStyle] }); wsRefocusText(); }
   else if ((b = e.target.closest('[data-ws-step]'))) {
@@ -761,6 +802,8 @@ $('wsInspector').addEventListener('click', e => {
   else if (e.target.closest('[data-ws-choose]')) { $('wsImageInput').click(); }
   else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Tap or click the page to draw a new signature.', 'info'); }
 });
+// The caret stays in the line while its style is changed: leaving it would drop a line whose words are still the same
+$('wsInspector').addEventListener('mousedown', e => { if (e.target.closest('[data-ws-edit-style]')) e.preventDefault(); });
 $('wsInspector').addEventListener('change', e => {
   const k = e.target.dataset && e.target.dataset.wsK;
   if (k === 'font') { wsSetSpec({ font: e.target.value }); wsRefocusText(); }
@@ -781,7 +824,15 @@ async function wsPlaceText(x, y) {
   WS.selId = id; wsChanged();
   const el = wsObjEl(id); if (el) el.querySelector('.ws-txt').focus();      // only exists if that page is still shown
 }
+// A finger that comes down may be about to scroll or pinch, so on a touch screen the page waits for the tap to be over.
+// Redact is the exception: there a finger draws the box, and two fingers scroll and zoom.
+let wsFinger = false;
 document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e => {
+  wsFinger = e.pointerType === 'touch';
+  if (!wsFinger || WS.tool === 'redact' || WS.tool === 'select') wsPressPage(e);
+});
+document.querySelector('#wsStage .ws-page').addEventListener('click', e => { if (wsFinger && WS.tool !== 'redact' && WS.tool !== 'select') wsPressPage(e); });
+function wsPressPage(e) {
   if (e.button !== 0) return;
   const markEl = e.target.closest('.ws-mark');
   if (WS.tool === 'mark' && markEl) { e.preventDefault(); wsRemove(+markEl.dataset.id); return; }     // click a highlight again to remove it
@@ -797,7 +848,7 @@ document.querySelector('#wsStage .ws-page').addEventListener('pointerdown', e =>
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // commits (or discards) the box being edited
   const lr = wsLayerRect();
   wsPlaceText(Math.min(0.96, Math.max(0, (e.clientX - lr.left) / lr.width)), Math.min(0.97, Math.max(0, (e.clientY - lr.top) / lr.height)));
-});
+}
 
 /* ── Image and Sign ── */
 function wsPlacePicture(kind, src, ratio, label, wFrac, cx, cy, thumb) {
@@ -975,7 +1026,10 @@ function wsFrac(e) {
   const lr = wsLayerRect();
   return [Math.min(1, Math.max(0, (e.clientX - lr.left) / lr.width)), Math.min(1, Math.max(0, (e.clientY - lr.top) / lr.height))];
 }
+function wsDropRedact() { if (wsRedactDrag) { wsRedactDrag.el.remove(); wsRedactDrag = null; } }
 function wsStartRedact(e, fx, fy) {
+  wsDropRedact();
+  if (!e.isPrimary) return;                                                // a second finger: this is a pinch, not a box
   const el = document.createElement('div');
   el.className = 'ws-obj ws-redact ws-drag'; el.style.pointerEvents = 'none'; $('wsLayer').appendChild(el);
   wsRedactDrag = { x0: fx, y0: fy, x1: fx, y1: fy, el };
@@ -1239,6 +1293,7 @@ wsDropEl.addEventListener('drop', e => { e.preventDefault(); wsDropEl.classList.
 $('wsThumbs').addEventListener('click', e => { const t = e.target.closest('.ws-thumb'); if (t) wsGoto(+t.dataset.page); });
 $('wsTools').addEventListener('click', e => {
   const b = e.target.closest('.ws-tool'); if (!b) return;
+  const sel = wsFind(WS.selId); if (sel && sel.kind === 'textedit') WS.selId = null;      // an edited line would keep its own panel in place of the tool's
   if (b.dataset.wsTool === 'edit') { wsStartEditTool(); return; }
   WS.tool = b.dataset.wsTool; wsRenderPanels();
   if (WS.tool === 'image' && !WS.pendingImage) $('wsImageInput').click();          // opens the file chooser right away
@@ -1246,11 +1301,14 @@ $('wsTools').addEventListener('click', e => {
 // Mouse presses on Undo and Redo must not pull focus out of a text box being typed in
 ['wsUndo', 'wsRedo'].forEach(id => $(id).addEventListener('mousedown', e => e.preventDefault()));
 $('wsUndo').addEventListener('click', wsSmartUndo);
-$('wsRedo').addEventListener('click', wsRedo);
+$('wsRedo').addEventListener('click', wsSmartRedo);
+// Pressing on the list must not save the box being typed in: that redraws the list between press and release, and the tap is lost.
+// The click saves it instead, once it knows what was tapped.
+$('wsChanges').addEventListener('mousedown', e => e.preventDefault());
 $('wsChanges').addEventListener('click', e => {
-  const rm = e.target.closest('[data-ws-rm]');
+  const rm = e.target.closest('[data-ws-rm]'), row = e.target.closest('.ws-row'); if (!row) return;
+  const t = document.activeElement; if (t && t.classList.contains('ws-txt')) t.blur();
   if (rm) { wsRemove(+rm.dataset.wsRm); return; }
-  const row = e.target.closest('.ws-row'); if (!row) return;
   const it = wsFind(+row.dataset.id); if (!it) return;
   wsSelect(it.id);
   const go = async () => {
@@ -1274,8 +1332,8 @@ document.addEventListener('keydown', e => {
     wsOpenDialog(); return;
   }
   if (typing || dialogOpen) return;
-  if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) wsRedo(); else wsUndo(); return; }
-  if (mod && key === 'y') { e.preventDefault(); wsRedo(); return; }
+  if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) wsSmartRedo(); else wsSmartUndo(); return; }
+  if (mod && key === 'y') { e.preventDefault(); wsSmartRedo(); return; }
   if (mod || e.altKey) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && WS.selId !== null) { e.preventDefault(); wsRemove(WS.selId); }
   else if (e.key === 'Escape' && WS.selId !== null) { wsPick(null); }
@@ -1297,5 +1355,5 @@ window.addEventListener('resize', () => {
   const pageEl = document.querySelector('#wsStage .ws-page');
   pageEl.addEventListener('pointermove', wsMoveRedact);
   pageEl.addEventListener('pointerup', wsEndRedact);
-  pageEl.addEventListener('pointercancel', wsEndRedact);
+  pageEl.addEventListener('pointercancel', wsDropRedact);
 }

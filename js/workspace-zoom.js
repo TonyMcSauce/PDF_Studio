@@ -109,7 +109,7 @@ function wsInstallZoom() {
   stage.addEventListener('touchstart', e => {
     if (e.touches.length === 2) {
       const page = stage.querySelector('.ws-page'), pr = page.getBoundingClientRect(), [cx, cy] = mid(e.touches);
-      p = { d0: dist(e.touches), scale: 1, cx, cy, page, ox: cx - pr.left, oy: cy - pr.top };
+      p = { d0: dist(e.touches), scale: 1, cx, cy, mx: cx, my: cy, page, ox: cx - pr.left, oy: cy - pr.top };
       page.style.transformOrigin = p.ox + 'px ' + p.oy + 'px';
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     }
@@ -117,6 +117,11 @@ function wsInstallZoom() {
   stage.addEventListener('touchmove', e => {
     if (!p || e.touches.length !== 2) return;
     e.preventDefault();
+    if (WS.tool === 'redact') {                                       // one finger draws boxes there, so two move the page
+      const [mx, my] = mid(e.touches), x0 = stage.scrollLeft, y0 = stage.scrollTop;
+      stage.scrollLeft -= mx - p.mx; stage.scrollTop -= my - p.my;
+      p.cx += x0 - stage.scrollLeft; p.cy += y0 - stage.scrollTop; p.mx = mx; p.my = my;
+    }
     const raw = WS.zoom * dist(e.touches) / p.d0;
     p.scale = wsClampZoom(raw) / WS.zoom;
     p.page.style.transform = 'scale(' + p.scale + ')';

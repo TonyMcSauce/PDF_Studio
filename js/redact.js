@@ -30,15 +30,12 @@ document.querySelectorAll('.rdclr').forEach(btn => {
 });
 
 function rdSyncLayer() {
-  const cv   = $('previewCanvas');
-  const wrap = $('previewWrap');
-  // Match canvas exactly, accounting for scroll (same logic as textBoxLayer)
-  const wRect = wrap.getBoundingClientRect();
-  const cRect = cv.getBoundingClientRect();
-  rdLayer.style.top    = (cRect.top  - wRect.top  + wrap.scrollTop)  + 'px';
-  rdLayer.style.left   = (cRect.left - wRect.left + wrap.scrollLeft) + 'px';
-  rdLayer.style.width  = cRect.width  + 'px';
-  rdLayer.style.height = cRect.height + 'px';
+  const cv = $('previewCanvas');
+  // Match canvas exactly (offsets, not where a page that is still sliding in happens to be)
+  rdLayer.style.top    = cv.offsetTop    + 'px';
+  rdLayer.style.left   = cv.offsetLeft   + 'px';
+  rdLayer.style.width  = cv.offsetWidth  + 'px';
+  rdLayer.style.height = cv.offsetHeight + 'px';
 }
 
 function rdEnter() {

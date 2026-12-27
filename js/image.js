@@ -7,6 +7,7 @@ const IM = {
   imgEl:  null,   // what gets placed (already rotated)
   srcEl:  null,   // the original picture
   rot:    0,
+  count:  0,      // numbers the pictures as they are placed, for Undo
   boxEl:  null,
   // box geometry as fractions of the page preview, so zoom and page changes keep it in place
   fx: 0.1, fy: 0.1, fw: 0.3, fh: 0.15,
@@ -163,12 +164,13 @@ function imRotated(src, deg) {
   if (!deg) return Promise.resolve(src);
   const swap = deg % 180 !== 0;
   const cv = document.createElement('canvas');
-  cv.width = swap ? src.naturalHeight : src.naturalWidth;
-  cv.height = swap ? src.naturalWidth : src.naturalHeight;
+  const { width: w, height: h } = IK.fitSize(src.naturalWidth, src.naturalHeight, null);     // over the canvas limit nothing would come back
+  cv.width = swap ? h : w;
+  cv.height = swap ? w : h;
   const ctx = cv.getContext('2d');
   ctx.translate(cv.width / 2, cv.height / 2);
   ctx.rotate(deg * Math.PI / 180);
-  ctx.drawImage(src, -src.naturalWidth / 2, -src.naturalHeight / 2);
+  ctx.drawImage(src, -w / 2, -h / 2, w, h);
   return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.src = cv.toDataURL('image/png'); });
 }
 
@@ -202,7 +204,7 @@ function imRenderList() {
 }
 
 $('imgUndoBtn').addEventListener('click', async () => {
-  const last = imPlaced().pop(); if (!last) return;
+  const last = imPlaced().sort((a, b) => a.o.nth - b.o.nth).pop(); if (!last) return;      // the one placed last, whichever page it is on
   last.p.overlays.splice(last.p.overlays.indexOf(last.o), 1);
   await previewMain(S.curPage); imRenderList();
 });
@@ -263,9 +265,12 @@ async function imApply() {
   try {
     for (const page of targets) {
       const vp = (await page.pdfJsDoc.getPage(page.pageNum)).getViewport({ scale: 1 });
+      // The box shows the whole picture centred at its own proportions, so every page gets it that way, whatever its shape
+      const bw = IM.fw * vp.width, bh = IM.fh * vp.height, iw = IM.imgEl.naturalWidth, ih = IM.imgEl.naturalHeight;
+      const fit = Math.min(bw / iw, bh / ih), w = iw * fit, h = ih * fit;
       page.overlays.push({
         type: 'image', imgEl: IM.imgEl, opacity,
-        x: IM.fx * vp.width, y: IM.fy * vp.height, w: IM.fw * vp.width, h: IM.fh * vp.height,
+        x: IM.fx * vp.width + (bw - w) / 2, y: IM.fy * vp.height + (bh - h) / 2, w, h, nth: ++IM.count,
       });
     }
     imDiscard();

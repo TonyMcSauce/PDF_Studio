@@ -9,6 +9,9 @@
 const NEWS_KEY = 'pdfstudio-seen';
 const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
 const NEWS = [
+  { v: 31, title: 'Safer redaction, steadier taps', art: 'mark', go: 'edit', button: 'Open Edit PDF',
+    line: 'Hidden copies of the words you black out now leave the file too, and every box lands where you draw it.',
+    more: ['With Redact on, one finger draws and two fingers scroll.', 'PDFs that do not allow changes now tell you so, and open in Unlock with one tap.'] },
   { v: 30, title: 'Tables, one tap at a time', art: 'cells', go: 'edit', button: 'Open Edit PDF',
     line: 'Tap a cell to change it, step to the next one, and turn a whole row yellow with one button.',
     more: ['Empty cells can be filled in too.'] },
@@ -25,6 +28,10 @@ const NEWS = [
 
 // Drawn with the app's own paper, ink and proof red. The colours come from .news-art in style.css.
 const NEWS_ART = {
+  mark: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
+    <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
+    <path class="n-ink" d="M34 28h50M34 40h70M34 76h64M34 87h40"/><path class="n-mark" d="M34 64h22"/>
+    <rect class="n-red" x="33" y="48" width="58" height="9" rx="2"/><rect class="n-red" x="62" y="60" width="42" height="9" rx="2"/>` },
   cells: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
     <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
     <path class="n-rule" d="M32 35h76M32 55h76M32 75h76M58 22v66M84 22v66"/>

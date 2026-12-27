@@ -136,7 +136,13 @@ function loading(on, txt = 'Processing…', opts = {}) {
 }
 $('loadingCancel').addEventListener('click', () => { if (_loadingCancel) _loadingCancel(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && _loadingCancel && !$('loadingOverlay').classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); _loadingCancel(); }
+  const overlay = $('loadingOverlay');
+  if (overlay.classList.contains('hidden')) return;
+  if (e.key === 'Escape' && _loadingCancel) { e.preventDefault(); e.stopPropagation(); _loadingCancel(); return; }
+  // The overlay stops taps on what is under it. Stop the keyboard too, or a second Enter makes the file twice.
+  if (overlay.contains(e.target)) return;
+  if (e.key === 'Tab') { e.preventDefault(); if (_loadingCancel) $('loadingCancel').focus(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button, a, summary')) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 function mkTimeout(ms) {
   // AbortSignal.timeout is not available in all browsers; use controller fallback
@@ -413,7 +419,7 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
       followSource(src);                                           // this is now the file other tools open with
       if (S.activeTool === toolName) await activatePanel(toolName, true);
       toast(`Loaded "${file.name}", ${plural(src.doc.numPages, 'page')}.`, 'success', 2500);   // brief: the file card says it too
-    } catch (e) { console.error(e); toast(friendlyError(e, `open ${file.name}`), 'error'); }
+    } catch (e) { console.error(e); toast(friendlyError(e, `open ${file.name}`), 'error', 4500, offerUnlock(e, file)); }
     finally { loading(false); }
   }
 
@@ -427,6 +433,13 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
 }
 
 window.resetToolUpload = (toolName, inputId, zoneId, infoId, controlsId) => {
+  // Taking the file away throws away what was done to it, so ask first, on the button itself, as Edit PDF does
+  const change = $(infoId).querySelector('.fi-change');
+  if (change && !change.dataset.armed && isUnsaved(toolName)) {
+    change.textContent = 'Discard changes?'; change.dataset.armed = '1';
+    setTimeout(() => { change.textContent = 'Change'; change.dataset.armed = ''; }, 4000);
+    return;
+  }
   dropSource(toolName);
   S.toolPages[toolName] = [];
   $(inputId).value = '';
@@ -580,15 +593,14 @@ async function previewMain(pg) {
     ['drawingLayer', 'placementOverlay'].forEach(id => {
       $(id).style.top = cv.offsetTop + 'px'; $(id).style.left = cv.offsetLeft + 'px';
     });
-    const layer = $('textBoxLayer');
-    const wrap  = $('previewWrap');
-    const wRect = wrap.getBoundingClientRect();
-    const cRect = cv.getBoundingClientRect();
-    // Position relative to the wrap (scrollable container)
-    layer.style.top    = (cRect.top  - wRect.top  + wrap.scrollTop)  + 'px';
-    layer.style.left   = (cRect.left - wRect.left + wrap.scrollLeft) + 'px';
-    layer.style.width  = cRect.width  + 'px';
-    layer.style.height = cRect.height + 'px';
+    // (offsets, not getBoundingClientRect: a page still sliding in would leave the layer a little below it)
+    const glue = layer => {
+      layer.style.top    = cv.offsetTop    + 'px';
+      layer.style.left   = cv.offsetLeft   + 'px';
+      layer.style.width  = cv.offsetWidth  + 'px';
+      layer.style.height = cv.offsetHeight + 'px';
+    };
+    glue($('textBoxLayer'));
     if (typeof tbSyncToPage === 'function') tbSyncToPage(pg);
     if (typeof imSync === 'function') imSync();
     if (typeof cpSync === 'function') cpSync();
@@ -600,14 +612,10 @@ async function previewMain(pg) {
     wmc.style.left = cv.offsetLeft + 'px';
     if (typeof wmDrawPreview === 'function') wmDrawPreview();
 
-    // Keep signature placement layer in sync (scroll-aware)
-    const spl = $('sigPlacementLayer');
-    spl.style.top    = (cRect.top  - wRect.top  + wrap.scrollTop)  + 'px';
-    spl.style.left   = (cRect.left - wRect.left + wrap.scrollLeft) + 'px';
-    spl.style.width  = cRect.width  + 'px';
-    spl.style.height = cRect.height + 'px';
+    // Keep signature placement layer in sync
+    glue($('sigPlacementLayer'));
 
-    // Sync redact layer (scroll-aware)
+    // Sync redact layer
     if (typeof rdSyncLayer === 'function') { rdSyncLayer(); rdRenderBoxes(); }
   });
 }
@@ -717,11 +725,11 @@ function setPlaceMode(mode, btnId) {
  * on top. A page is only flattened to an image when it holds redactions
  * (so hidden content is truly gone) or when compressing.
  */
-const _libDocCache = new WeakMap();
+const _libDocCache = new WeakMap();                                 // a scrambled file is refused here too, never saved as blank pages
 function libDocFor(pdfJsDoc) {
   let p = _libDocCache.get(pdfJsDoc);
   if (!p) {
-    p = pdfJsDoc.getData().then(b => PDFLib.PDFDocument.load(b, { ignoreEncryption: true }));
+    p = pdfJsDoc.getData().then(b => PDFLib.PDFDocument.load(b));
     _libDocCache.set(pdfJsDoc, p);
   }
   return p;
@@ -785,7 +793,7 @@ function hexToRgb(hex) {
 // Draws what it can as real text. Returns the overlays it could not (left for the raster layer).
 async function drawVectorOverlays(doc, page, overlays, total, fonts) {
   const { StandardFonts, degrees } = PDFLib;
-  const box = page.getCropBox();
+  const box = pageViewBox(page.getCropBox(), page.getMediaBox());
   const sideways = total % 180 !== 0;
   const Wv = sideways ? box.height : box.width, Hv = sideways ? box.width : box.height;
   // view (top-left origin, y down, after rotation) -> page user space
@@ -839,10 +847,13 @@ async function drawVectorOverlays(doc, page, overlays, total, fonts) {
   return leftover;
 }
 
+// The scale to draw a page at for the file: iPhones and iPads draw nothing on a canvas over their limit, which a poster or plan reaches
+const fileScale = (scale, vp) => Math.min(scale, Math.sqrt(IK.MAX_PX / (vp.width * vp.height)) * 0.999);
+
 async function renderOverlayLayer(desc, scale, overlays) {
   const pdfPage = await desc.pdfJsDoc.getPage(desc.pageNum);
   const rotation = (pdfPage.getViewport({ scale: 1 }).rotation + desc.rotation) % 360;
-  const vp = pdfPage.getViewport({ scale, rotation });
+  const vp = pdfPage.getViewport({ scale: fileScale(scale, pdfPage.getViewport({ scale: 1 })), rotation });
   const cv = document.createElement('canvas');
   cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
   drawOverlaysOnCanvas(cv, overlays || liveOverlays(desc), vp);
@@ -850,11 +861,11 @@ async function renderOverlayLayer(desc, scale, overlays) {
 }
 
 async function addRasterPage(doc, desc, quality) {
-  const { canvas } = await renderPageToCanvas(desc, CFG.RENDER_SCALE);
-  const img = await doc.embedJpg(dataUrlToBytes(canvas.toDataURL('image/jpeg', quality)));
   const pg1 = await desc.pdfJsDoc.getPage(desc.pageNum);
   const rot = (pg1.getViewport({ scale: 1 }).rotation + desc.rotation) % 360;
   const vp1 = pg1.getViewport({ scale: 1, rotation: rot });
+  const { canvas } = await renderPageToCanvas(desc, fileScale(CFG.RENDER_SCALE, vp1));
+  const img = await doc.embedJpg(dataUrlToBytes(canvas.toDataURL('image/jpeg', quality)));
   const page = doc.addPage([vp1.width, vp1.height]);
   page.drawImage(img, { x: 0, y: 0, width: vp1.width, height: vp1.height });
 }
@@ -896,17 +907,49 @@ function withCancel(txt, run) {
 const nextFrame = () => new Promise(res => { setTimeout(res, 60); requestAnimationFrame(() => setTimeout(res)); });
 
 /* Copies one page. doc.copyPages would start afresh on every call and repeat whatever the pages share, such as
-   fonts and a logo, once per page. Keeping one copier per source file stores those once. */
-function copyPageInto(doc, src, index, copiers) {
-  const { PDFObjectCopier, PDFPage, PDFName, PDFArray } = PDFLib;
-  let c = copiers.get(src);
-  if (!c || c.used.has(index)) copiers.set(src, c = { copier: PDFObjectCopier.for(src.context, doc.context), used: new Set() });   // a page used twice needs its own copy
-  c.used.add(index);
-  const node = c.copier.copy(src.getPage(index).node);
+   fonts and a logo, once per page. Keeping one copier per source file stores those once.
+   A link or a form field can lead to other pages, and the copier follows it. So each page in kept, the indexes
+   copied from this file, is given its place first, and links land on the real page. All other pages, such as one
+   flattened by a redaction, lead nowhere, or their words would travel along unseen. */
+function copyPageInto(doc, src, index, copiers, kept) {
+  const { PDFObjectCopier, PDFPage, PDFName, PDFArray, PDFNull } = PDFLib;
+  let file = copiers.get(src);
+  if (!file) {
+    copiers.set(src, file = { at: new Map(), gone: droppedObjects(src, kept), placed: new Set() });
+    kept.forEach(i => file.at.set(src.getPage(i).ref, doc.context.nextRef()));
+  }
+  if (!file.copier || file.used.has(index)) {                      // a page used twice needs its own copy
+    file.copier = PDFObjectCopier.for(src.context, doc.context); file.used = new Set();
+    file.at.forEach((to, ref) => file.copier.traversedObjects.set(ref, to));
+    file.gone.forEach(ref => file.copier.traversedObjects.set(ref, PDFNull));
+  }
+  const page = src.getPage(index), refs = file.copier.traversedObjects;
+  if (file.placed.has(index)) refs.set(page.ref, doc.context.nextRef());
+  file.used.add(index); file.placed.add(index);
+  const ref = refs.get(page.ref), node = file.copier.copy(page.node);
   // Pages may share one list of drawing steps; give this page its own, so an overlay cannot land on the others
   const steps = node.Contents();
   if (steps instanceof PDFArray) node.set(PDFName.of('Contents'), steps.clone(doc.context));
-  return PDFPage.of(node, doc.context.register(node), doc);
+  doc.context.assign(ref, node);
+  return PDFPage.of(node, ref, doc);
+}
+// Pages that are not copied, with the form fields found only on them
+function droppedObjects(src, kept) {
+  const { PDFName, PDFArray, PDFDict, PDFRef } = PDFLib, name = k => PDFName.of(k), gone = new Set();
+  src.getPages().forEach((p, i) => {
+    if (kept.has(i)) return;
+    gone.add(p.ref);
+    const annots = p.node.lookup(name('Annots'));
+    for (let ref of annots instanceof PDFArray ? annots.asArray() : []) {
+      while (ref instanceof PDFRef && !gone.has(ref)) {            // up through the fields that hold nothing else
+        const dict = src.context.lookup(ref), kids = dict instanceof PDFDict && dict.lookup(name('Kids'));
+        if (kids instanceof PDFArray && !kids.asArray().every(k => gone.has(k))) break;
+        gone.add(ref);
+        ref = dict instanceof PDFDict ? dict.get(name('Parent')) : null;
+      }
+    }
+  });
+  return gone;
 }
 
 /* job is optional, an AbortController from withCancel: it keeps the Cancel button up while pages are added */
@@ -914,6 +957,9 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
   const { PDFDocument, degrees } = PDFLib;
   const doc = await PDFDocument.create();
   const fonts = new Map(), copiers = new Map();
+  const flat = d => rasterize || liveOverlays(d).some(o => o.type === 'redact');
+  const kept = new Map(pageDescs.map(d => [d.pdfJsDoc, new Set()]));     // which pages of each file are copied as they are
+  pageDescs.forEach(d => { if (!flat(d)) kept.get(d.pdfJsDoc).add(d.pageNum - 1); });
   let painted = 0;
   for (let i = 0; i < pageDescs.length; i++) {
     const d = pageDescs[i];
@@ -925,9 +971,9 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
       painted = performance.now();
     }
     const overlays = liveOverlays(d);
-    if (rasterize || overlays.some(o => o.type === 'redact')) { await addRasterPage(doc, d, quality); continue; }
+    if (flat(d)) { await addRasterPage(doc, d, quality); continue; }
 
-    const page = copyPageInto(doc, await libDocFor(d.pdfJsDoc), d.pageNum - 1, copiers);
+    const page = copyPageInto(doc, await libDocFor(d.pdfJsDoc), d.pageNum - 1, copiers, kept.get(d.pdfJsDoc));
     const total = (((page.getRotation().angle + d.rotation) % 360) + 360) % 360;
     page.setRotation(degrees(total));
     doc.addPage(page);
@@ -936,7 +982,7 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
     if (rest.length) {
       const layer = await renderOverlayLayer(d, CFG.OVERLAY_SCALE, rest);
       const png = await doc.embedPng(dataUrlToBytes(layer.toDataURL('image/png')));
-      const box = page.getCropBox();
+      const box = pageViewBox(page.getCropBox(), page.getMediaBox());
       const sideways = total % 180 !== 0;
       const anchor = {
         0:   [box.x, box.y],

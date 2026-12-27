@@ -138,8 +138,8 @@
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloading || !navigator.serviceWorker.controller) return;
     if (!controlled) { controlled = true; return; }                    // first visit: this page is already the current version
-    // Another tab chose to update. With unsaved work here, offer the same choice instead of reloading under it.
-    if (!LEAVE.agreed && unsavedPlaces().length) { latestVersion().then(render); return; }
+    // Another tab chose to update. With unsaved work or a job running here, offer the same choice instead of reloading under it.
+    if (!LEAVE.agreed && (unsavedPlaces().length || !$('loadingOverlay').classList.contains('hidden'))) { latestVersion().then(render); return; }
     LEAVE.agreed = true; reloading = true; location.reload();
   });
 

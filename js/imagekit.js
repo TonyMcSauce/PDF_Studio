@@ -102,7 +102,8 @@ const IK = (() => {
     let s = 1;
     if (resize && resize.mode === 'long' && resize.value > 0) s = Math.min(1, resize.value / Math.max(w, h));
     if (resize && resize.mode === 'pct'  && resize.value > 0) s = Math.min(1, resize.value / 100);
-    if (w * h * s * s > MAX_PX) s = Math.sqrt(MAX_PX / (w * h));
+    // Rounded down here: a 48 megapixel iPhone photo rounded to the nearest pixel lands just over the limit
+    if (w * h * s * s > MAX_PX) { s = Math.sqrt(MAX_PX / (w * h)); return { width: Math.max(1, Math.floor(w * s)), height: Math.max(1, Math.floor(h * s)) }; }
     return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) };
   }
 

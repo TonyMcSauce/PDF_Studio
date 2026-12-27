@@ -13,6 +13,7 @@ async function addMergeFiles(files) {
       if (!okSize(f)) continue;
       try {
         const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+        if (await isRestricted(doc)) throw restrictedErr();
         S.mergeSources.push({ name: f.name, pdfJsDoc: doc, curPage: 1 });
       } catch (e) { console.error(e); problems.push(`${f.name}: ${friendlyError(e, 'open this PDF')}`); }     // the others still load
     }
@@ -270,7 +271,7 @@ function refreshImgToPdfList() {
   $('imgToPdfBtn').disabled = S.imgToPdfFiles.length === 0;
   if (S.imgToPdfFiles.length > 1 && !S._imgSortable) {
     S._imgSortable = Sortable.create(list, { animation:150,
-      onEnd(ev){const m=S.imgToPdfFiles.splice(ev.oldIndex,1)[0];S.imgToPdfFiles.splice(ev.newIndex,0,m);}
+      onEnd(ev){const m=S.imgToPdfFiles.splice(ev.oldIndex,1)[0];S.imgToPdfFiles.splice(ev.newIndex,0,m);refreshImgToPdfList();}   // each row's Remove button knows its place in the list
     });
   }
 }
@@ -297,10 +298,11 @@ $('imgToPdfBtn').addEventListener('click', async () => {
         // Everything else goes through a canvas, so phone photos keep their EXIF
         // orientation and WebP, AVIF and GIF files become JPGs pdf-lib can embed
         const cv = document.createElement('canvas');
-        cv.width=item.imgEl.naturalWidth; cv.height=item.imgEl.naturalHeight;
+        const sz = IK.fitSize(item.imgEl.naturalWidth, item.imgEl.naturalHeight, null);     // a 48 megapixel photo is over the canvas limit on iPhones
+        cv.width=sz.width; cv.height=sz.height;
         const cx = cv.getContext('2d');
         cx.fillStyle='#ffffff'; cx.fillRect(0,0,cv.width,cv.height);
-        cx.drawImage(item.imgEl,0,0);
+        cx.drawImage(item.imgEl,0,0,cv.width,cv.height);
         img = await doc.embedJpg(dataUrlToBytes(cv.toDataURL('image/jpeg',0.95)));
       }
       const iw=item.imgEl.naturalWidth, ih=item.imgEl.naturalHeight;
