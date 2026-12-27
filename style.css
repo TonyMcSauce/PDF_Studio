@@ -1182,7 +1182,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 #wsPageCanvas { display: block }
 .ws-layer { position: absolute; left: 0; top: 0 }
 .ws-drop { margin: auto; max-width: 440px; text-align: center; padding: 36px 28px; border: 2px dashed var(--rule-strong); border-radius: var(--rl); background: var(--surface) }
-.ws-drop i { font-size: 34px; color: var(--accent) }
+.ws-drop > i { font-size: 34px; color: var(--accent) }
 .ws-drop h2 { margin: 10px 0 4px; font: 400 28px var(--display) }
 .ws-drop p { margin: 0 0 16px; color: var(--muted) }
 .ws-drop.drag-over { border-color: var(--accent); background: var(--accent-soft) }
