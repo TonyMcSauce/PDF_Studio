@@ -1845,11 +1845,11 @@ test('a text edit appears first in the changes list and can be removed and undon
   await wsAddRedact(page);
   await wsAddTextEdit(page);
   const heads = () => page.locator('#wsChanges .ws-grp-h').allTextContents();
-  expect(await heads()).toEqual(['1 Text edits', '2 Redactions']);
+  expect(await heads()).toEqual(['Text edits (1)', 'Redactions (1)']);
   await page.click('#wsChanges .ws-row:has-text("Text edit") [data-ws-rm]');
-  expect(await heads()).toEqual(['2 Redactions']);
+  expect(await heads()).toEqual(['Redactions (1)']);
   await page.click('#wsUndo');
-  expect(await heads()).toEqual(['1 Text edits', '2 Redactions']);
+  expect(await heads()).toEqual(['Text edits (1)', 'Redactions (1)']);
 });
 
 test('a text edit counts in the Download badge', async ({ page }) => {
@@ -2025,7 +2025,7 @@ test('typing a replacement is one change with one undo step, and Undo brings the
   await wsLine(page, 'p0l0').click();
   await wsReplace(page, 'Brand new headline');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#wsChanges .ws-grp-h')).toHaveText('1 Text edits');
+  await expect(page.locator('#wsChanges .ws-grp-h')).toHaveText('Text edits (1)');
   await expect(page.locator('#wsChanges .ws-row')).toContainText('Brand new headline');
   expect(await page.evaluate(() => WS.undo.length)).toBe(1);
   expect(await page.evaluate(() => wsEditJobs().edits)).toEqual([{ id: 'p0l0', page: 0, newText: 'Brand new headline', size: 18, color: '#112233', bold: false, italic: false }]);

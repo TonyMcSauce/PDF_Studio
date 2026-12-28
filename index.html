@@ -1297,10 +1297,10 @@
 <div id="workspaceScreen" class="ws-screen hidden">
   <header class="ws-bar">
     <span id="wsFileName" class="ws-name">No PDF open</span>
-    <button id="wsChange" class="ws-btn" type="button">Change PDF</button>
-    <button id="wsUndo" class="ws-btn" type="button" disabled>Undo</button>
-    <button id="wsRedo" class="ws-btn" type="button" disabled>Redo</button>
-    <button id="wsDownload" class="ws-btn ws-primary" type="button" disabled>Download PDF <span class="ws-count" id="wsCount">0</span></button>
+    <button id="wsChange" class="ws-btn" type="button">Change<span class="ws-pdf"> PDF</span></button>
+    <button id="wsUndo" class="ws-btn" type="button" disabled><i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Undo</span></button>
+    <button id="wsRedo" class="ws-btn" type="button" disabled><i class="fa-solid fa-rotate-right" aria-hidden="true"></i><span>Redo</span></button>
+    <button id="wsDownload" class="ws-btn ws-primary" type="button" disabled><span>Download<span class="ws-pdf"> PDF</span></span> <span class="ws-count" id="wsCount">0</span></button>
   </header>
   <nav id="wsTools" class="ws-tools" aria-label="Workspace tools">
     <button class="ws-tool" type="button" data-ws-tool="select" aria-pressed="true"><i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i><span>Select</span></button>
@@ -1313,7 +1313,7 @@
     <button class="ws-tool" type="button" data-ws-tool="watermark" aria-pressed="false"><i class="fa-solid fa-stamp" aria-hidden="true"></i><span>Watermark</span></button>
     <button class="ws-tool" type="button" data-ws-tool="numbers" aria-pressed="false" aria-label="Page numbers"><i class="fa-solid fa-list-ol" aria-hidden="true"></i><span>Numbers</span></button>
   </nav>
-  <div id="wsThumbs" class="ws-thumbs" aria-label="Pages"></div>
+  <div id="wsThumbs" class="ws-thumbs" data-ws-pane="pages" aria-label="Pages"></div>
   <section class="ws-stage-wrap" aria-label="Document">
     <div class="keep-card hidden" data-keep-card></div>
     <div id="wsDrop" class="ws-drop">
@@ -1328,10 +1328,18 @@
       <div class="ws-page"><canvas id="wsPageCanvas"></canvas><div id="wsHot" class="ws-layer ws-hot"></div><div id="wsLayer" class="ws-layer"></div></div>
     </div>
   </section>
-  <aside class="ws-side">
-    <div id="wsInspector" class="ws-panel" aria-live="polite"></div>
-    <div class="ws-panel"><h3>Changes</h3><div id="wsChanges"></div></div>
-    <div id="wsKeep" class="ws-panel hidden"></div>
+  <aside class="ws-side ws-off" id="wsSide">
+    <div class="ws-dock" id="wsDock" role="group" aria-label="Panels, Undo and Redo">
+      <button class="ws-tab" type="button" data-ws-tab="options" aria-expanded="false" aria-controls="wsSideBody"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span id="wsTabTool">Options</span></button>
+      <button class="ws-tab hidden" id="wsTabPages" type="button" data-ws-tab="pages" aria-expanded="false" aria-controls="wsSideBody" aria-label="Pages"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span id="wsTabPage">Pages</span></button>
+      <button class="ws-tab" type="button" data-ws-tab="changes" aria-expanded="false" aria-controls="wsSideBody"><i class="fa-solid fa-list-check" aria-hidden="true"></i><span>Changes</span><b id="wsTabCount" class="hidden">0</b></button>
+      <button class="ws-tab" type="button" data-ws-tab="keep" aria-expanded="false" aria-controls="wsSideBody"><i class="fa-solid fa-bookmark" aria-hidden="true"></i><span id="wsTabKeep">Keep</span></button>
+    </div>
+    <div class="ws-side-body" id="wsSideBody">
+      <div id="wsInspector" class="ws-panel" data-ws-pane="options" aria-live="polite"></div>
+      <div class="ws-panel" data-ws-pane="changes"><h3>Changes</h3><div id="wsChanges"></div></div>
+      <div id="wsKeep" class="ws-panel hidden" data-ws-pane="keep"></div>
+    </div>
   </aside>
 </div>
 <div id="wsSignDialog" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsSignTitle">
@@ -1428,6 +1436,7 @@
 <script src="js/workspace-table.js" defer></script>
 <script src="js/workspace-whole.js" defer></script>
 <script src="js/workspace-keep.js" defer></script>
+<script src="js/workspace-dock.js" defer></script>
 <script src="js/server-client.js" defer></script>
 <script src="js/workspace-server.js" defer></script>
 <script src="js/server.js" defer></script>

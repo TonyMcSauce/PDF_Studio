@@ -237,6 +237,7 @@ function wsRenderKeep() {
     wsKeepFill(card, on ? `<div class="keep-words"><h3>Pick up where you left off</h3><p><strong>${escHtml(meta.name)}</strong>, with ${meta.changes ? plural(meta.changes, 'change') : 'no changes yet'}. Kept in this browser ${escHtml(wsKeepWhen(meta.at))}.</p></div>` +
       '<div class="keep-do"><button class="btn-primary" type="button" data-keep="open">Carry on</button><button class="btn-secondary" type="button" data-keep="forget">Forget this file</button></div>' : '');
   });
+  wsRenderDock();
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-keep]'); if (!b) return;
