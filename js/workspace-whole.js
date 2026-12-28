@@ -96,7 +96,7 @@ function wsAddWhole(kind, at) {
   const draft = Object.assign(WS_WHOLE[kind].draft, at);
   if (kind === 'watermark' && !draft.text.trim()) { toast('Please type the words for your watermark first.', 'error'); $('wsInspector').querySelector('[data-whole="text"]').focus(); return; }
   const it = { kind, page: WS_EVERY, ...draft }, n = wsWholePages(it);
-  WS.selId = wsAdd({ ...it, label: wsWholeLabel(it) }); wsChanged();
+  WS.selId = wsAdd({ ...it, label: wsWholeLabel(it) }); wsChanged(); $('wsSideBody').scrollTop = 0;
   toast(n ? `${WS_WHOLE[kind].title} added to ${plural(n, 'page')}.` : 'This PDF has no pages like that yet. Please choose other pages.', n ? 'success' : 'info');
 }
 // merge: changes with the same word, made in quick succession, are one Undo step and leave the panel as it is

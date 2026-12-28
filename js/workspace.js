@@ -160,6 +160,7 @@ async function wsGoto(index) {
   document.querySelector(`#wsThumbs .ws-thumb[data-page="${i}"]`)?.scrollIntoView({ block: 'nearest' });
   wsRenderLayer();
   wsUpdateZoomUi();
+  wsRenderDock();
 }
 
 function wsBuildThumbs() {
@@ -289,7 +290,7 @@ function wsRenderChanges() {
   const names = { 1: 'Text edits', 2: 'Redactions', 3: 'Added items' };
   el.innerHTML = [1, 2, 3].map(stage => {
     const rows = WS.items.filter(i => wsStage(i.kind) === stage); if (!rows.length) return '';
-    return `<div class="ws-grp"><div class="ws-grp-h">${stage} ${names[stage]}</div>` + rows.map(i =>
+    return `<div class="ws-grp"><div class="ws-grp-h">${names[stage]} (${rows.length})</div>` + rows.map(i =>
       `<div class="ws-row${i.id === WS.selId ? ' sel' : ''}" data-id="${i.id}"><div class="ws-row-t">${(i.thumb || i.src) ? `<img class="ws-th" alt="" src="${escHtml(i.thumb || i.src)}">` : ''}${escHtml(i.label || i.kind)}` +
       `<small>${wsWhere(i)}${i.meta ? ' · ' + escHtml(i.meta) : ''}</small></div>` +
       `<button class="ws-rm" type="button" data-ws-rm="${i.id}" aria-label="Remove this change">×</button></div>`).join('') + '</div>';
@@ -349,6 +350,7 @@ function wsRenderPanels() {
   wsRenderHot(); wsRenderCellBar();
   $('wsUndo').disabled = !WS.undo.length; $('wsRedo').disabled = !WS.redo.length;
   $('wsCount').textContent = String(WS.items.length); $('wsDownload').disabled = !WS.items.length;
+  wsRenderDock();
   document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, i) => {
     const n = WS.items.filter(it => it.page === i).length, f = t.querySelector('.ws-flag');
     f.textContent = n ? String(n) : ''; f.classList.toggle('on', n > 0);
@@ -1285,7 +1287,7 @@ $('wsDialog').addEventListener('click', e => { if (e.target.id === 'wsDialog') w
 /* ── Wiring ── */
 $('openWorkspace').addEventListener('click', wsOpen);
 let wsChangeTimer = 0;
-function wsDisarmChange() { clearTimeout(wsChangeTimer); const b = $('wsChange'); b.textContent = 'Change PDF'; b.dataset.armed = ''; }
+function wsDisarmChange() { clearTimeout(wsChangeTimer); const b = $('wsChange'); b.innerHTML = 'Change<span class="ws-pdf"> PDF</span>'; b.dataset.armed = ''; }
 $('wsChange').addEventListener('click', () => {
   if (WS.items.length && !wsKeepSafe() && !$('wsChange').dataset.armed) {               // unsaved changes: ask first, in two clicks
     $('wsChange').textContent = 'Discard changes and open another?'; $('wsChange').dataset.armed = '1';
@@ -1325,6 +1327,7 @@ $('wsChanges').addEventListener('click', e => {
   const go = async () => {
     if (it.page !== WS.cur) await wsGoto(it.page);
     if (it.kind === 'textedit') wsEditLine(it.lineId);        // back into the words that were edited
+    else wsDockShow(it.id);
   };
   go();
 });

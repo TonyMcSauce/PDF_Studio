@@ -566,3 +566,68 @@ test('signature picture: the shadow of a hand or phone is not ink, and the strok
   expect(got.blank).toBe(null);
   for (const k of ['pen', 'pencil', 'marker', 'hard']) { expect(got[k].kept, k).toBeGreaterThan(0.97); expect(got[k].extra, k).toBeLessThan(250); }
 });
+
+/* ── The bar at the foot of the screen on a phone ── */
+test.describe('Edit PDF on a phone', () => {
+  test.use({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true });
+  const spot = (page, sel) => page.locator(sel).boundingBox();
+  const drag = (page, by, slow) => page.evaluate(async ({ by, slow }) => {
+    const dock = document.getElementById('wsDock'), r = dock.getBoundingClientRect(), t = dock.querySelector('[data-ws-tab="changes"]'); let y = r.top + 20;
+    const go = k => t.dispatchEvent(new PointerEvent(k, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, button: 0, pointerType: 'touch', clientX: 150, clientY: y }));
+    dock.setPointerCapture = () => {};
+    go('pointerdown'); for (let i = 0; i < 10; i++) { y -= by / 10; await new Promise(f => setTimeout(f, slow)); go('pointermove'); }
+    if (slow > 30) { for (let i = 0; i < 8; i++) { await new Promise(f => setTimeout(f, 30)); go('pointermove'); } }
+    go('pointerup'); t.click();                                                         // a browser may send a click after a drag: it must not count
+  }, { by, slow });
+
+  test('the page scrolls by itself, and every panel opens from the bar with the page still in view', async ({ page }) => {
+    await wsWith(page, await makePdf('bar', 3));
+    const bar = await spot(page, '#wsDock'); expect(bar.y + bar.height).toBeGreaterThan(660);
+    expect(await page.evaluate(() => { const s = $('workspaceScreen'); return s.scrollHeight <= s.clientHeight + 1; })).toBe(true);      // nothing lives below the page any more
+    expect(await page.evaluate(() => { const s = $('wsStage'); s.scrollTop = 9999; const b = $('wsPageCanvas').getBoundingClientRect().bottom; return b <= $('wsDock').getBoundingClientRect().top; })).toBe(true);
+    await expect(page.locator('#wsInspector')).toBeHidden();
+    await page.tap('[data-ws-tab="changes"]'); await expect(page.locator('#wsChanges')).toBeVisible(); await expect(page.locator('#wsInspector')).toBeHidden();
+    await page.tap('[data-ws-tab="keep"]'); await expect(page.locator('#wsKeep')).toBeVisible(); await expect(page.locator('#wsChanges')).toBeHidden();
+    expect((await spot(page, '#wsStage')).height).toBeGreaterThan(100);
+    await page.tap('[data-ws-tab="keep"]'); await expect(page.locator('#wsKeep')).toBeHidden();
+    const sizes = await page.locator('#wsDock button').evaluateAll(b => b.map(x => x.getBoundingClientRect()).map(r => Math.min(r.width, r.height)));
+    expect(sizes.length).toBe(6); expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
+  });
+
+  test('Pages moves through the PDF, and Undo and Redo are in the bar', async ({ page }) => {
+    await wsWith(page, await makePdf('many', 4));
+    await page.tap('[data-ws-tab="pages"]'); await page.locator('#wsThumbs .ws-thumb').nth(2).tap();
+    await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '2'); await expect(page.locator('#wsTabPage')).toHaveText('3 of 4');
+    await page.tap('[data-ws-tool="watermark"]');                                       // opens its own choices
+    await page.tap('[data-whole-add]'); await expect(page.locator('#wsTabCount')).toHaveText('1');
+    await expect(page.locator('[data-whole="text"]')).toBeInViewport();                 // back at the top of them
+    await expect.poll(() => page.evaluate(() => { const m = document.querySelector('.ws-watermark text').getBoundingClientRect(), s = $('wsStage').getBoundingClientRect(), y = m.top + m.height / 2; return y > s.top && y < s.bottom; })).toBe(true);
+    await page.tap('#wsDock #wsUndo'); await expect(page.locator('#wsTabCount')).toBeHidden();
+    await page.tap('#wsDock #wsRedo'); await expect(page.locator('#wsTabCount')).toHaveText('1');
+    await page.tap('[data-ws-tool="text"]'); await expect(page.locator('#wsInspector')).toBeHidden();      // out of the way: this one is used on the page
+  });
+
+  test('the bar is pulled up and down, and a change picked from the list is shown above it', async ({ page }) => {
+    await wsWith(page, await makePdf('pull', 1));
+    await page.evaluate(() => { for (let i = 0; i < 9; i++) wsAdd({ kind: 'redact', page: 0, x: 0.1, y: 0.1 * i + 0.05, w: 0.3, h: 0.03, label: `Box ${i}` }); wsChanged(); });
+    const size = () => page.evaluate(() => WSD.size);
+    await drag(page, 120, 5); expect(await size()).toBe('half');
+    await drag(page, -200, 5); expect(await size()).toBe('shut');
+    await page.waitForTimeout(100); await page.tap('[data-ws-tab="changes"]'); await page.waitForTimeout(300);
+    await drag(page, 200, 5); expect(await size()).toBe('tall'); await page.waitForTimeout(300);
+    await drag(page, -150, 40); expect(['half', 'shut']).toContain(await size());
+    await page.evaluate(() => wsDockOpen('half', 'changes')); await page.waitForTimeout(300);
+    await page.locator('.ws-row', { hasText: 'Box 8' }).tap();
+    await expect.poll(() => page.evaluate(() => { const b = wsObjEl(WS.selId).getBoundingClientRect(), s = $('wsStage').getBoundingClientRect(); return b.top >= s.top && b.bottom <= s.bottom; })).toBe(true);
+  });
+
+  test('turned sideways the panels stand beside the page, and on a wide screen all is as before', async ({ page }) => {
+    await wsWith(page, await makePdf('turn', 2));
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(page.locator('#wsInspector')).toBeVisible();
+    const side = await spot(page, '#wsSide'), stage = await spot(page, '#wsStage'); expect(side.x).toBeGreaterThanOrEqual(stage.x + stage.width - 1);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator('#wsDock')).toBeHidden(); await expect(page.locator('.ws-bar #wsUndo')).toBeVisible();
+    for (const s of ['#wsInspector', '#wsChanges', '#wsKeep', '#wsThumbs']) await expect(page.locator(s)).toBeVisible();
+  });
+});
