@@ -1010,12 +1010,25 @@
       <div id="signatureFileInfo" class="tool-file-info hidden"></div>
 
       <div id="signatureControls" class="tool-controls hidden">
-        <p class="panel-desc">Sign in the box with your finger, pen or mouse.</p>
-        <div class="sig-canvas-wrap"><canvas id="sigCanvas" width="500" height="160"></canvas></div>
-        <div class="sig-toolbar">
-          <div class="form-group inline"><label for="sigColor">Color</label><input type="color" id="sigColor" value="#000000" class="input color-input small"/></div>
-          <div class="form-group inline"><label for="sigStroke">Stroke</label><input type="range" id="sigStroke" min="1" max="10" value="2" class="range-input"/></div>
-          <button id="clearSig" class="btn-secondary"><i class="fa-solid fa-eraser"></i> Clear</button>
+        <div class="tab-row" role="group" aria-label="How to sign">
+          <button class="tab-btn active" type="button" data-sig-tab="draw" aria-pressed="true">Draw it</button>
+          <button class="tab-btn" type="button" data-sig-tab="picture" aria-pressed="false">Use a picture</button>
+        </div>
+        <div data-sig-pane="draw" class="sig-draw">
+          <p class="panel-desc">Sign in the box with your finger, pen or mouse.</p>
+          <div class="sig-canvas-wrap"><canvas id="sigCanvas" width="500" height="160"></canvas></div>
+          <div class="sig-toolbar">
+            <div class="form-group inline"><label for="sigColor">Color</label><input type="color" id="sigColor" value="#000000" class="input color-input small"/></div>
+            <div class="form-group inline"><label for="sigStroke">Stroke</label><input type="range" id="sigStroke" min="1" max="10" value="2" class="range-input"/></div>
+            <button id="clearSig" class="btn-secondary"><i class="fa-solid fa-eraser"></i> Clear</button>
+          </div>
+        </div>
+        <div data-sig-pane="picture" class="sig-picture hidden">
+          <p class="panel-desc">Sign a sheet of white paper, then take a photo of it. The paper is cleared away on this device, so only your ink is left.</p>
+          <div data-sig-shown class="sig-shown hidden"></div>
+          <label class="check-row hidden"><input type="checkbox" data-sig-paper checked/> Clear the paper away</label>
+          <input type="file" data-sig-file accept="image/*,.heic,.heif" aria-label="Picture of your signature" hidden/>
+          <button class="btn-secondary" type="button" data-sig-choose><i class="fa-solid fa-image" aria-hidden="true"></i> <span>Choose a picture</span></button>
         </div>
         <p class="hint">Next, move it to the right spot on the page. Pull its corner to resize.</p>
         <button id="addSigBtn" class="btn-action" disabled><i class="fa-solid fa-plus"></i> <span class="when-seen">Embed Signature</span><span class="when-away">Place on the Page</span></button>
@@ -1318,9 +1331,22 @@
 </div>
 <div id="wsSignDialog" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsSignTitle">
   <div class="ws-modal">
-    <h2 id="wsSignTitle">Draw your signature</h2>
-    <p class="ws-hint">Use your mouse, finger or pen.</p>
-    <canvas id="wsSignPad" width="960" height="360" tabindex="0" aria-label="Signature pad"></canvas>
+    <h2 id="wsSignTitle">Your signature</h2>
+    <div class="tab-row" role="group" aria-label="How to sign">
+      <button class="tab-btn active" type="button" data-sig-tab="draw" aria-pressed="true">Draw it</button>
+      <button class="tab-btn" type="button" data-sig-tab="picture" aria-pressed="false">Use a picture</button>
+    </div>
+    <div data-sig-pane="draw">
+      <p class="ws-hint">Use your mouse, finger or pen.</p>
+      <canvas id="wsSignPad" width="960" height="360" tabindex="0" aria-label="Signature pad"></canvas>
+    </div>
+    <div data-sig-pane="picture" class="sig-picture hidden">
+      <p class="ws-hint">Sign a sheet of white paper, then take a photo of it. The paper is cleared away on this device, so only your ink is left.</p>
+      <div data-sig-shown class="sig-shown hidden"></div>
+      <label class="check-row hidden"><input type="checkbox" data-sig-paper checked/> Clear the paper away</label>
+      <input type="file" data-sig-file accept="image/*,.heic,.heif" aria-label="Picture of your signature" hidden/>
+      <button class="ws-btn" type="button" data-sig-choose><i class="fa-solid fa-image" aria-hidden="true"></i> <span>Choose a picture</span></button>
+    </div>
     <div class="ws-modal-row">
       <button id="wsSignClear" class="ws-btn" type="button">Clear</button>
       <button id="wsSignCancel" class="ws-btn" type="button">Cancel</button>
@@ -1387,6 +1413,7 @@
 <script src="js/watermark.js" defer></script>
 <script src="js/pagenumbers.js" defer></script>
 <script src="js/redact.js" defer></script>
+<script src="js/sigpicture.js" defer></script>
 <script src="js/signature.js" defer></script>
 <script src="js/image.js" defer></script>
 <script src="js/croppdf.js" defer></script>

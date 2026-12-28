@@ -705,6 +705,13 @@ code { font-family: var(--mono); font-size: .85em; background: var(--surface-3);
 }
 .sig-canvas-wrap::before { content: '×'; position: absolute; left: 12px; top: 64%; font-family: var(--display); font-size: 1.4rem; color: #b5a890; pointer-events: none }
 #sigCanvas { display: block; width: 100%; height: auto; touch-action: none; position: relative }
+/* a picture of a signature, shown on paper so dark ink can be seen in either theme */
+.sig-draw, .sig-picture { display: flex; flex-direction: column; gap: 10px }
+.sig-picture > button { align-self: flex-start }
+.sig-picture .check-row { margin: 0 }
+.sig-shown { display: grid; place-items: center; min-height: 96px; padding: 12px; background: #fffdf8; border: 1px solid var(--rule-strong); border-radius: var(--r) }
+.sig-shown img { display: block; max-width: 100%; max-height: 150px }
+.ws-modal .tab-row { margin: 10px 0 }
 .sig-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
 
 /* server */

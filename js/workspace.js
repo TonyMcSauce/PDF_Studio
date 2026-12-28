@@ -23,7 +23,7 @@ const WS = {
   defaults: { font: 'match', size: 'match', color: 'match', bold: false, italic: false },   // style for new text boxes
   lastRef: { font: 'Arial', size: 11, color: '#1b1b1b', name: '', note: '' },
   pendingImage: null, // { src, ratio, name } chosen for the Image tool
-  sig: null,          // the drawn signature as a PNG data URL
+  sig: null,          // the signature, drawn or from a picture: { src, ratio, thumb }
   signPoint: null,    // where the click was that opened the signature dialog
   hold: false,        // true while a control is being typed in, so the panel is not redrawn under the cursor
   busy: false,        // true while a Download is running, so a second one cannot start
@@ -49,7 +49,7 @@ const WS_HELP = {
   text:   ['Add text', 'Tap or click the page to place a text box, then type.'],
   image:  ['Image', 'Choose a picture, then tap or click the page to place it. Drag the round handle to move it and the square corner to resize.'],
   redact: ['Redact', 'Tap or click a line to redact it, or drag a box over anything else, such as a picture. On a touch screen, scroll with two fingers. Find text marks every match. On Download the text and pictures under each box are removed for real on our server, and the page stays selectable.'],
-  sign:   ['Sign', 'Tap or click where the signature should go. Draw it once and place it as often as you like.'],
+  sign:   ['Sign', 'Tap or click where the signature should go. Draw it, or use a picture of it, and place it as often as you like.'],
   mark:   ['Mark up', 'Tap or click a line of text to highlight it. Do the same on the highlight to take it away.'],
 };
 
@@ -329,7 +329,7 @@ function wsRenderInspector() {
     ? `<p class="ws-note">Ready to place: ${escHtml(WS.pendingImage.name)}. Tap or click the page.</p><button class="ws-link" type="button" data-ws-choose>Choose a different picture</button>`
     : '<button class="ws-btn" type="button" data-ws-choose>Choose a picture</button>';
   if (WS.tool === 'redact') extra = `<label class="ws-find"><span>Find text to redact</span><input id="wsFindText" type="search" autocomplete="off" placeholder="A name, a number, a phrase" value="${escHtml(WS.findQuery)}"></label><button class="ws-btn" type="button" data-ws-find>Mark all matches</button><p id="wsFindNote" class="ws-note" aria-live="polite">${escHtml(WS.findNote)}</p><p class="ws-hint">Check each box before you download. Text that is split across two lines is not matched, and scanned pages have no text to find.</p>`;
-  if (WS.tool === 'sign' && WS.sig) extra = '<button class="ws-link" type="button" data-ws-newsig>Draw a new signature</button>';
+  if (WS.tool === 'sign' && WS.sig) extra = '<button class="ws-link" type="button" data-ws-newsig>Use a different signature</button>';
   const badge = WS.tool === 'edit' || WS.tool === 'redact' ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>';
   $('wsInspector').innerHTML = `<h3>${title} ${badge}</h3><p>${help}</p>${extra}`;
 }
@@ -800,7 +800,7 @@ $('wsInspector').addEventListener('click', e => {
   else if (e.target.closest('[data-ws-reset]')) { wsSetSpec({ size: 'match' }); wsRefocusText(); }
   else if (e.target.closest('[data-ws-usedefault]')) { WS.defaults = { ...spec }; toast('New text boxes will use this style.'); }
   else if (e.target.closest('[data-ws-choose]')) { $('wsImageInput').click(); }
-  else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Tap or click the page to draw a new signature.', 'info'); }
+  else if (e.target.closest('[data-ws-newsig]')) { WS.sig = null; wsRenderInspector(); toast('Tap or click the page to add a different signature.', 'info'); }
 });
 // The caret stays in the line while its style is changed: leaving it would drop a line whose words are still the same
 $('wsInspector').addEventListener('mousedown', e => { if (e.target.closest('[data-ws-edit-style]')) e.preventDefault(); });
@@ -899,23 +899,18 @@ function wsThumbOf(source) {
   return cv.toDataURL('image/png');
 }
 
-// The signature pad. The finished signature is cropped to its ink and saved as a transparent PNG.
+// The signature pad. The finished signature is trimmed to its ink and saved as a transparent PNG.
 const WS_PAD = { drawing: false, ink: false };
 function wsPadCtx() { return $('wsSignPad').getContext('2d'); }
 function wsPadClear() { const cv = $('wsSignPad'); wsPadCtx().clearRect(0, 0, cv.width, cv.height); WS_PAD.ink = false; }
-function wsOpenSign() { wsPadClear(); WS.opener = document.activeElement; show($('wsSignDialog')); $('wsSignPad').focus(); }
-function wsCloseSign() { const was = !$('wsSignDialog').classList.contains('hidden'); hide($('wsSignDialog')); WS.signPoint = null; if (was) wsFocusBack(); }
-function wsFocusBack() { const o = WS.opener; WS.opener = null; if (o && o.isConnected && o.focus && o !== document.body) o.focus(); }
-function wsCropInk(cv) {
-  const w = cv.width, h = cv.height, d = cv.getContext('2d').getImageData(0, 0, w, h).data;
-  let x0 = w, y0 = h, x1 = 0, y1 = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  if (x1 < x0) return null;
-  const pad = 8; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
-  const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
-  out.getContext('2d').drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
-  return out;
+function wsOpenSign() {
+  wsPadClear(); wsSignTabs.clear(); WS.opener = document.activeElement; show($('wsSignDialog'));
+  (wsSignTabs.mode === 'draw' ? $('wsSignPad') : $('wsSignDialog').querySelector('[data-sig-choose]')).focus();
 }
+function wsCloseSign() { const was = !$('wsSignDialog').classList.contains('hidden'); hide($('wsSignDialog')); WS.signPoint = null; wsSignTabs.clear(); if (was) wsFocusBack(); }
+function wsFocusBack() { const o = WS.opener; WS.opener = null; if (o && o.isConnected && o.focus && o !== document.body) o.focus(); }
+// Clear belongs to the pad. A picture is swapped with its own button.
+const wsSignTabs = sigTabs($('wsSignDialog'), () => $('wsSignClear').classList.toggle('hidden', wsSignTabs.mode !== 'draw'));
 (function wsInitPad() {
   const cv = $('wsSignPad'), ctx = wsPadCtx();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = '#1d3d8f';
@@ -932,8 +927,8 @@ $('wsSignClear').addEventListener('click', wsPadClear);
 $('wsSignCancel').addEventListener('click', wsCloseSign);
 $('wsSignDialog').addEventListener('click', e => { if (e.target.id === 'wsSignDialog') wsCloseSign(); });
 $('wsSignUse').addEventListener('click', () => {
-  const cropped = WS_PAD.ink ? wsCropInk($('wsSignPad')) : null;
-  if (!cropped) { toast('Draw your signature first.', 'error'); return; }
+  const drawn = wsSignTabs.mode === 'draw', cropped = !drawn ? wsSignTabs.picture() : WS_PAD.ink ? sigTrim($('wsSignPad')) : null;
+  if (!cropped) { toast(drawn ? 'Draw your signature first.' : 'Choose a picture of your signature first.', 'error'); return; }
   WS.sig = { src: cropped.toDataURL('image/png'), ratio: cropped.height / cropped.width, thumb: wsThumbOf(cropped) };
   const pt = WS.signPoint; wsCloseSign();
   if (pt) wsPlaceSign(pt.fx, pt.fy);
