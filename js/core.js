@@ -266,6 +266,7 @@ function showHome() {
   hide($('homeBtn'));
   leaveTools();
   if (typeof wsExit === 'function') wsExit();
+  if (typeof wsKeepLook === 'function') wsKeepLook();
   navShown('home');
 }
 function showEditor(tool) {

@@ -9,6 +9,9 @@
 const NEWS_KEY = 'pdfstudio-seen';
 const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
 const NEWS = [
+  { v: 33, title: 'Pick up where you left off', art: 'keep', go: 'edit', button: 'Open Edit PDF',
+    line: 'Not finished? Edit PDF can now keep your file and every change in this browser, until you choose to forget it.',
+    more: ['Sign with a photo of your signature. The paper is cleared away for you.', 'Edit PDF can add a watermark and page numbers too.'] },
   { v: 32, title: 'A tidier way in', art: 'open', go: 'edit', button: 'Open Edit PDF',
     line: 'The icon on the Choose PDF button in Edit PDF is now the right size.',
     more: [] },
@@ -31,6 +34,11 @@ const NEWS = [
 
 // Drawn with the app's own paper, ink and proof red. The colours come from .news-art in style.css.
 const NEWS_ART = {
+  keep: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
+    <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
+    <path class="n-red" d="M90 12h15v30l-7.5-7L90 42z"/>
+    <path class="n-ink" d="M34 30h44M34 41h48M34 52h66"/><path class="n-mark" d="M34 63h38"/>
+    <path class="n-sign" d="M36 84c5-9 9-11 11-5s-3 10 2 7 6-11 10-9-1 9 4 7 4-5 7-4"/>` },
   open: { box: '20 8 112 92', draw: `<rect class="n-back" x="38" y="16" width="86" height="78" rx="3" transform="rotate(5 81 55)"/>
     <rect class="n-paper" x="24" y="14" width="92" height="82" rx="3"/>
     <path class="n-ink" d="M50 28h40M42 40h56M48 51h44"/>

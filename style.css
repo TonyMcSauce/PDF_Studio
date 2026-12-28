@@ -1285,6 +1285,28 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-steps li.off { opacity: .45 }
 .ws-num { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; font: 500 11px var(--mono) }
 
+/* Watermark and page numbers: one drawing the size of the page, that never gets in the way of the other tools */
+.ws-obj.ws-whole { inset: 0; pointer-events: none }
+.ws-obj.ws-whole.sel { outline: none }
+.ws-whole svg { display: block; width: 100%; height: 100%; overflow: hidden }
+.ws-stage[data-tool="watermark"] .ws-page { cursor: crosshair }
+.ws-stage[data-tool="watermark"] .ws-watermark { z-index: 5 }
+.ws-stage[data-tool="watermark"] .ws-watermark text { pointer-events: all; cursor: move; touch-action: none; outline: none }
+.ws-watermark text:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.ws-words { width: 100%; min-width: 0; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink); border-radius: 6px; font: inherit; padding: 6px 8px }
+.ws-range { display: flex; align-items: center; gap: 10px }
+.ws-range input { flex: 1; min-width: 0; accent-color: var(--accent) }
+.ws-range output { font: 500 12px var(--mono); min-width: 4ch; text-align: right }
+
+/* Keep for later: the card that offers the way back in */
+.keep-card { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; justify-content: space-between; padding: 16px 18px; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: var(--rl) }
+.keep-card h3 { margin: 0 0 2px; font: 400 22px/1.15 var(--display) }
+.keep-card p { margin: 0; color: var(--muted); overflow-wrap: anywhere }
+.keep-words { flex: 1 1 260px; min-width: 0 }
+.keep-do { display: flex; flex-wrap: wrap; gap: 10px }
+.ws-feature .keep-card { margin-top: 18px }
+.ws-stage-wrap > .keep-card { margin: 22px 22px 0 }
+
 /* Edit text: the Server label on the tool and in the panel */
 .ws-srv-tag { font: 600 8px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: #0f766e !important; background: rgba(13, 148, 136, .14); border-radius: 4px; padding: 2px 4px }
 .ws-badge.ws-srv { color: #0f766e; background: rgba(13, 148, 136, .14) }
@@ -1366,7 +1388,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
   .color-input.small, .text-toolbar .color-input { width: 44px }
   select.input { background-position: calc(100% - 17px) 20px, calc(100% - 12px) 20px }
   .range-input { height: 44px !important }
-  .toast-action, .fi-change, .tab-btn, .check-row, .ws-btn, .ws-link, .ws-chip, .ws-ctl select, .ws-find input { min-height: 44px }
+  .toast-action, .fi-change, .tab-btn, .check-row, .ws-btn, .ws-link, .ws-chip, .ws-ctl select, .ws-words, .ws-range input, .ws-find input { min-height: 44px }
   .fi-change { padding: 0 14px }
   .check-row { margin: 0 }
   .annotate-tool-btn, .rdbox-item button, .ws-rm { width: 44px; height: 44px }

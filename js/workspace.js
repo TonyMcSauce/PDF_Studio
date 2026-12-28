@@ -63,6 +63,7 @@ function wsOpen() {
   wsRenderPanels();
   carryNote('edit');
   navShown('edit');
+  wsKeepLook();
   wsCarryIn();
 }
 function wsExit() { wsCloseTop(); hide($('workspaceScreen')); wsLockViewport(false); }
@@ -85,6 +86,7 @@ async function wsLoad(picked) {
 // The one way a document gets into the workspace: chosen here, or following the person from another tool
 async function wsUseSource(src, bytes) {
   const doc = src.doc;
+  wsKeepLeave();                                                      // the PDF that was open stays kept, if it was
   wsCloseDialog(false); wsCloseSign(); wsCloseNotice(false, false);
   WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
   wsDisarmChange();
@@ -96,6 +98,7 @@ async function wsUseSource(src, bytes) {
   wsBuildThumbs();
   useSource('edit', src); followSource(src);                           // also frees the previous document if nothing else uses it
   carryNote('edit');
+  wsRenderKeep();
   await wsGoto(0);
   wsChanged();
 }
@@ -185,35 +188,36 @@ async function wsDrawThumb(i) {
 }
 
 /* ── Items and changes ──
-   Every change is one command with do() and undo(), so undo and redo are the same two calls everywhere. */
+   Every change is one command, kept as plain data so the whole history can be saved with the document (workspace-keep.js).
+   wsStep plays one forwards or backwards:
+     { op: 'add', items, at }      items come in at a place in the list
+     { op: 'remove', item, at }    one item goes
+     { op: 'set', id, before, patch }  one item changes */
+function wsStep(cmd, back) {
+  if (cmd.op === 'set') { const it = wsFind(cmd.id); if (it) Object.assign(it, back ? cmd.before : cmd.patch); return; }
+  const items = cmd.op === 'add' ? cmd.items : [cmd.item];
+  if ((cmd.op === 'add') !== !!back) WS.items.splice(cmd.at, 0, ...items);
+  else { const gone = new Set(items.map(i => i.id)); WS.items = WS.items.filter(x => !gone.has(x.id)); }
+}
 function wsStage(kind) { return kind === 'textedit' ? 1 : kind === 'redact' ? 2 : 3; }     // the order changes are applied in
-function wsItemsOf(page) { return WS.items.filter(i => i.page === page); }
+function wsItemsOf(page) { return WS.items.filter(i => i.page === page || wsCovers(i, page)); }      // a watermark or page numbers cover many pages
 function wsFind(id) { return WS.items.find(i => i.id === id) || null; }
 
-function wsRun(cmd) { cmd.do(); cmd.redo = WS.redo; WS.undo.push(cmd); WS.redo = []; wsChanged(); }
+function wsRun(cmd) { wsStep(cmd); cmd.redo = WS.redo; WS.undo.push(cmd); WS.redo = []; wsChanged(); }
 
 function wsAdd(item) {
   const it = { pw: WS.vp.width, ph: WS.vp.height, ...item, id: ++WS.seq };     // pw, ph: the page size in points when this was made, so a later resize cannot change what is sent
-  let at = -1;
-  wsRun({
-    addId: it.id,
-    do()   { if (at < 0) at = WS.items.length; WS.items.splice(at, 0, it); },
-    undo() { WS.items = WS.items.filter(x => x.id !== it.id); },
-  });
+  wsRun({ op: 'add', items: [it], at: WS.items.length, addId: it.id });
   return it.id;
 }
 // Removes an item that was only just added and never filled in, leaving no undo step behind and Redo as it was
 function wsDiscard(id) {
   const top = WS.undo[WS.undo.length - 1];
-  if (top && top.addId === id) { WS.undo.pop(); top.undo(); WS.redo = top.redo; wsChanged(); } else wsRemove(id);
+  if (top && top.addId === id) { WS.undo.pop(); wsStep(top, true); WS.redo = top.redo; wsChanged(); } else wsRemove(id);
 }
 function wsRemove(id) {
   const it = wsFind(id); if (!it) return;
-  const at = WS.items.indexOf(it);
-  wsRun({
-    do()   { WS.items = WS.items.filter(x => x.id !== id); },
-    undo() { WS.items.splice(at, 0, it); },
-  });
+  wsRun({ op: 'remove', item: it, at: WS.items.indexOf(it) });
 }
 // mergeKey: updates with the same key within 700 ms share one undo step (used for arrow key nudges)
 function wsUpdate(id, patch, mergeKey) {
@@ -223,9 +227,9 @@ function wsUpdate(id, patch, mergeKey) {
     Object.assign(top.patch, patch); Object.assign(it, patch); top.t = Date.now(); WS.redo = []; wsChanged(); return;
   }
   const before = {}; Object.keys(patch).forEach(k => { before[k] = it[k]; });
-  wsRun({ mergeKey, t: Date.now(), patch: { ...patch }, do() { Object.assign(it, this.patch); }, undo() { Object.assign(it, before); } });
+  wsRun({ op: 'set', id, before, patch: { ...patch }, mergeKey, t: Date.now() });
 }
-function wsUndo() { const c = WS.undo.pop(); if (!c) return; c.undo(); WS.redo.push(c); wsChanged(); }
+function wsUndo() { const c = WS.undo.pop(); if (!c) return; wsStep(c, true); WS.redo.push(c); wsChanged(); }
 // Undo from the button. If a text box is being typed in, that box is what gets undone, and no empty box is left behind.
 function wsSmartUndo() {
   const a = document.activeElement, box = a && a.classList && a.classList.contains('ws-txt') ? a.closest('.ws-obj') : null;
@@ -268,13 +272,14 @@ function wsSmartRedo() {
   wsRedo(); if (wsBoxJustPlaced()) wsRedo();
   wsShowWords();
 }
-function wsRedo() { const c = WS.redo.pop(); if (!c) return; c.do(); WS.undo.push(c); wsChanged(); }
+function wsRedo() { const c = WS.redo.pop(); if (!c) return; wsStep(c); WS.undo.push(c); wsChanged(); }
 function wsSelect(id) { WS.selId = id; wsChanged(); }
 
 // Called after anything changes: keeps the selection honest and redraws every panel
 function wsChanged() {
   if (WS.selId !== null && !wsFind(WS.selId)) WS.selId = null;
   wsRenderPanels(); wsRenderLayer();
+  wsKeepSoon();
 }
 
 /* ── Panels ── */
@@ -286,7 +291,7 @@ function wsRenderChanges() {
     const rows = WS.items.filter(i => wsStage(i.kind) === stage); if (!rows.length) return '';
     return `<div class="ws-grp"><div class="ws-grp-h">${stage} ${names[stage]}</div>` + rows.map(i =>
       `<div class="ws-row${i.id === WS.selId ? ' sel' : ''}" data-id="${i.id}"><div class="ws-row-t">${(i.thumb || i.src) ? `<img class="ws-th" alt="" src="${escHtml(i.thumb || i.src)}">` : ''}${escHtml(i.label || i.kind)}` +
-      `<small>Page ${i.page + 1}${i.meta ? ' · ' + escHtml(i.meta) : ''}</small></div>` +
+      `<small>${wsWhere(i)}${i.meta ? ' · ' + escHtml(i.meta) : ''}</small></div>` +
       `<button class="ws-rm" type="button" data-ws-rm="${i.id}" aria-label="Remove this change">×</button></div>`).join('') + '</div>';
   }).join('');
 }
@@ -323,6 +328,7 @@ function wsRenderInspector() {
   const sel = WS.selId !== null ? wsFind(WS.selId) : null, textSel = sel && sel.kind === 'text' ? sel : null;
   if (sel && sel.kind === 'textedit') { $('wsInspector').innerHTML = wsEditPanel(sel); wsUpdateFitNote(sel, sel.text); return; }
   if (WS.tool === 'text' || (WS.tool === 'select' && textSel)) { $('wsInspector').innerHTML = wsTextPanel(textSel); return; }
+  if (WS_WHOLE[WS.tool]) { $('wsInspector').innerHTML = wsWholePanel(WS.tool); return; }
   const [title, help] = WS_HELP[WS.tool] || WS_HELP.select;
   let extra = '';
   if (WS.tool === 'image') extra = WS.pendingImage
@@ -342,7 +348,7 @@ function wsRenderPanels() {
   $('wsUndo').disabled = !WS.undo.length; $('wsRedo').disabled = !WS.redo.length;
   $('wsCount').textContent = String(WS.items.length); $('wsDownload').disabled = !WS.items.length;
   document.querySelectorAll('#wsThumbs .ws-thumb').forEach((t, i) => {
-    const n = wsItemsOf(i).length, f = t.querySelector('.ws-flag');
+    const n = WS.items.filter(it => it.page === i).length, f = t.querySelector('.ws-flag');
     f.textContent = n ? String(n) : ''; f.classList.toggle('on', n > 0);
   });
 }
@@ -449,6 +455,7 @@ function wsRenderLayer() {
   wsRenderHot();
 }
 function wsPlaceObj(el, it) {
+  if (wsIsWhole(it)) { wsPatchWhole(el, it); return; }
   el.style.left = it.x * 100 + '%'; el.style.top = it.y * 100 + '%';
   if (it.kind === 'mark') el.classList.toggle('ws-rowmark', !!it.row);
   if (it.cell) { /* wsShapeCell sizes it */ }
@@ -485,6 +492,7 @@ function wsMakeObj(it) {
     if (it.src) { const im = document.createElement('img'); im.alt = ''; im.src = it.src; el.appendChild(im); }
     else el.innerHTML = '<i class="fa-solid fa-image" aria-hidden="true"></i>';
   }
+  if (wsIsWhole(it)) { wsMakeWhole(el, it); wsPlaceObj(el, it); return el; }
   wsPlaceObj(el, it);
   if (it.kind === 'text') wsApplyText(el, it);
   if (it.kind === 'textedit') wsApplyEdit(el, it);
@@ -843,6 +851,7 @@ function wsPressPage(e) {
   if (WS.tool === 'sign') { e.preventDefault(); wsPlaceSign(fx, fy); return; }
   if (WS.tool === 'redact') { e.preventDefault(); wsStartRedact(e, fx, fy); return; }
   if (WS.tool === 'mark') { e.preventDefault(); wsMarkAt(fx, fy); return; }
+  if (WS.tool === 'watermark') { e.preventDefault(); if (wsWhole('watermark')) wsSetWhole('watermark', { x: fx, y: fy }); else wsAddWhole('watermark', { x: fx, y: fy }); return; }
   if (WS.tool !== 'text') return;
   e.preventDefault();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // commits (or discards) the box being edited
@@ -1040,11 +1049,7 @@ function wsMoveRedact(e) {
 // Many redactions as one undo step (Find text), each with the size of its own page
 function wsAddMany(list) {
   const items = list.map(i => ({ ...i, id: ++WS.seq }));
-  let at = -1;
-  wsRun({
-    do()   { if (at < 0) at = WS.items.length; WS.items.splice(at, 0, ...items); },
-    undo() { const gone = new Set(items.map(i => i.id)); WS.items = WS.items.filter(x => !gone.has(x.id)); },
-  });
+  wsRun({ op: 'add', items, at: WS.items.length });
   return items.map(i => i.id);
 }
 // Click a line: a box over that line of text, a point of room on every side
@@ -1117,7 +1122,8 @@ function wsEndRedact() {
    opened again and everything else (added text, images, signatures, highlights) is drawn on top on this device.
    Without server steps it is one buildPdf call. If the person chooses to skip the server steps, redactions fall back
    to the old device method: the first pass flattens only the pages that have them, the second draws the rest on top. */
-function wsToOverlay(it, vp, imgEl) {
+function wsToOverlay(it, vp, imgEl, pageIdx) {
+  if (wsIsWhole(it)) return wsWholeOverlay(it, vp, pageIdx);
   const x = it.x * vp.width, y = it.y * vp.height, w = (it.w || 0) * vp.width, h = (it.h || 0) * vp.height;
   if (it.kind === 'text') {
     const r = wsResolveStyle(it.spec, it.ref);
@@ -1137,10 +1143,10 @@ async function wsExport({ skipServer = false } = {}) {
     return pics.get(src);
   };
   const isRedact = it => it.kind === 'redact';
-  const usable = it => it.kind !== 'textedit' && !(it.kind === 'text' && !String(it.text || '').trim());     // text edits go to the server; an empty text box adds nothing
+  const usable = it => it.kind !== 'textedit' && !((it.kind === 'text' || it.kind === 'watermark') && !String(it.text || '').trim()) && !(wsIsWhole(it) && !wsWholePages(it));     // text edits go to the server; an empty text box adds nothing
   const overlaysFor = async (pageIdx, desc, pick) => {
     const vp = (await desc.pdfJsDoc.getPage(desc.pageNum)).getViewport({ scale: 1 }), out = [];
-    for (const it of wsItemsOf(pageIdx)) if (pick(it) && usable(it)) out.push(wsToOverlay(it, vp, it.src ? await picture(it.src) : null));
+    for (const it of wsItemsOf(pageIdx)) if (pick(it) && usable(it)) out.push(wsToOverlay(it, vp, it.src ? await picture(it.src) : null, pageIdx));
     return out;
   };
   const withOverlays = (pages, pick) => Promise.all(pages.map(async (d, i) => ({ ...d, overlays: await overlaysFor(i, d, pick) })));
@@ -1178,9 +1184,9 @@ function wsOpenDialog() {
   const steps = [
     [1, 'Text edits', 'Changed words are replaced on our server, and the old words are removed from the file.', true],
     [2, 'Redactions', 'Content under each black box is removed for real on our server. Pages stay selectable.', true],
-    [3, 'Added items', 'Text boxes, images, signatures and highlights go on top, as real text where possible.', false],
+    [3, 'Added items', 'Text boxes, images, signatures, highlights, watermarks and page numbers go on top, as real text where possible.', false],
   ];
-  const pages = new Set(WS.items.map(i => i.page)).size, n = WS.items.length, usesServer = count(1) + count(2) > 0;
+  const pages = WS.pages.filter((_, i) => wsItemsOf(i).length).length, n = WS.items.length, usesServer = count(1) + count(2) > 0;
   $('wsDialogSub').textContent = `${n} change${n === 1 ? '' : 's'} across ${pages} page${pages === 1 ? '' : 's'}, applied in this order:`;
   $('wsSteps').innerHTML = steps.map(([st, name, desc, server]) =>
     `<li class="${count(st) ? '' : 'off'}"><span class="ws-num">${st}</span><span><strong>${name} (${count(st)})</strong> ${server ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>'}<br><span class="ws-hint">${desc}</span></span></li>`).join('');
@@ -1274,7 +1280,7 @@ $('openWorkspace').addEventListener('click', wsOpen);
 let wsChangeTimer = 0;
 function wsDisarmChange() { clearTimeout(wsChangeTimer); const b = $('wsChange'); b.textContent = 'Change PDF'; b.dataset.armed = ''; }
 $('wsChange').addEventListener('click', () => {
-  if (WS.items.length && !$('wsChange').dataset.armed) {               // unsaved changes: ask first, in two clicks
+  if (WS.items.length && !wsKeepSafe() && !$('wsChange').dataset.armed) {               // unsaved changes: ask first, in two clicks
     $('wsChange').textContent = 'Discard changes and open another?'; $('wsChange').dataset.armed = '1';
     wsChangeTimer = setTimeout(wsDisarmChange, 4000); return;
   }
@@ -1289,8 +1295,10 @@ $('wsThumbs').addEventListener('click', e => { const t = e.target.closest('.ws-t
 $('wsTools').addEventListener('click', e => {
   const b = e.target.closest('.ws-tool'); if (!b) return;
   const sel = wsFind(WS.selId); if (sel && sel.kind === 'textedit') WS.selId = null;      // an edited line would keep its own panel in place of the tool's
+  if (WS_WHOLE[b.dataset.wsTool]) WS.selId = (wsWhole(b.dataset.wsTool) || { id: null }).id;      // Delete takes away what the panel shows,
+  else if (sel && wsIsWhole(sel)) WS.selId = null;                                              // and never a watermark that is out of sight
   if (b.dataset.wsTool === 'edit') { wsStartEditTool(); return; }
-  WS.tool = b.dataset.wsTool; wsRenderPanels();
+  WS.tool = b.dataset.wsTool; wsRenderPanels(); wsRenderLayer();
   if (WS.tool === 'image' && !WS.pendingImage) $('wsImageInput').click();          // opens the file chooser right away
 });
 // Mouse presses on Undo and Redo must not pull focus out of a text box being typed in
@@ -1305,6 +1313,7 @@ $('wsChanges').addEventListener('click', e => {
   const t = document.activeElement; if (t && t.classList.contains('ws-txt')) t.blur();
   if (rm) { wsRemove(+rm.dataset.wsRm); return; }
   const it = wsFind(+row.dataset.id); if (!it) return;
+  if (wsIsWhole(it)) { WS.tool = it.kind; wsSelect(it.id); return; }     // its panel is where it is changed
   wsSelect(it.id);
   const go = async () => {
     if (it.page !== WS.cur) await wsGoto(it.page);

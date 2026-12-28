@@ -19,7 +19,7 @@
 | 09 | Watermark (text or image, live preview) | Your device |
 | 10 | Page Numbers | Your device |
 | 11 | Redact | Your device |
-| 12 | Sign PDF | Your device |
+| 12 | Sign PDF (draw it, or use a photo of your signature) | Your device |
 | 13 | Protect PDF (AES-256 password) | Conversion server |
 | 14 | PDF to Word | Conversion server |
 | 15 | PDF to Excel | Conversion server |
@@ -43,17 +43,18 @@ Files up to 100 MB are supported.
 
 Open it from the top of the home page. One PDF, several tools, one list of changes and one download.
 
-- **On this device:** Add text (it copies the nearby font, size and colour), Image, Sign and Mark up never send anything anywhere.
+- **On this device:** Add text (it copies the nearby font, size and colour), Image, Sign, Mark up, Watermark and Numbers never send anything anywhere. A signature can be drawn or taken from a photo of a signed sheet, whose paper is cleared away. A watermark or page numbers are one item in the list of changes and cover every page, or the ones you choose.
 - **On our server (labelled Server):** Edit text and Redact. Redact has three ways in: click a line to cover it, drag a box over anything else (such as a picture), or type a word in Find text to mark every match on every page as one undo step. Each box can be removed in the Changes list before you download. Edit text asks once per document before the file is uploaded, then finds every line, and you click a line to change it in place. At Download, one request carries the text edits and the redactions; the server removes the old content for real, so redacted pages stay selectable, and returns a report of the font it used for each edited line. Fonts exported as subsets (most Word and Google files) cannot be extended, so the server uses a close open font such as Carlito for Calibri or Liberation Sans for Arial, and says so. Text that does not fit is shrunk to at most 80%, or left unchanged and reported. Rotated, vertical and right to left lines are not editable.
 - **If the server cannot be reached,** Download stops with Retry. "Download without the server steps" lists what would be left out: text edits are dropped, and redactions are done on the device by turning those pages into pictures.
-- Added text, images, signatures and highlights are always drawn on this device, on top of the file the server returns.
+- **Keep for later** is off until you press it. It then keeps that one PDF, with every change and its Undo history, in this browser's own storage (IndexedDB), and saves again as you work. Come back to Edit PDF or the home page to carry on, or press Forget this file to remove it. One PDF is kept at a time, and a second tab that opens it takes over from the first.
+- Added text, images, signatures, highlights, watermarks and page numbers are always drawn on this device, on top of the file the server returns.
 
 ## Privacy
 
 - **Tools 01 to 12, 17 to 21 and 23 to 26** never send your file anywhere. Once the page has loaded, they also work offline thanks to a service worker (the HEIC decoder joins the offline cache the first time it is used).
 - **Edit text and Redact in the Edit PDF workspace** send the file to the same server, only at the moment you agree to the notice (Edit text) or press Download (Redact). Everything else in the workspace stays on this device.
 - **Tools 13 to 16 and 22** send the file to the companion server ([pdf-studio-server](https://github.com/TonyMcSauce/pdf-studio-server)) over HTTPS. It is kept in a temporary folder while it is being worked on and deleted once the result is returned. For Protect and Unlock, the password is sent along with the file. Word, Excel and PowerPoint draw a preview of your PDF in the browser, and the file only travels to the server when you press Convert.
-- No analytics, no ads and no cookies. Only your theme choice is saved, in local storage.
+- No analytics, no ads and no cookies. The app remembers your theme and the last What's new card you saw, in local storage. A PDF is only ever kept if you press **Keep this PDF** in Edit PDF. It then stays in this browser until you press **Forget this file**, and is never uploaded because of it.
 - Every library and font is bundled in `vendor/`, so the page makes no requests to third parties. A Content Security Policy enforces that, and only allows connections to the page itself and the companion server.
 
 ## How output quality is preserved

@@ -161,3 +161,222 @@ test('Sign: a picture goes on the page and into the file at its own shape, and D
   const file = await download(page, '#downloadBtn');
   expect((await PDFDocument.load(fs.readFileSync(file))).getPageCount()).toBe(2);
 });
+
+/* ── Keep for later ── */
+const words = (page, i = 0) => page.evaluate(n => WS.items[n] && WS.items[n].text, i);
+async function addWords(page, text, fx = 0.3, fy = 0.4) {
+  await page.click('[data-ws-tool="text"]');
+  await wsClickPage(page, fx, fy);
+  await expect(page.locator('.ws-text.sel .ws-txt')).toBeFocused();
+  await page.keyboard.type(text);
+  await page.click('[data-ws-tool="select"]'); await page.evaluate(() => document.activeElement.blur());
+}
+const keep = async page => { await page.click('#wsKeep [data-keep="start"]'); await expect(page.locator('#wsKeep h3')).toContainText('Kept for later'); };
+const saved = page => expect.poll(() => page.evaluate(() => wsKeepSafe())).toBe(true);
+const databases = page => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name));
+
+test('nothing is kept unless it is asked for', async ({ page }) => {
+  await wsWith(page, await makePdf('plain', 1));
+  await addWords(page, 'Not kept');
+  await page.waitForTimeout(700);
+  expect(await databases(page)).toEqual([]);
+  expect(await page.evaluate(() => unsavedPlaces())).toEqual(['Edit PDF']);
+  await page.reload();
+  expect(dialogs).toEqual(['beforeunload']);
+  await expect(page.locator('#workspaceScreen [data-keep-card]')).toBeHidden();
+});
+
+test('a kept PDF comes back with its changes, its page, Undo and Redo, and leaving asks nothing', async ({ page }) => {
+  await wsWith(page, await makePdf('contract', 3));
+  await addWords(page, 'First words');
+  await keep(page);
+  await addWords(page, 'Second words', 0.3, 0.5);
+  await page.locator('#wsThumbs .ws-thumb').nth(2).click(); await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '2');
+  await addWords(page, 'On page three');
+  await page.click('#wsUndo');                                                          // one step waits in Redo
+  await saved(page);
+  expect(await page.evaluate(() => unsavedPlaces())).toEqual([]);
+  await page.reload();
+  expect(dialogs).toEqual([]);
+
+  const card = page.locator('#workspaceScreen [data-keep-card]');
+  await expect(card).toContainText('contract.pdf'); await expect(card).toContainText('2 changes');
+  await card.locator('[data-keep="open"]').click();
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '2');
+  expect([await words(page, 0), await words(page, 1)]).toEqual(['First words', 'Second words']);
+  await page.click('#wsRedo'); expect(await words(page, 2)).toBe('On page three');
+  for (let i = 0; i < 3; i++) await page.click('#wsUndo');
+  await expect(page.locator('#wsUndo')).toBeDisabled();
+  expect(await page.evaluate(() => WS.items.length)).toBe(0);
+  for (let i = 0; i < 3; i++) await page.click('#wsRedo');
+  expect(await page.evaluate(() => WS.items.map(i => i.text))).toEqual(['First words', 'Second words', 'On page three']);
+  await addWords(page, 'New after coming back', 0.3, 0.5);                              // new changes get numbers of their own
+  expect(await page.evaluate(() => new Set(WS.items.map(i => i.id)).size)).toBe(4);
+  await page.click('#wsDownload');
+  const out = await pageWords(await download(page, '#wsDialogGo'));
+  expect(out[0].map(t => t.str).join(' ')).toContain('First words');
+  expect(out[2].map(t => t.str).join(' ')).toContain('New after coming back');
+});
+
+test('Forget this file removes the PDF and every trace of it, from the panel and from the card', async ({ page }) => {
+  await wsWith(page, await makePdf('secret', 1));
+  await addWords(page, 'Private');
+  await keep(page); await saved(page);
+  await page.click('#wsKeep [data-keep="forget"]');
+  await expect(page.locator('#toast')).toContainText('secret.pdf is forgotten');
+  const left = () => page.evaluate(() => wsKeepTx('readonly', (s, set) => { s.getAllKeys().onsuccess = e => set(e.target.result); }));
+  expect(await left()).toEqual([]);
+  expect(await words(page)).toBe('Private');                                            // it is still open here
+  await addWords(page, 'More', 0.5, 0.5); await page.waitForTimeout(700);
+  expect(await left()).toEqual([]);                                                     // and later changes are not saved again
+
+  await keep(page); await saved(page);
+  await page.goto('/');
+  const card = page.locator('#homeScreen [data-keep-card]');
+  await expect(card).toContainText('secret.pdf');
+  await card.locator('[data-keep="forget"]').click();
+  await expect(card).toBeHidden();
+  expect(await left()).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('pdfstudio-kept'))).toBe(null);
+});
+
+test('opening another PDF leaves the kept one alone until the new one takes its place', async ({ page }) => {
+  await wsWith(page, await makePdf('older', 1));
+  await keep(page);
+  await addWords(page, 'Last words');                                                   // changed a moment before leaving
+  await page.setInputFiles('#wsFileInput', await makePdf('newer', 1));
+  await expect(page.locator('#wsFileName')).toContainText('newer.pdf');
+  await expect(page.locator('#wsKeep')).toContainText('You are also keeping older.pdf');
+  await addWords(page, 'In the newer one'); await page.waitForTimeout(700);
+  await page.click('#homeBtn');
+  const card = page.locator('#homeScreen [data-keep-card]');
+  await expect(card).toContainText('older.pdf'); await expect(card).toContainText('1 change');
+  await card.locator('[data-keep="open"]').click();
+  await expect(card.locator('[data-keep="open"]')).toHaveText('Close newer.pdf without saving?');
+  await card.locator('[data-keep="open"]').click();
+  await expect(page.locator('#wsFileName')).toContainText('older.pdf');
+  await expect.poll(() => words(page)).toBe('Last words');
+  await page.setInputFiles('#wsFileInput', await makePdf('newer', 1));
+  await expect(page.locator('#wsFileName')).toContainText('newer.pdf');
+  await page.click('#wsKeep [data-keep="start"]');
+  await expect(page.locator('#wsKeep h3')).toContainText('Kept for later');
+  await page.reload();
+  await expect(page.locator('#workspaceScreen [data-keep-card]')).toContainText('newer.pdf');
+});
+
+test('two tabs never save over each other: the older one stops and says so', async ({ page, context }) => {
+  await wsWith(page, await makePdf('shared', 1));
+  await addWords(page, 'From the first tab');
+  await keep(page); await saved(page);
+  const other = await context.newPage();
+  await other.goto('/#edit');
+  await other.locator('#workspaceScreen [data-keep="open"]').click();
+  await expect.poll(() => words(other)).toBe('From the first tab');
+  await addWords(page, 'Too late', 0.5, 0.5);
+  await expect(page.locator('#wsKeep')).toContainText('no longer kept');
+  expect(await page.evaluate(() => unsavedPlaces())).toEqual(['Edit PDF']);             // so leaving asks again
+  await addWords(other, 'From the second tab', 0.5, 0.5); await saved(other);
+  await other.reload();
+  await other.locator('#workspaceScreen [data-keep="open"]').click();
+  await expect.poll(() => other.evaluate(() => WS.items.map(i => i.text))).toEqual(['From the first tab', 'From the second tab']);
+  await other.close();
+});
+
+test('when the browser refuses to keep a file, the work stays open and it says so', async ({ page }) => {
+  await wsWith(page, await makePdf('full', 1));
+  await addWords(page, 'Still here');
+  await page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('no room', 'QuotaExceededError'); }; });
+  await page.click('#wsKeep [data-keep="start"]');
+  await expect(page.locator('#toast')).toContainText('could not keep this PDF');
+  await expect(page.locator('#wsKeep h3')).toContainText('Keep for later');
+  expect(await words(page)).toBe('Still here');
+  expect(await page.evaluate(() => unsavedPlaces())).toEqual(['Edit PDF']);
+});
+
+/* ── Watermark and page numbers in Edit PDF ── */
+const wholeText = (page, kind) => page.evaluate(k => { const t = document.querySelector(`.ws-${k} text`); return t && { str: t.textContent, x: +t.getAttribute('x'), y: +t.getAttribute('y') }; }, kind);
+
+test('Edit PDF: watermark and page numbers share the list, Undo and one download with everything else', async ({ page }) => {
+  await wsWith(page, await makePdf('whole', 3));
+  await addWords(page, 'A note');
+  await page.click('[data-ws-tool="watermark"]');
+  await page.fill('[data-whole="text"]', 'DRAFT COPY');
+  await page.click('[data-whole-add]');
+  await expect(page.locator('#toast')).toContainText('added to 3 pages');
+  await page.click('[data-ws-tool="numbers"]');
+  await page.selectOption('[data-whole="on"]', 'rest'); await page.selectOption('[data-whole="fmt"]', 'of');
+  await page.click('[data-whole-add]');
+  await expect(page.locator('#wsCount')).toHaveText('3');
+  await expect(page.locator('#wsChanges')).toContainText('Every page'); await expect(page.locator('#wsChanges')).toContainText('All but the first');
+  await expect(page.locator('#wsThumbs .ws-flag.on')).toHaveCount(1);                   // the small numbers count what is on that page alone
+  expect(await wholeText(page, 'numbers')).toBe(null);
+  await page.locator('#wsThumbs .ws-thumb').nth(1).click(); await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '1');
+  const mark = await wholeText(page, 'watermark'), num = await wholeText(page, 'numbers');
+  expect([mark.str, num.str]).toEqual(['DRAFT COPY', '2 of 3']);
+  await page.click('#wsUndo'); await expect(page.locator('#wsCount')).toHaveText('2'); await page.click('#wsRedo');
+  await page.click('#wsDownload');
+  await expect(page.locator('#wsDialogSub')).toContainText('3 changes across 3 pages');
+  await expect(page.locator('#wsDialogNote')).toContainText('Nothing is uploaded');
+  const out = await pageWords(await download(page, '#wsDialogGo')), all = i => out[i].map(t => t.str).join('|');
+  expect(all(0)).toContain('A note'); expect(all(0)).not.toContain('of 3');
+  for (const i of [0, 1, 2]) expect(all(i)).toContain('DRAFT COPY');
+  expect(all(2)).toContain('3 of 3');
+  const placed = out[1].find(t => t.str === '2 of 3');                                  // where the screen showed it
+  expect(Math.abs(placed.y - num.y)).toBeLessThan(0.5);
+  expect(placed.x).toBeLessThan(num.x); expect(placed.x).toBeGreaterThan(num.x - 30);
+});
+
+test('Edit PDF: the watermark is dragged, tapped and nudged into place, and each choice shows at once', async ({ page }) => {
+  await wsWith(page, await makePdf('move', 1));
+  await page.click('[data-ws-tool="watermark"]');
+  await wsClickPage(page, 0.4, 0.3);                                                    // a tap on the page adds it right there
+  const at = () => page.evaluate(() => { const i = WS.items[0]; return [i.x, i.y]; }), steps = () => page.evaluate(() => WS.undo.length);
+  expect((await at())[0]).toBeCloseTo(0.4, 2); expect((await at())[1]).toBeCloseTo(0.3, 2);
+  const b = await page.locator('.ws-page').boundingBox();
+  await page.mouse.move(b.x + b.width * 0.4, b.y + b.height * 0.3); await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.4, { steps: 5 }); await page.mouse.up();
+  expect((await at())[0]).toBeCloseTo(0.5, 1); expect((await at())[1]).toBeCloseTo(0.4, 1); expect(await steps()).toBe(2);
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+  expect(await steps()).toBe(3);
+  await page.locator('[data-whole="text"]').click(); await page.keyboard.press('End'); await page.keyboard.type(' NOW', { delay: 20 });
+  expect((await wholeText(page, 'watermark')).str).toBe('CONFIDENTIAL NOW'); expect(await steps()).toBe(4);
+  await expect(page.locator('[data-whole="text"]')).toBeFocused();
+  await page.click('[data-whole-step="angle:15"]'); await expect(page.locator('[data-whole="angle"]')).toHaveValue('-30');
+  await page.fill('[data-whole="size"]', '9999'); await page.locator('[data-whole="size"]').blur();
+  await expect(page.locator('[data-whole="size"]')).toHaveValue('300');
+  await page.fill('[data-whole="text"]', ''); await page.locator('[data-whole="text"]').blur();
+  await expect(page.locator('[data-whole="text"]')).toHaveValue('CONFIDENTIAL NOW');
+  await page.click('[data-whole-remove]'); await expect(page.locator('.ws-watermark')).toHaveCount(0);
+  await page.click('#wsUndo'); await expect(page.locator('.ws-watermark')).toHaveCount(1);
+});
+
+test('Edit PDF: a watermark never blocks the other tools, and its row in Changes opens its panel', async ({ page }) => {
+  await wsWith(page, await makePdf('under', 2));
+  await page.click('[data-ws-tool="watermark"]'); await page.click('[data-whole-add]');
+  await addWords(page, 'Under it', 0.5, 0.45);
+  await page.locator('#wsThumbs .ws-thumb').nth(1).click(); await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '1');
+  await page.locator('.ws-row', { hasText: 'Watermark' }).click();
+  await expect(page.locator('[data-ws-tool="watermark"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#wsPageCanvas')).toHaveAttribute('data-page', '1');
+  await expect(page.locator('[data-whole-remove]')).toBeVisible();
+  await page.click('[data-ws-tool="numbers"]'); await page.click('[data-whole-add]');
+  await page.click('[data-ws-tool="watermark"]'); await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Delete');                                                  // takes away the one whose panel is open
+  expect(await page.evaluate(() => WS.items.map(i => i.kind))).toEqual(['text', 'numbers']);
+  await page.click('[data-ws-tool="select"]'); await page.keyboard.press('Delete');
+  expect(await page.evaluate(() => WS.items.length)).toBe(2);
+});
+
+test('Edit PDF: on a turned page the numbers and watermark read the right way up, and both come back when kept', async ({ page }) => {
+  await wsWith(page, await makePdf('turned', 2, { turn: 90 }));
+  await page.click('[data-ws-tool="watermark"]'); await page.click('[data-whole-add]');
+  await page.click('[data-ws-tool="numbers"]'); await page.selectOption('[data-whole="pos"]', 'top-right'); await page.click('[data-whole-add]');
+  const num = await wholeText(page, 'numbers');
+  await keep(page); await saved(page); await page.reload();
+  await page.locator('#workspaceScreen [data-keep="open"]').click();
+  await expect(page.locator('.ws-numbers text')).toHaveText('1');
+  await page.click('#wsDownload');
+  const out = await pageWords(await download(page, '#wsDialogGo')), one = out[0].find(t => t.str === '1');
+  expect(Math.abs(one.y - num.y)).toBeLessThan(0.5); expect(num.x).toBe(842 - 20); expect(one.x).toBeGreaterThan(842 - 40);
+  expect(out[1].map(t => t.str).join('|')).toContain('CONFIDENTIAL');
+});

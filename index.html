@@ -142,9 +142,10 @@
     <button id="openWorkspace" class="ws-feature-btn" type="button">
       <span class="ws-feature-kicker">New</span>
       <span class="ws-feature-title">Edit PDF</span>
-      <span class="ws-feature-desc">Add text, place images, sign, mark up and redact on one document, then download once.</span>
+      <span class="ws-feature-desc">Add text and images, sign, mark up, redact, watermark and number one document, then download once.</span>
       <span class="ws-feature-go">Open the workspace <i class="fa-solid fa-arrow-right-long" aria-hidden="true"></i></span>
     </button>
+    <div class="keep-card hidden" data-keep-card></div>
   </section>
 
   <div id="tools" class="tool-sections">
@@ -1309,9 +1310,12 @@
     <button class="ws-tool" type="button" data-ws-tool="redact" aria-pressed="false"><i class="fa-solid fa-eraser" aria-hidden="true"></i><span>Redact</span><span class="ws-srv-tag">Server</span></button>
     <button class="ws-tool" type="button" data-ws-tool="sign" aria-pressed="false"><i class="fa-solid fa-signature" aria-hidden="true"></i><span>Sign</span></button>
     <button class="ws-tool" type="button" data-ws-tool="mark" aria-pressed="false"><i class="fa-solid fa-highlighter" aria-hidden="true"></i><span>Mark up</span></button>
+    <button class="ws-tool" type="button" data-ws-tool="watermark" aria-pressed="false"><i class="fa-solid fa-stamp" aria-hidden="true"></i><span>Watermark</span></button>
+    <button class="ws-tool" type="button" data-ws-tool="numbers" aria-pressed="false" aria-label="Page numbers"><i class="fa-solid fa-list-ol" aria-hidden="true"></i><span>Numbers</span></button>
   </nav>
   <div id="wsThumbs" class="ws-thumbs" aria-label="Pages"></div>
   <section class="ws-stage-wrap" aria-label="Document">
+    <div class="keep-card hidden" data-keep-card></div>
     <div id="wsDrop" class="ws-drop">
       <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
       <h2>Open a PDF to edit</h2>
@@ -1327,6 +1331,7 @@
   <aside class="ws-side">
     <div id="wsInspector" class="ws-panel" aria-live="polite"></div>
     <div class="ws-panel"><h3>Changes</h3><div id="wsChanges"></div></div>
+    <div id="wsKeep" class="ws-panel hidden"></div>
   </aside>
 </div>
 <div id="wsSignDialog" class="ws-scrim hidden" role="dialog" aria-modal="true" aria-labelledby="wsSignTitle">
@@ -1421,6 +1426,8 @@
 <script src="js/workspace.js" defer></script>
 <script src="js/workspace-zoom.js" defer></script>
 <script src="js/workspace-table.js" defer></script>
+<script src="js/workspace-whole.js" defer></script>
+<script src="js/workspace-keep.js" defer></script>
 <script src="js/server-client.js" defer></script>
 <script src="js/workspace-server.js" defer></script>
 <script src="js/server.js" defer></script>

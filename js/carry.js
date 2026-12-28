@@ -106,7 +106,7 @@ function toolDownloaded() {
   if (MAKES_COPY.has(tool)) CARRY.made[tool] = CARRY.of[tool].id;
 }
 
-const isUnsaved = tool => { const mark = toolMark(tool); return !!(mark && mark !== CARRY.saved[tool]) || toolPending(tool); };
+const isUnsaved = tool => { if (tool === 'edit' && wsKeepSafe()) return false; const mark = toolMark(tool); return !!(mark && mark !== CARRY.saved[tool]) || toolPending(tool); };
 /* The names of the tools holding work that would be lost if the page closed now. The one place that decides
    this: used when leaving the site (below) and by the update notice (update.js). */
 function unsavedPlaces() {
