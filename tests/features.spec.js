@@ -539,3 +539,30 @@ test('Edit PDF: a second finger turns a watermark drag into a pinch, and it stay
   });
   expect(after).toEqual({ moved: true, back: true, x: 0.5, undo: 1 });
 });
+
+test('signature picture: the shadow of a hand or phone is not ink, and the strokes under it stay', async ({ page }) => {
+  await page.goto('/');
+  const got = await page.evaluate(async () => {
+    const W = 1600, H = 1200, out = {};
+    const stroke = (c, col, lw) => { c.strokeStyle = c.fillStyle = col; c.lineWidth = lw; c.lineCap = 'round'; c.beginPath(); c.moveTo(500, 640); c.bezierCurveTo(620, 380, 700, 830, 830, 560); c.bezierCurveTo(880, 480, 950, 760, 1100, 600); c.stroke(); c.beginPath(); c.arc(960, 470, lw * 0.8, 0, 7); c.fill(); };
+    const make = (ink, lw, blur, deep, shade) => {
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+      const g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#efe9dd'); g.addColorStop(1, '#bdb6a6'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+      if (ink) stroke(c, ink, lw);
+      const l = document.createElement('canvas'); l.width = W; l.height = H; const lc = l.getContext('2d'); lc.fillStyle = '#08080c'; shade(lc);
+      c.save(); if (blur) c.filter = `blur(${blur}px)`; c.globalAlpha = deep; c.drawImage(l, 0, 0); c.restore();
+      const d = c.getImageData(0, 0, W, H); let r = 7; for (let i = 0; i < d.data.length; i += 4) { r = (r * 16807) % 2147483647; for (let k = 0; k < 3; k++) d.data[i + k] += (r % 13) - 6; } c.putImageData(d, 0, 0); return cv;
+    };
+    const phone = c => c.fillRect(420, 250, 420, 700), hand = c => { c.beginPath(); c.ellipse(1250, 1000, 500, 480, 0, 0, 7); c.fill(); };
+    for (const [name, ink, lw, blur, deep, shade] of [['pen', '#23408f', 8, 6, 0.45, phone], ['pencil', '#8d8a86', 6, 20, 0.5, hand], ['marker', '#3f6fd0', 50, 12, 0.4, hand], ['hard', '#15151a', 8, 0, 0.35, phone], ['blank', null, 0, 6, 0.45, phone]]) {
+      const cut = sigCutOut(make(ink, lw, blur, deep, shade)); if (!cut) { out[name] = null; continue; }
+      const t = document.createElement('canvas'); t.width = W; t.height = H; stroke(t.getContext('2d'), '#000', lw);
+      const want = t.getContext('2d').getImageData(0, 0, W, H).data, a = cut.getContext('2d').getImageData(0, 0, W, H).data; let hit = 0, all = 0, extra = 0;
+      for (let i = 3; i < a.length; i += 4) { if (want[i] > 200) { all++; if (a[i] > 100) hit++; } else if (!want[i] && a[i] > 25) extra++; }
+      out[name] = { kept: hit / all, extra };
+    }
+    return out;
+  });
+  expect(got.blank).toBe(null);
+  for (const k of ['pen', 'pencil', 'marker', 'hard']) { expect(got[k].kept, k).toBeGreaterThan(0.97); expect(got[k].extra, k).toBeLessThan(250); }
+});

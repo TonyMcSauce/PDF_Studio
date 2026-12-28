@@ -9,6 +9,9 @@
 const NEWS_KEY = 'pdfstudio-seen';
 const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
 const NEWS = [
+  { v: 34, title: 'Shadows stay off your signature', art: 'keep', go: 'signature', button: 'Open Sign',
+    line: 'When you sign with a photo, the shadow of your hand or phone is now cleared away with the paper.',
+    more: [] },
   { v: 33, title: 'Pick up where you left off', art: 'keep', go: 'edit', button: 'Open Edit PDF',
     line: 'Not finished? Edit PDF can now keep your file and every change in this browser, until you choose to forget it.',
     more: ['Sign with a photo of your signature. The paper is cleared away for you.', 'Edit PDF can add a watermark and page numbers too.'] },

@@ -7,6 +7,55 @@
 const SIGPIC_READ = 2000;          // the signature may be a small part of the photo, so it is read at this size (long edge, pixels)
 const SIGPIC_EDGE = 1200;          // and kept at this size once the empty paper is trimmed off
 
+// The brightest (or darkest) value within r of every spot, in both directions. Takes the same time for any r.
+function sigReach(src, w, h, r, darkest) {
+  const run = (from, count, len, next, gap) => {
+    const to = new Float32Array(from.length), q = new Int32Array(len);
+    for (let c = 0; c < count; c++) {
+      let head = 0, tail = 0;
+      for (let i = 0; i < len + r; i++) {
+        if (i < len) {
+          const v = from[c * next + i * gap];
+          while (tail > head && (darkest ? from[c * next + q[tail - 1] * gap] >= v : from[c * next + q[tail - 1] * gap] <= v)) tail--;
+          q[tail++] = i;
+        }
+        if (i < r) continue;
+        while (q[head] < i - 2 * r) head++;
+        to[c * next + (i - r) * gap] = from[c * next + q[head] * gap];
+      }
+    }
+    return to;
+  };
+  return run(run(src, h, w, w, 1), w, h, 1, w);
+}
+/* The paper without the ink, shadows included. Growing the light and then the dark by the same amount wipes out anything
+   narrower than that, such as a pen stroke, and leaves wider things exactly as they were, edges too. What is wide is a
+   shadow if it is only dimmer than the paper, and a very bold stroke if it is nearly black or has a colour of its own. */
+function sigPaper(d, lum, w, h) {
+  const step = Math.max(1, Math.ceil(Math.max(w, h) / 1000)), pw = Math.ceil(w / step), ph = Math.ceil(h / step), m = pw * ph;
+  const small = new Float32Array(m), rgb = new Float32Array(m * 3), long = Math.max(pw, ph);
+  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+    let sum = 0, k = 0; const at = y * pw + x;
+    for (let j = y * step; j < Math.min(h, (y + 1) * step); j++) for (let i = x * step; i < Math.min(w, (x + 1) * step); i++) {
+      const p = j * w + i; sum += lum[p]; k++; for (let c = 0; c < 3; c++) rgb[at * 3 + c] += d[p * 4 + c];
+    }
+    small[at] = sum / k; for (let c = 0; c < 3; c++) rgb[at * 3 + c] /= k;
+  }
+  const without = r => sigReach(sigReach(small, pw, ph, r, false), pw, ph, r, true);
+  const paper = without(Math.max(5, Math.round(long * 0.015))), wide = without(Math.max(10, Math.round(long * 0.05)));
+  const hue = i => (rgb[i * 3] - rgb[i * 3 + 2]) / (rgb[i * 3] + rgb[i * 3 + 1] + rgb[i * 3 + 2] || 1);            // red against blue, whatever the light
+  let sheet = 0, plain = 0; for (let i = 0; i < m; i += 7) if (paper[i] > wide[i] * 0.92) { sheet += hue(i); plain++; }
+  sheet /= Math.max(1, plain);
+  const bold = sigReach(paper.map((v, i) => v < wide[i] * 0.35 || (v < wide[i] * 0.92 && Math.abs(hue(i) - sheet) > 0.12) ? 1 : 0), pw, ph, 2, false);
+  for (let i = 0; i < m; i++) if (bold[i]) paper[i] = wide[i];
+  const low = sigReach(paper, pw, ph, 3, true), high = sigReach(paper, pw, ph, 3, false);
+  return {
+    paper: sigReach(paper, pw, ph, 2, true),                           // a hair darker at the edges, so the rim of a shadow is not read as a line
+    rim: low.map((v, i) => high[i] > v * 1.08 ? 1 : 0),                // where a shadow begins
+    step, pw, ph,
+  };
+}
+
 // Keeps the ink and makes the paper see-through. Paper in a photo is grey, tinted and darker towards one side, so every
 // spot is compared with the paper around it and not with white. Resolves a canvas, or null when there is no ink.
 function sigCutOut(cv) {
@@ -14,31 +63,27 @@ function sigCutOut(cv) {
   const lum = new Float32Array(n);
   for (let i = 0; i < n; i++) lum[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
 
-  // How bright the paper is, square by square: the bright end of each square, which strokes do not reach
+  // How bright each square is at its bright end, which strokes do not reach. Used below to tell the desk from the sheet.
   const cell = Math.max(12, Math.round(Math.max(w, h) / 24)), gw = Math.ceil(w / cell), gh = Math.ceil(h / cell), raw = new Float32Array(gw * gh);
   for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
     const v = [];
     for (let y = gy * cell; y < Math.min(h, (gy + 1) * cell); y += 2) for (let x = gx * cell; x < Math.min(w, (gx + 1) * cell); x += 2) v.push(lum[y * w + x]);
     v.sort((a, b) => a - b); raw[gy * gw + gx] = v[Math.floor(v.length * 0.85)];
   }
-  const paper = raw.map((_, i) => {
-    const cx = i % gw, cy = (i - cx) / gw; let sum = 0, k = 0;
-    for (let y = Math.max(0, cy - 1); y <= Math.min(gh - 1, cy + 1); y++) for (let x = Math.max(0, cx - 1); x <= Math.min(gw - 1, cx + 1); x++) { sum += raw[y * gw + x]; k++; }
-    return sum / k;
-  });
+  const { paper, rim, step, pw, ph } = sigPaper(d, lum, w, h);
   const dark = new Float32Array(n);
   for (let y = 0; y < h; y++) {
-    const fy = Math.min(gh - 1, Math.max(0, y / cell - 0.5)), y0 = Math.floor(fy), y1 = Math.min(gh - 1, y0 + 1), ty = fy - y0;
+    const fy = Math.min(ph - 1, Math.max(0, (y + 0.5) / step - 0.5)), y0 = Math.floor(fy), y1 = Math.min(ph - 1, y0 + 1), ty = fy - y0;
     for (let x = 0; x < w; x++) {
-      const fx = Math.min(gw - 1, Math.max(0, x / cell - 0.5)), x0 = Math.floor(fx), x1 = Math.min(gw - 1, x0 + 1), tx = fx - x0;
-      const p = (paper[y0 * gw + x0] * (1 - tx) + paper[y0 * gw + x1] * tx) * (1 - ty) + (paper[y1 * gw + x0] * (1 - tx) + paper[y1 * gw + x1] * tx) * ty;
+      const fx = Math.min(pw - 1, Math.max(0, (x + 0.5) / step - 0.5)), x0 = Math.floor(fx), x1 = Math.min(pw - 1, x0 + 1), tx = fx - x0;
+      const p = (paper[y0 * pw + x0] * (1 - tx) + paper[y0 * pw + x1] * tx) * (1 - ty) + (paper[y1 * pw + x0] * (1 - tx) + paper[y1 * pw + x1] * tx) * ty;
       dark[y * w + x] = p > 8 ? (p - lum[y * w + x]) / p : 0;
     }
   }
   // A faint pen and a bold one need different limits, so the ink itself sets them
   const strong = Array.from(dark.filter(v => v > 0.14)).sort((a, b) => a - b);
   if (strong.length < 12) return null;
-  const full = Math.min(0.5, Math.max(0.2, strong[Math.floor(strong.length * 0.7)] * 0.75)), none = Math.max(0.08, full * 0.4);
+  const full = Math.min(0.5, Math.max(0.2, strong[Math.floor(strong.length * 0.9)] * 0.7)), none = Math.max(0.08, full * 0.4);
   const alpha = dark.map(v => Math.min(1, Math.max(0, (v - none) / (full - none))));
 
   // Dust and paper grain are specks far smaller than the strokes: they go, dots over letters stay
@@ -60,6 +105,12 @@ function sigCutOut(cv) {
   for (let y = 0; y < gh; y++) { look(0, y); look(gw - 1, y); }
   while (todo.length) { const c = todo.pop(), x = c % gw, y = (c - x) / gw; look(x - 1, y); look(x + 1, y); look(x, y - 1); look(x, y + 1); }
   for (let i = 0; i < n; i++) if (group[i] && desk[Math.floor(Math.floor(i / w) / cell) * gw + Math.floor((i % w) / cell)]) sizes[group[i]] = 0;
+
+  // Small faint crumbs along the edge of a shadow are left over from it. A dot over a letter is solid, so it stays.
+  const edge = new Float64Array(sizes.length), solid = new Float64Array(sizes.length);
+  for (let i = 0; i < n; i++) if (group[i]) solid[group[i]] += alpha[i];
+  for (let i = 0; i < n; i++) if (group[i] && rim[Math.floor(Math.floor(i / w) / step) * pw + Math.floor((i % w) / step)]) edge[group[i]]++;
+  sizes.forEach((v, g) => { if (edge[g] > v * 0.7 && solid[g] < v * 0.7 && v < 250 * step * step) sizes[g] = 0; });
 
   const least = Math.max(6, sizes.reduce((a, b) => Math.max(a, b), 0) * 0.003), ink = [0, 0, 0]; let k = 0, covered = 0;
   for (let i = 0; i < n; i++) {
