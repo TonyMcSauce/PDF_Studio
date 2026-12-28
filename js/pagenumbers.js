@@ -3,6 +3,12 @@
    Shares globals (S, CFG, $, helpers) from core.js. */
 
 /* ── PAGE NUMBERS ── */
+// What a number says and where it goes on a page of W by H points. Edit PDF uses the same two (workspace-whole.js).
+const pnText = (fmt, n, total) => fmt==='n' ? `${n}` : fmt==='of' ? `${n} of ${total}` : fmt==='dash' ? `- ${n} -` : `Page ${n}`;
+function pnSpot(pos, W, H, size) {
+  const pad = 20, [edge, side] = pos.split('-');
+  return { x: side==='center' ? W/2 : side==='right' ? W-pad : pad, y: edge==='bottom' ? H-pad : pad+size, align: side };
+}
 // Live preview helper, computes overlay for given page index
 async function pnMakeOverlay(pages, i) {
   const pos   = $('pnPosition').value;
@@ -12,19 +18,11 @@ async function pnMakeOverlay(pages, i) {
   const fmt   = $('pnFormat').value;
   const total = pages.length;
   const n     = i + start;
-  const text  = fmt==='n' ? `${n}` : fmt==='of' ? `${n} of ${total}` : fmt==='dash' ? `- ${n} -` : `Page ${n}`;
+  const text  = pnText(fmt, n, total);
   const pg    = await pages[i].pdfJsDoc.getPage(pages[i].pageNum);
   const rot   = (pg.getViewport({scale:1}).rotation + pages[i].rotation) % 360;
   const vp    = pg.getViewport({scale:1, rotation:rot});
-  const W = vp.width, H = vp.height, pad = 20;
-  let x, y, align = 'center';
-  if      (pos==='bottom-center') { x=W/2;   y=H-pad;      align='center'; }
-  else if (pos==='bottom-right')  { x=W-pad; y=H-pad;      align='right';  }
-  else if (pos==='bottom-left')   { x=pad;   y=H-pad;      align='left';   }
-  else if (pos==='top-center')    { x=W/2;   y=pad+size;   align='center'; }
-  else if (pos==='top-right')     { x=W-pad; y=pad+size;   align='right';  }
-  else                            { x=pad;   y=pad+size;   align='left';   }
-  return { type:'pagenumber', text, size, color, x, y, align };
+  return { type:'pagenumber', text, size, color, ...pnSpot(pos, vp.width, vp.height, size) };
 }
 
 // Preview: apply temp overlay to current page and re-render (don't save)
