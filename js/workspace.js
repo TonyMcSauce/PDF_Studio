@@ -324,7 +324,9 @@ function wsEditPanel(it) {
     <p id="wsFitNote" class="ws-warn" hidden>May not fit. The server will tell you at Download.</p>
     <p class="ws-note">The server keeps the page's font when it can, otherwise a close match, and tells you what it used at Download.</p>`;
 }
-function wsRenderInspector() {
+// Taking a focused field off the page makes the browser report it as changed. WS.drawing says that nobody typed that.
+function wsRenderInspector() { WS.drawing = true; try { wsDrawInspector(); } finally { WS.drawing = false; } }
+function wsDrawInspector() {
   const sel = WS.selId !== null ? wsFind(WS.selId) : null, textSel = sel && sel.kind === 'text' ? sel : null;
   if (sel && sel.kind === 'textedit') { $('wsInspector').innerHTML = wsEditPanel(sel); wsUpdateFitNote(sel, sel.text); return; }
   if (WS.tool === 'text' || (WS.tool === 'select' && textSel)) { $('wsInspector').innerHTML = wsTextPanel(textSel); return; }
@@ -448,9 +450,13 @@ function wsRenderLayer() {
     if (el.contains(document.activeElement)) document.activeElement.blur();      // saves what was typed; doing that during remove() would redraw the layer half way
     el.remove(); have.delete(id);
   });
+  let at = layer.firstChild;                                             // the order on screen is the order in the list, which is the order in the file
   want.forEach(it => {
     const el = have.get(it.id);
-    if (el) wsPatchObj(el, it); else { const made = layer.appendChild(wsMakeObj(it)); if (it.cell) wsFitCell(made, it); }
+    if (!el) { const made = layer.insertBefore(wsMakeObj(it), at); if (it.cell) wsFitCell(made, it); return; }
+    wsPatchObj(el, it);
+    if (el !== at && el.contains(document.activeElement)) while (at !== el) { const next = at.nextSibling; layer.appendChild(at); at = next; }      // moving it would take the keyboard away, so the others move
+    if (el === at) at = at.nextSibling; else layer.insertBefore(el, at);
   });
   wsRenderHot();
 }
@@ -936,6 +942,7 @@ $('wsSignClear').addEventListener('click', wsPadClear);
 $('wsSignCancel').addEventListener('click', wsCloseSign);
 $('wsSignDialog').addEventListener('click', e => { if (e.target.id === 'wsSignDialog') wsCloseSign(); });
 $('wsSignUse').addEventListener('click', () => {
+  if (wsSignTabs.mode === 'picture' && wsSignTabs.busy) { toast('Your picture is still opening. Please give it a moment.', 'info'); return; }
   const drawn = wsSignTabs.mode === 'draw', cropped = !drawn ? wsSignTabs.picture() : WS_PAD.ink ? sigTrim($('wsSignPad')) : null;
   if (!cropped) { toast(drawn ? 'Draw your signature first.' : 'Choose a picture of your signature first.', 'error'); return; }
   WS.sig = { src: cropped.toDataURL('image/png'), ratio: cropped.height / cropped.width, thumb: wsThumbOf(cropped) };
@@ -1007,7 +1014,7 @@ async function wsEnsureLines() {
   } finally { loading(false); }
 }
 async function wsStartEditTool() {
-  WS.tool = 'select'; wsRenderPanels();
+  WS.tool = 'select'; wsRenderPanels(); wsRenderLayer();
   const bytes = WS.bytes;
   if (await wsEnsureLines() && WS.bytes === bytes) { WS.tool = 'edit'; wsRenderPanels(); }
 }
@@ -1335,7 +1342,7 @@ document.addEventListener('keydown', e => {
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();     // saves a text box first
     wsOpenDialog(); return;
   }
-  if (typing || dialogOpen) return;
+  if ((typing && !(mod && e.target.type === 'range')) || dialogOpen) return;      // a slider has no Undo of its own
   if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) wsSmartRedo(); else wsSmartUndo(); return; }
   if (mod && key === 'y') { e.preventDefault(); wsSmartRedo(); return; }
   if (mod || e.altKey) return;

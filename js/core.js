@@ -520,8 +520,8 @@ function drawOverlaysOnCanvas(canvas, overlays, vp) {
         ctx.font         = `${style}${weight}${(o.size||60) * sc}px ${o.font||'Arial'}`;
         ctx.fillStyle    = o.color || '#000';
         ctx.textAlign    = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(o.text, 0, 0);
+        ctx.fontKerning  = 'none';                                        // spaced and placed as the real text in the file is
+        ctx.fillText(o.text, 0, 0.32 * (o.size||60) * sc);
       }
     } else if (o.type === 'pagenumber' || o.type === 'pagenumber_preview') {
       ctx.font = `${o.size * sc}px Arial`; ctx.fillStyle = o.color || '#333';
@@ -792,7 +792,9 @@ function hexToRgb(hex) {
 }
 
 // Draws what it can as real text. Returns the overlays it could not (left for the raster layer).
-async function drawVectorOverlays(doc, page, overlays, total, fonts) {
+// stamp(list) puts pictures and drawings on the page. Those a piece of text lies over go first, so the order on screen is kept;
+// the rest are returned to be stamped together at the end.
+async function drawVectorOverlays(doc, page, overlays, total, fonts, stamp) {
   const { StandardFonts, degrees } = PDFLib;
   const box = pageViewBox(page.getCropBox(), page.getMediaBox());
   const sideways = total % 180 !== 0;
@@ -804,7 +806,11 @@ async function drawVectorOverlays(doc, page, overlays, total, fonts) {
     180: (x, y) => [box.x + box.width - x,  box.y + y],
     270: (x, y) => [box.x + box.width - y,  box.y + box.height - x],
   }[total];
-  const leftover = [];
+  let leftover = [];
+  const under = async (x0, y0, x1, y1) => {
+    if (!leftover.some(o => !(o.w > 0 && o.h > 0) || o.type === 'watermark' || o.type === 'annotation' || (o.x < x1 && o.x + o.w > x0 && o.y < y1 && o.y + o.h > y0))) return;
+    const list = leftover; leftover = []; await stamp(list);
+  };
 
   for (const o of overlays) {
     if (o.solid) {                                                  // a highlighted row: colour under the ink, and the words stay words
@@ -820,24 +826,28 @@ async function drawVectorOverlays(doc, page, overlays, total, fonts) {
     const clean = String(o.text).replace(/\t/g, '    ');
     try { font.encodeText(clean.replace(/\n/g, ' ')); } catch { leftover.push(o); continue; }  // needs raster fallback
     const measure = s => font.widthOfTextAtSize(s, o.size || 12);
+    const spread = (s, size) => [...s].reduce((sum, ch) => sum + font.widthOfTextAtSize(ch, size), 0);      // drawText does not kern, so neither does this
     const color = hexToRgb(o.color || (o.type === 'pagenumber' ? '#333333' : '#000000'));
 
     if (o.type === 'text') {
-      layoutText({ ...o, text: clean }, measure).forEach(l => {
-        if (!l.str) return;
+      const lines = layoutText({ ...o, text: clean }, measure).filter(l => l.str), sz = o.size || 12;
+      if (lines.length) await under(Math.min(...lines.map(l => l.x)), Math.min(...lines.map(l => l.y)) - sz, Math.max(...lines.map(l => l.x + spread(l.str, sz))), Math.max(...lines.map(l => l.y)) + sz * 0.3);
+      lines.forEach(l => {
         const [px, py] = map(l.x, l.y);
         page.drawText(l.str, { x: px, y: py, size: o.size, font, color, rotate: degrees(total) });
       });
     } else if (o.type === 'pagenumber') {
-      const w = measure(clean);
+      const w = spread(clean, o.size || 12);
       const dx = o.align === 'right' ? -w : o.align === 'left' ? 0 : -w / 2;
+      await under(o.x + dx, o.y - o.size, o.x + dx + w, o.y + o.size * 0.3);
       const [px, py] = map(o.x + dx, o.y);
       page.drawText(clean, { x: px, y: py, size: o.size, font, color, rotate: degrees(total) });
     } else {                                                        // text watermark
       const size = o.size || 60, a = (o.angle || 0) * Math.PI / 180;
       const cx = Wv * (o.xFrac !== undefined ? o.xFrac : 0.5);
       const cy = Hv * (o.yFrac !== undefined ? o.yFrac : 0.5);
-      const w = font.widthOfTextAtSize(clean, size), drop = size * 0.32;   // canvas "middle" baseline
+      const w = spread(clean, size), drop = size * 0.32, r = w / 2 + size;
+      await under(cx - r, cy - r, cx + r, cy + r);
       const vx = cx - Math.cos(a) * w / 2 - Math.sin(a) * drop;
       const vy = cy - Math.sin(a) * w / 2 + Math.cos(a) * drop;
       const [px, py] = map(vx, vy);
@@ -979,8 +989,7 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
     page.setRotation(degrees(total));
     doc.addPage(page);
 
-    const rest = overlays.length ? await drawVectorOverlays(doc, page, overlays, total, fonts) : [];
-    if (rest.length) {
+    const stamp = async rest => {
       const layer = await renderOverlayLayer(d, CFG.OVERLAY_SCALE, rest);
       const png = await doc.embedPng(dataUrlToBytes(layer.toDataURL('image/png')));
       const box = pageViewBox(page.getCropBox(), page.getMediaBox());
@@ -997,7 +1006,9 @@ async function buildPdf(pageDescs, quality = 0.92, { rasterize = false, job = nu
         height: sideways ? box.width  : box.height,
         rotate: degrees(total),
       });
-    }
+    };
+    const rest = overlays.length ? await drawVectorOverlays(doc, page, overlays, total, fonts, stamp) : [];
+    if (rest.length) await stamp(rest);
     if (d.crop) {                                            // Crop PDF: hide everything outside the box
       const b = cropBoxFor(pageViewBox(page.getCropBox(), page.getMediaBox()), total, d.crop);
       page.setCropBox(b.x, b.y, b.width, b.height);

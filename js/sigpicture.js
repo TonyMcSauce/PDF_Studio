@@ -52,12 +52,22 @@ function sigCutOut(cv) {
     }
     sizes.push(size);
   }
-  const least = Math.max(6, sizes.reduce((a, b) => Math.max(a, b), 0) * 0.003), ink = [0, 0, 0]; let k = 0;
+  // A photo often shows the desk around the sheet. Squares much darker than the paper that reach the picture's border are desk,
+  // and whatever is joined to them is not ink.
+  const sheet = Float32Array.from(raw).sort()[Math.floor(raw.length * 0.95)], desk = new Uint8Array(raw.length), todo = [];
+  const look = (x, y) => { const c = y * gw + x; if (x >= 0 && y >= 0 && x < gw && y < gh && !desk[c] && raw[c] < sheet * 0.5) { desk[c] = 1; todo.push(c); } };
+  for (let x = 0; x < gw; x++) { look(x, 0); look(x, gh - 1); }
+  for (let y = 0; y < gh; y++) { look(0, y); look(gw - 1, y); }
+  while (todo.length) { const c = todo.pop(), x = c % gw, y = (c - x) / gw; look(x - 1, y); look(x + 1, y); look(x, y - 1); look(x, y + 1); }
+  for (let i = 0; i < n; i++) if (group[i] && desk[Math.floor(Math.floor(i / w) / cell) * gw + Math.floor((i % w) / cell)]) sizes[group[i]] = 0;
+
+  const least = Math.max(6, sizes.reduce((a, b) => Math.max(a, b), 0) * 0.003), ink = [0, 0, 0]; let k = 0, covered = 0;
   for (let i = 0; i < n; i++) {
     if (sizes[group[i]] < least) alpha[i] = 0;
+    if (alpha[i] > 0.1) covered++;
     if (alpha[i] >= 0.95) { ink[0] += d[i * 4]; ink[1] += d[i * 4 + 1]; ink[2] += d[i * 4 + 2]; k++; }
   }
-  if (!k) return null;
+  if (!k || covered > n * 0.4) return null;                            // a signature is mostly empty: this is grain, or light ink on a dark sheet
   for (let i = 0; i < n; i++) {
     const a = alpha[i];
     if (a < 0.95) { d[i * 4] = ink[0] / k; d[i * 4 + 1] = ink[1] / k; d[i * 4 + 2] = ink[2] / k; }       // edges take the ink's colour, so no pale rim of paper is left
@@ -89,8 +99,9 @@ async function sigReadPicture(file) {
     const whole = IK.toCanvas(pic, Math.max(1, Math.round(pic.width * k)), Math.max(1, Math.round(pic.height * k)));
     const d = whole.getContext('2d').getImageData(0, 0, whole.width, whole.height).data;
     let open = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 128) open++;
-    const ready = open > d.length / 400;                               // already see-through: someone cut it out before
-    return { whole, ready, cut: ready ? whole : sigCutOut(whole) };
+    // Mostly see-through already: someone cut it out before. Rounded corners alone do not count, and are read as paper.
+    const ready = open > d.length / 12;
+    return { whole, ready, cut: ready ? whole : sigCutOut(open ? IK.toCanvas({ src: whole, width: whole.width, height: whole.height }, whole.width, whole.height, '#fff') : whole) };
   } finally { IK.release(pic); }
 }
 
@@ -101,13 +112,13 @@ function sigTabs(root, changed) {
   const q = s => root.querySelector(s), input = q('[data-sig-file]'), box = q('[data-sig-shown]'), paper = q('[data-sig-paper]');
   let pic = null, run = 0;
   const me = {
-    mode: 'draw',
+    mode: 'draw', busy: false,                                         // busy: a picture is still being opened
     picture() {
       const cv = pic && sigTrim(paper.checked ? pic.cut || pic.whole : pic.whole); if (!cv) return null;
       const k = SIGPIC_EDGE / Math.max(cv.width, cv.height);
       return k < 1 ? IK.toCanvas({ src: cv, width: cv.width, height: cv.height }, Math.max(1, Math.round(cv.width * k)), Math.max(1, Math.round(cv.height * k))) : cv;
     },
-    clear() { run++; pic = null; paper.checked = true; render(); },
+    clear() { run++; me.busy = false; pic = null; paper.checked = true; render(); },
     show(mode) {
       me.mode = mode;
       root.querySelectorAll('[data-sig-tab]').forEach(b => { b.classList.toggle('active', b.dataset.sigTab === mode); b.setAttribute('aria-pressed', String(b.dataset.sigTab === mode)); });
@@ -120,21 +131,21 @@ function sigTabs(root, changed) {
     box.replaceChildren(); box.classList.toggle('hidden', !cv);
     if (cv) box.appendChild(Object.assign(new Image(), { src: cv.toDataURL('image/png'), alt: 'Your signature as it will appear' }));
     paper.closest('label').classList.toggle('hidden', !pic || pic.ready || !pic.cut);
-    q('[data-sig-choose] span').textContent = pic ? 'Choose another picture' : 'Choose a picture';
+    q('[data-sig-choose] span').textContent = me.busy ? 'Opening the picture…' : pic ? 'Choose another picture' : 'Choose a picture';
   }
-  root.querySelectorAll('[data-sig-tab]').forEach(b => b.addEventListener('click', () => me.show(b.dataset.sigTab)));
+  root.querySelectorAll('[data-sig-tab]').forEach(b => b.addEventListener('click', () => { if (me.mode !== b.dataset.sigTab) me.show(b.dataset.sigTab); }));
   q('[data-sig-choose]').addEventListener('click', () => input.click());
   paper.addEventListener('change', () => { render(); changed(); });
   input.addEventListener('change', async () => {
     const file = input.files[0]; input.value = '';
     if (!file || !okSize(file)) return;
-    const mine = ++run;
+    const mine = ++run; me.busy = true; render();
     try {
       const next = await sigReadPicture(file);
       if (mine !== run) return;                                        // another picture was chosen, or the box was closed
-      pic = next; paper.checked = !!next.cut; render(); changed();
+      me.busy = false; pic = next; paper.checked = !!next.cut; render(); changed();
       if (!next.cut) toast('We could not tell the ink from the paper, so the whole picture is used. A photo in good light, with a dark pen, works best.', 'info', 7000);
-    } catch (e) { if (mine === run) toast(friendlyError(e, 'open this picture'), 'error'); }
+    } catch (e) { if (mine === run) { me.busy = false; render(); toast(friendlyError(e, 'open this picture'), 'error'); } }
   });
   return me;
 }

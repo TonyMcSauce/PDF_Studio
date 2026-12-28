@@ -13,11 +13,13 @@ function sigHasInk() {
   const cv = sigArt();
   return !!cv && (cv !== sigCv || sigCtx.getImageData(0, 0, cv.width, cv.height).data.some(v => v > 0));
 }
-function sigRenew() {                                  // another tab or picture: the box on the page starts over with it
-  if (SIG.boxEl) { SIG.boxEl.remove(); SIG.boxEl = null; }
-  if (sigHasInk()) sigShowBox(); else $('addSigBtn').disabled = true;
+function sigRenew() {                                  // another tab or picture: the box on the page shows it, right where it was put
+  if (!sigHasInk()) { if (SIG.boxEl) { SIG.boxEl.remove(); SIG.boxEl = null; } $('addSigBtn').disabled = true; }
+  else if (SIG.boxEl) { const src = sigArt().toDataURL('image/png'), img = SIG.boxEl.querySelector('img'); if (img.src !== src) img.src = src; }
+  else sigShowBox();
 }
-const sigNeeded = () => sigFrom.mode === 'picture' ? 'Choose a picture of your signature first.' : 'Please draw your signature in the box first.';
+const SIG_WAIT = 'Your picture is still opening. Please give it a moment.';
+const sigNeeded = () => sigFrom.mode === 'picture' && sigFrom.busy ? SIG_WAIT : sigFrom.mode === 'picture' ? 'Choose a picture of your signature first.' : 'Please draw your signature in the box first.';
 
 // Signature drawing
 $('clearSig').addEventListener('click', () => {
@@ -194,6 +196,7 @@ function sigDeactivate() {
 // Embed signature button
 async function sigApply() {
   const pages = S.toolPages['signature']; if (!pages?.length) return;
+  if (sigFrom.mode === 'picture' && sigFrom.busy) { toast(SIG_WAIT, 'info'); return; }
   if (!SIG.boxEl) { toast('Your signature is not on the page yet. Draw it, or choose a picture of it, then drag it into place.', 'error'); return; }
   if (!sigHasInk()) { toast(sigNeeded(), 'error'); return; }
   if (showPage()) { hideToast(); return; }              // never sign out of sight: the strip above the page says what to do next

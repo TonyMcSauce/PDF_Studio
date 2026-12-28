@@ -274,6 +274,7 @@ test('two tabs never save over each other: the older one stops and says so', asy
   await expect.poll(() => words(other)).toBe('From the first tab');
   await addWords(page, 'Too late', 0.5, 0.5);
   await expect(page.locator('#wsKeep')).toContainText('no longer kept');
+  await expect(page.locator('#wsKeep [data-keep="start"]')).toHaveText('Keep this one instead');
   expect(await page.evaluate(() => unsavedPlaces())).toEqual(['Edit PDF']);             // so leaving asks again
   await addWords(other, 'From the second tab', 0.5, 0.5); await saved(other);
   await other.reload();
@@ -291,6 +292,54 @@ test('when the browser refuses to keep a file, the work stays open and it says s
   await expect(page.locator('#wsKeep h3')).toContainText('Keep for later');
   expect(await words(page)).toBe('Still here');
   expect(await page.evaluate(() => unsavedPlaces())).toEqual(['Edit PDF']);
+});
+
+const inStore = page => page.evaluate(() => wsKeepTx('readonly', (s, set) => { s.get('state').onsuccess = e => { const st = e.target.result; s.get('meta').onsuccess = m => set(m.target.result ? [m.target.result.name, ...st.items.map(i => i.text)] : []); }; }));
+
+test('Keep and Forget never touch a PDF another tab kept meanwhile', async ({ page, context }) => {
+  const other = await context.newPage(); await other.goto('/');
+  await wsWith(other, await makePdf('mine', 1));
+  await wsWith(page, await makePdf('theirs', 1));
+  await addWords(page, 'Hours of work'); await keep(page); await saved(page);
+  await expect(other.locator('#wsKeep')).toContainText('You are also keeping theirs.pdf');       // it hears of it at once
+  await other.evaluate(() => { WSK.meta = null; wsRenderKeep(); });                     // and even if it had not
+  await other.click('#wsKeep [data-keep="start"]');
+  await expect(other.locator('#toast')).toContainText('already keeping theirs.pdf');
+  expect(await inStore(page)).toEqual(['theirs.pdf', 'Hours of work']);
+  await other.evaluate(() => { WSK.meta = { ...WSK.meta, owner: 'old', name: 'old.pdf' }; return wsKeepForget(); });
+  await expect(other.locator('#toast')).toContainText('nothing was removed yet');
+  expect(await inStore(page)).toEqual(['theirs.pdf', 'Hours of work']);
+  await other.close();
+});
+
+test('when another tab forgets the PDF, this one says so and leaving asks again', async ({ page, context }) => {
+  await wsWith(page, await makePdf('gone', 1));
+  await addWords(page, 'Work'); await keep(page); await saved(page);
+  const other = await context.newPage(); await other.goto('/');
+  await other.locator('#homeScreen [data-keep="forget"]').click();
+  await expect(page.locator('#wsKeep')).toContainText('no longer kept');
+  expect(await page.evaluate(() => unsavedPlaces())).toEqual(['Edit PDF']);
+  await other.close(); await page.reload();
+  expect(dialogs).toEqual(['beforeunload']);
+});
+
+test('an empty box is not a change when coming back, and Redo still knows its words', async ({ page }) => {
+  await wsWith(page, await makePdf('redo', 1));
+  await addWords(page, 'Word'); await page.click('#wsUndo');
+  await keep(page);
+  await page.click('[data-ws-tool="text"]'); await wsClickPage(page, 0.3, 0.45);
+  await expect(page.locator('.ws-text')).toHaveCount(1); await saved(page);
+  expect(await page.evaluate(() => WSK.meta.changes)).toBe(0);
+  await page.evaluate(() => { LEAVE.agreed = true; }); await page.reload();
+  await page.locator('#workspaceScreen [data-keep="open"]').click();
+  await expect(page.locator('#wsRedo')).toBeEnabled(); expect(await page.evaluate(() => WS.items.length)).toBe(0);
+  await page.click('#wsRedo'); expect(await words(page)).toBe('Word');
+});
+
+test('Keep by keyboard: focus stays in the panel, away from Forget', async ({ page }) => {
+  await wsWith(page, await makePdf('keys', 1));
+  await page.focus('#wsKeep [data-keep="start"]'); await page.keyboard.press('Enter');
+  await expect(page.locator('#wsKeep h3')).toContainText('Kept for later'); await expect(page.locator('#wsKeep h3')).toBeFocused();
 });
 
 /* ── Watermark and page numbers in Edit PDF ── */
@@ -379,4 +428,114 @@ test('Edit PDF: on a turned page the numbers and watermark read the right way up
   const out = await pageWords(await download(page, '#wsDialogGo')), one = out[0].find(t => t.str === '1');
   expect(Math.abs(one.y - num.y)).toBeLessThan(0.5); expect(num.x).toBe(842 - 20); expect(one.x).toBeGreaterThan(842 - 40);
   expect(out[1].map(t => t.str).join('|')).toContain('CONFIDENTIAL');
+});
+
+test('Edit PDF: a half typed number stays with its own item, and Undo after typing undoes', async ({ page }) => {
+  await wsWith(page, await makePdf('typed', 1));
+  await page.click('[data-ws-tool="numbers"]'); await page.click('[data-whole-add]');
+  await page.click('[data-ws-tool="watermark"]'); await page.click('[data-whole-add]');
+  const sizes = () => page.evaluate(() => WS.items.map(i => i.size));
+  await page.fill('[data-whole="size"]', '100'); await page.click('#wsUndo');
+  expect(await sizes()).toEqual([12, 60]); await expect(page.locator('#wsRedo')).toBeEnabled();
+  await page.fill('[data-whole="size"]', '90'); await page.locator('.ws-row', { hasText: 'Page numbers' }).click();
+  expect(await sizes()).toEqual([12, 90]); await expect(page.locator('[data-whole="size"]')).toHaveValue('12');
+  await page.fill('[data-whole="start"]', '7');
+  await expect(page.locator('[data-whole="fmt"] option').nth(1)).toHaveText('Page 7');
+  await page.focus('[data-whole="pos"]'); await page.keyboard.press('T');
+  await expect(page.locator('[data-whole="pos"]')).toBeFocused();
+  await page.click('[data-ws-tool="watermark"]'); await page.fill('[data-whole="text"]', '');
+  expect(await page.evaluate(() => WS.items[1].text)).toBe('CONFIDENTIAL');              // never an empty one in the list
+  await page.focus('[data-whole="opacity"]'); await page.keyboard.press('ArrowRight');
+  const before = await page.evaluate(() => WS.items[1].opacity); await page.keyboard.press('Control+z');
+  expect(await page.evaluate(() => WS.items[1].opacity)).toBe(before - 1);
+  await page.locator('.ws-watermark text').focus(); await page.evaluate(() => { WS.tool = 'numbers'; });
+  await page.keyboard.press('ArrowRight'); expect(await page.evaluate(() => WS.items[1].x)).toBe(0.5);
+});
+
+test('Edit PDF: words added over a picture are over it in the file too, spaced as on screen', async ({ page }) => {
+  await wsWith(page, await makePdf('order', 2));
+  await page.click('[data-ws-tool="watermark"]'); await page.fill('[data-whole="text"]', 'AVATAR  AV'); await page.fill('[data-whole="size"]', '80'); await page.fill('[data-whole="angle"]', '0');
+  await page.click('[data-whole-add]');
+  const drawn = await page.evaluate(async () => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 20; cv.getContext('2d').fillRect(0, 0, 20, 20);
+    const src = cv.toDataURL('image/png'), w = WS.items.pop();
+    WS.items.push({ id: 900, kind: 'image', page: 0, x: 0.2, y: 0.4, w: 0.6, h: 0.2, src, label: 'Picture' }, { ...w, color: '#c0262d', opacity: 100 });
+    wsRenderLayer(); await wsGoto(1); await wsGoto(0);
+    return [...document.querySelectorAll('#wsLayer > .ws-obj')].map(e => +e.dataset.id === 900 ? 'picture' : 'words');
+  });
+  expect(drawn).toEqual(['picture', 'words']);
+  const width = await page.evaluate(() => document.querySelector('.ws-watermark text').getComputedTextLength());
+  await page.click('#wsDownload');
+  const f = await download(page, '#wsDialogGo'), word = (await pageWords(f))[0].filter(t => /[AV]/.test(t.str));
+  const from = Math.min(...word.map(t => t.x)); expect(Math.abs(from - (595 - width) / 2)).toBeLessThan(1);
+  const seen = await page.evaluate(async b64 => {
+    const doc = await pdfjsLib.getDocument({ data: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) }).promise, pg = await doc.getPage(1), vp = pg.getViewport({ scale: 1 });
+    const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; const ctx = cv.getContext('2d');
+    await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+    const d = ctx.getImageData(130, 380, 330, 80).data; let red = 0, black = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i] > 150 && d[i + 1] < 80) red++; else if (d[i] < 30) black++; }
+    return { red, black };
+  }, require('fs').readFileSync(f).toString('base64'));
+  expect(seen.red).toBeGreaterThan(1000); expect(seen.black).toBeGreaterThan(1000);
+});
+
+test('signature picture: the desk, see-through corners and grain are not ink', async ({ page }) => {
+  await page.goto('/');
+  const got = await page.evaluate(async () => {
+    const make = (w, h, draw) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const c = cv.getContext('2d'); draw(c); return cv; };
+    const sign = (c, x, y, col) => { c.strokeStyle = col; c.lineWidth = 8; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.bezierCurveTo(x + 80, y - 160, x + 120, y + 160, x + 300, y); c.stroke(); };
+    const read = async cv => { const b = await new Promise(r => cv.toBlob(r, 'image/png')), p = await sigReadPicture(new File([b], 'a.png', { type: 'image/png' })); if (!p.cut) return null; const t = sigTrim(p.cut); return [t.width, t.height, p.ready]; };
+    return {
+      desk: await read(make(1600, 1200, c => { c.fillStyle = '#5a3d28'; c.fillRect(0, 0, 1600, 1200); c.fillStyle = '#f2efe8'; c.fillRect(230, 170, 1130, 850); sign(c, 600, 600, '#1d3d8f'); })),
+      corners: await read(make(800, 400, c => { c.fillStyle = '#fff'; c.beginPath(); c.roundRect(0, 0, 800, 400, 40); c.fill(); sign(c, 250, 200, '#1d3d8f'); })),
+      grain: await read(make(800, 600, c => { const im = c.createImageData(800, 600); let s = 7; for (let i = 0; i < im.data.length; i += 4) { s = (s * 16807) % 2147483647; const v = 30 + (s % 60); im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } c.putImageData(im, 0, 0); })),
+    };
+  });
+  for (const k of ['desk', 'corners']) { expect(got[k][0]).toBeLessThan(360); expect(got[k][1]).toBeLessThan(200); expect(got[k][2]).toBe(false); }
+  expect(got.grain).toBe(null);
+});
+
+test('Edit PDF: on a phone held sideways the signature buttons can be reached', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 340 });
+  await wsWith(page, await makePdf('side', 1));
+  await page.evaluate(() => wsOpenSign());
+  await page.locator('#wsSignUse').scrollIntoViewIfNeeded(); await expect(page.locator('#wsSignUse')).toBeInViewport({ ratio: 1 });
+});
+
+test('signature picture: the box stays where it was put, and a slow picture is waited for', async ({ page }) => {
+  await page.goto('/');
+  await page.click('.tool-card[data-tool="signature"]');
+  await page.setInputFiles('#signatureFileInput', await makePdf('stay', 1));
+  await expect(page.locator('#signatureControls')).toBeVisible();
+  const file = await signedPhoto(page);
+  await page.click('#signatureControls [data-sig-tab="picture"]');
+  await page.setInputFiles('#signatureControls [data-sig-file]', file);
+  await expect(page.locator('.sig-box')).toBeVisible();
+  await page.evaluate(() => { SIG.boxEl.style.left = '120px'; SIG.boxEl.style.top = '90px'; });
+  const at = () => page.evaluate(() => [SIG.boxEl.style.left, SIG.boxEl.style.top]);
+  await page.locator('#signatureControls [data-sig-paper]').uncheck(); expect(await at()).toEqual(['120px', '90px']);
+  await page.click('#signatureControls [data-sig-tab="picture"]'); expect(await at()).toEqual(['120px', '90px']);
+  await page.evaluate(() => { const read = IK.decode; window.go = null; IK.decode = async (...a) => { await new Promise(r => { window.go = r; }); return read(...a); }; });
+  await page.setInputFiles('#signatureControls [data-sig-file]', file);
+  await expect(page.locator('#signatureControls [data-sig-choose]')).toContainText('Opening the picture');
+  await page.click('#addSigBtn'); await expect(page.locator('#toast')).toContainText('still opening');
+  await page.waitForFunction(() => window.go); await page.evaluate(() => window.go());
+  await expect(page.locator('#signatureControls [data-sig-choose]')).toContainText('Choose another picture');
+  expect(await at()).toEqual(['120px', '90px']);
+});
+
+test('Edit PDF: a second finger turns a watermark drag into a pinch, and it stays put', async ({ page }) => {
+  await wsWith(page, await makePdf('pinch', 1));
+  await page.click('[data-ws-tool="watermark"]'); await page.click('[data-whole-add]');
+  const after = await page.evaluate(() => {
+    const t = document.querySelector('.ws-watermark text'), go = (k, el, o) => el.dispatchEvent(new PointerEvent(k, { bubbles: true, cancelable: true, pointerType: 'touch', ...o }));
+    t.setPointerCapture = () => {};
+    const start = t.getAttribute('x');
+    go('pointerdown', t, { pointerId: 5, isPrimary: true, clientX: 300, clientY: 300 }); go('pointermove', t, { pointerId: 5, isPrimary: true, clientX: 360, clientY: 300 });
+    const moved = t.getAttribute('x');
+    go('pointerdown', document.body, { pointerId: 6, isPrimary: false, clientX: 500, clientY: 300 });
+    go('pointermove', t, { pointerId: 5, isPrimary: true, clientX: 400, clientY: 300 }); go('pointerup', t, { pointerId: 5, isPrimary: true, clientX: 400, clientY: 300 });
+    return { moved: moved !== start, back: t.getAttribute('x') === start, x: WS.items[0].x, undo: WS.undo.length };
+  });
+  expect(after).toEqual({ moved: true, back: true, x: 0.5, undo: 1 });
 });

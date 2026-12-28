@@ -33,7 +33,7 @@ const wsWholeLabel = it => it.kind === 'watermark' ? `Watermark: “${wsClip(it.
 const WS_SVG = 'http://www.w3.org/2000/svg';
 function wsMakeWhole(el, it) {
   const svg = document.createElementNS(WS_SVG, 'svg'), t = document.createElementNS(WS_SVG, 'text');
-  svg.setAttribute('aria-hidden', String(it.kind !== 'watermark')); t.setAttribute('xml:space', 'preserve');
+  svg.setAttribute('aria-hidden', String(it.kind !== 'watermark')); t.style.whiteSpace = 'pre'; t.style.fontKerning = 'none'; t.style.fontVariantLigatures = 'none';      // spaced letter by letter, as in the file
   svg.appendChild(t); el.classList.add('ws-whole'); el.appendChild(svg);
   if (it.kind === 'watermark') wsMoveWhole(t, it);
 }
@@ -57,9 +57,12 @@ function wsMoveWhole(t, it) {
   let mv = null;
   const frac = v => Math.min(1, Math.max(0, v)), el = () => t.closest('.ws-obj');
   t.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault(); t.focus({ preventScroll: true });
     mv = { px: e.clientX, py: e.clientY, x: it.x, y: it.y }; t.setPointerCapture(e.pointerId);
+    const second = p => { if (!p.isPrimary) drop(); };                   // a second finger: this is a pinch, not a drag
+    document.addEventListener('pointerdown', second, true);
+    ['pointerup', 'pointercancel'].forEach(k => t.addEventListener(k, () => document.removeEventListener('pointerdown', second, true), { once: true }));
   });
   t.addEventListener('pointermove', e => {
     if (!mv) return;
@@ -69,9 +72,10 @@ function wsMoveWhole(t, it) {
   });
   const done = () => { const m = mv; mv = null; if (m && (m.x !== it.x || m.y !== it.y)) wsSetWhole('watermark', { x: m.x, y: m.y }); };
   t.addEventListener('pointerup', done);
-  t.addEventListener('pointercancel', () => { if (mv) { mv = null; wsPatchWhole(el(), it); } });
+  const drop = () => { if (mv) { mv = null; if (t.isConnected) wsPatchWhole(el(), it); } };
+  t.addEventListener('pointercancel', drop);
   t.addEventListener('keydown', e => {
-    const st = e.shiftKey ? 16 : 4, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key]; if (!d) return;
+    const st = e.shiftKey ? 16 : 4, d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key]; if (!d || WS.tool !== 'watermark') return;
     e.preventDefault();
     const r = wsLayerRect(); wsSetWhole('watermark', { x: frac(it.x + d[0] / r.width), y: frac(it.y + d[1] / r.height) }, 'nudge');
   });
@@ -87,7 +91,8 @@ function wsWholeOverlay(it, vp, pageIdx) {
    Before it is added the panel fills in a draft; after that every choice changes the item at once. The draft follows along,
    so the next PDF, or adding it again, starts from the same choices. */
 function wsAddWhole(kind, at) {
-  if (!WS.pages.length || wsWhole(kind)) return;
+  if (!WS.pages.length) { toast('Please open a PDF first.', 'info'); return; }
+  if (wsWhole(kind)) return;
   const draft = Object.assign(WS_WHOLE[kind].draft, at);
   if (kind === 'watermark' && !draft.text.trim()) { toast('Please type the words for your watermark first.', 'error'); $('wsInspector').querySelector('[data-whole="text"]').focus(); return; }
   const it = { kind, page: WS_EVERY, ...draft }, n = wsWholePages(it);
@@ -131,16 +136,17 @@ function wsWholePanel(kind) {
   const inside = (k, v) => Math.min(WS_LIMITS[k][1], Math.max(WS_LIMITS[k][0], k === 'size' ? v : Math.round(v)));
   box.addEventListener('input', e => {
     const k = kind() && e.target.dataset.whole; if (!k || e.target.tagName === 'SELECT') return;
-    if (k === 'text') { wsSetWhole(kind(), { text: e.target.value }, k); return; }
+    if (k === 'text') { if (e.target.value.trim() || !wsWhole('watermark')) wsSetWhole(kind(), { text: e.target.value }, k); return; }      // an added watermark always says something
     const v = +e.target.value; if (e.target.value === '' || !Number.isFinite(v) || inside(k, v) !== v) return;                // half typed: wait
     if (k === 'opacity') e.target.nextElementSibling.textContent = v + '%';
     wsSetWhole(kind(), { [k]: v }, k);
+    if (k === 'start') box.querySelectorAll('[data-whole="fmt"] option').forEach(o => { o.textContent = pnText(o.value, v, WS.pages.length || 12); });
   });
   let words = WS_WHOLE.watermark.draft.text;                           // the last words that said something
   box.addEventListener('focusin', e => { if (e.target.dataset.whole === 'text' && e.target.value.trim()) words = e.target.value; });
   box.addEventListener('change', e => {
-    const k = kind() && e.target.dataset.whole; if (!k) return;
-    if (e.target.tagName === 'SELECT') { wsSetWhole(kind(), { [k]: e.target.value }); return; }
+    const k = kind() && e.target.dataset.whole; if (!k || WS.drawing) return;
+    if (e.target.tagName === 'SELECT') { wsSetWhole(kind(), { [k]: e.target.value }); box.querySelector(`[data-whole="${k}"]`)?.focus(); return; }
     if (k === 'text') {
       if (e.target.value.trim() || !wsWhole('watermark')) return;
       e.target.value = words; wsSetWhole('watermark', { text: words }, k); toast('A watermark needs some words. To take it away, choose Remove watermark.', 'info'); return;
@@ -151,8 +157,8 @@ function wsWholePanel(kind) {
   box.addEventListener('click', e => {
     if (!kind()) return;
     let b;
-    const again = sel => box.querySelector(sel)?.focus();              // the panel was drawn again: the keyboard goes back where it was
-    if (e.target.closest('[data-whole-add]')) { wsAddWhole(kind()); again('[data-whole]'); }
+    const again = sel => box.querySelector(sel)?.focus({ preventScroll: true });              // the panel was drawn again: the keyboard goes back where it was
+    if (e.target.closest('[data-whole-add]')) { wsAddWhole(kind()); again(matchMedia('(pointer: coarse)').matches ? 'select' : '[data-whole]'); }      // on a phone a text field would bring up the keyboard
     else if (e.target.closest('[data-whole-remove]')) { const it = wsWhole(kind()); if (it) wsRemove(it.id); again('[data-whole-add]'); }
     else if ((b = e.target.closest('[data-whole-color]'))) { wsSetWhole(kind(), { color: b.dataset.wholeColor }); again(`[data-whole-color="${b.dataset.wholeColor}"]`); }
     else if ((b = e.target.closest('[data-whole-style]'))) { wsSetWhole(kind(), { [b.dataset.wholeStyle]: !now(b.dataset.wholeStyle) }); again(`[data-whole-style="${b.dataset.wholeStyle}"]`); }

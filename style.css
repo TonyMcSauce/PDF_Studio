@@ -1165,7 +1165,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 16px; border-bottom: 1px solid var(--rule) }
 .ws-name { flex: 1 1 200px; min-width: 0; font-weight: 500; overflow-wrap: anywhere }
 .ws-btn { border: 1px solid var(--rule-strong); background: transparent; border-radius: var(--r); padding: 7px 12px; color: inherit; cursor: pointer; font: inherit }
-.ws-btn:disabled { opacity: .4; cursor: default }
+.ws-btn:disabled, .ws-btn[aria-disabled="true"] { opacity: .4; cursor: default }
+#wsKeep h3:focus { outline: none }
 .ws-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; display: inline-flex; gap: 8px; align-items: center }
 .ws-count { background: rgba(255, 255, 255, .25); border-radius: 99px; padding: 0 8px; font-size: 12px }
 .ws-tools { border-right: 1px solid var(--rule); padding: 10px 6px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto }
@@ -1276,7 +1277,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-stage[data-tool="redact"] .ws-page, .ws-stage[data-tool="sign"] .ws-page, .ws-stage[data-tool="image"] .ws-page { cursor: crosshair }
 .ws-th { display: block; max-width: 56px; max-height: 36px; border: 1px solid var(--rule); border-radius: 3px; margin-bottom: 4px; background: #fff }
 .ws-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 16px; z-index: 60 }
-.ws-modal { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--rl); padding: 20px; max-width: 520px; width: 100%; box-shadow: var(--shadow-lg) }
+.ws-modal { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--rl); padding: 20px; max-width: 520px; width: 100%; box-shadow: var(--shadow-lg) }
 .ws-modal h2 { margin: 0 0 4px; font: 400 28px var(--display) }
 .ws-modal-row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px }
 #wsSignPad { width: 100%; aspect-ratio: 8 / 3; background: #fff; border: 1.5px dashed var(--rule-strong); border-radius: 6px; margin-top: 10px; touch-action: none; cursor: crosshair; display: block }
