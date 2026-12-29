@@ -235,6 +235,8 @@ test('Forget this file removes the PDF and every trace of it, from the panel and
   const card = page.locator('#homeScreen [data-keep-card]');
   await expect(card).toContainText('secret.pdf');
   await card.locator('[data-keep="forget"]').click();
+  await expect(page.locator('#shAsk')).toContainText('2 changes you kept'); await page.click('#shAskNo'); await expect(card).toBeVisible();
+  await card.locator('[data-keep="forget"]').click(); await page.click('#shAskMain');
   await expect(card).toBeHidden();
   expect(await left()).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('pdfstudio-kept'))).toBe(null);
@@ -252,8 +254,8 @@ test('opening another PDF leaves the kept one alone until the new one takes its 
   const card = page.locator('#homeScreen [data-keep-card]');
   await expect(card).toContainText('older.pdf'); await expect(card).toContainText('1 change');
   await card.locator('[data-keep="open"]').click();
-  await expect(card.locator('[data-keep="open"]')).toHaveText('Close newer.pdf without saving?');
-  await card.locator('[data-keep="open"]').click();
+  await expect(page.locator('#shAskTitle')).toHaveText('newer.pdf is still open');
+  await page.click('#shAskOther');
   await expect(page.locator('#wsFileName')).toContainText('older.pdf');
   await expect.poll(() => words(page)).toBe('Last words');
   await page.setInputFiles('#wsFileInput', await makePdf('newer', 1));
@@ -316,7 +318,7 @@ test('when another tab forgets the PDF, this one says so and leaving asks again'
   await wsWith(page, await makePdf('gone', 1));
   await addWords(page, 'Work'); await keep(page); await saved(page);
   const other = await context.newPage(); await other.goto('/');
-  await other.locator('#homeScreen [data-keep="forget"]').click();
+  await other.locator('#homeScreen [data-keep="forget"]').click(); await other.click('#shAskMain');
   await expect(page.locator('#wsKeep')).toContainText('no longer kept');
   expect(await page.evaluate(() => unsavedPlaces())).toEqual(['Edit PDF']);
   await other.close(); await page.reload();
@@ -629,5 +631,89 @@ test.describe('Edit PDF on a phone', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(page.locator('#wsDock')).toBeHidden(); await expect(page.locator('.ws-bar #wsUndo')).toBeVisible();
     for (const s of ['#wsInspector', '#wsChanges', '#wsKeep', '#wsThumbs']) await expect(page.locator(s)).toBeVisible();
+  });
+});
+
+/* ── Menus and questions in the app's own look (js/sheet.js) ── */
+test('no script opens the browser\'s own alert, confirm or prompt box, and no id is used twice', async ({ page }) => {
+  const dir = path.join(__dirname, '..', 'js');
+  for (const f of fs.readdirSync(dir)) expect(fs.readFileSync(path.join(dir, f), 'utf8'), f).not.toMatch(/(^|[^\w.])(window\.)?(alert|confirm|prompt)\(/m);
+  await page.goto('/');
+  expect(await page.evaluate(() => { const ids = [...document.querySelectorAll('[id]')].map(e => e.id); return ids.filter((x, i) => ids.indexOf(x) !== i); })).toEqual([]);
+});
+
+test('with a mouse or the keyboard a dropdown opens our list beside it, and choosing changes the page', async ({ page }) => {
+  await wsWith(page, await makePdf('list', 2));
+  await page.click('[data-ws-tool="numbers"]'); await page.click('[data-whole-add]');
+  const sel = page.locator('select[data-whole="pos"]'), list = page.locator('#shList');
+  await sel.click(); await expect(list).toBeVisible(); await expect(page.locator('#shListBox .sh-opt')).toHaveCount(await sel.locator('option').count());
+  const card = await list.locator('.ws-modal').boundingBox(); expect(card.x).toBeGreaterThanOrEqual(0); expect(card.x + card.width).toBeLessThanOrEqual(page.viewportSize().width); expect(card.y + card.height).toBeLessThanOrEqual(page.viewportSize().height);
+  await page.locator('#shListBox .sh-opt').first().click(); await expect(list).toBeHidden();
+  const first = await sel.locator('option').first().getAttribute('value');
+  expect(await page.evaluate(() => wsWhole('numbers').pos)).toBe(first);
+  await expect(sel).toBeFocused();
+  await page.keyboard.press('Space'); await expect(list).toBeVisible();
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await expect(list).toBeHidden();
+  expect(await page.evaluate(() => wsWhole('numbers').pos)).toBe(await sel.locator('option').nth(1).getAttribute('value'));
+  await sel.click(); await page.keyboard.press('End'); await page.keyboard.press('Escape');                 // leaving changes nothing
+  await expect(list).toBeHidden(); expect(await sel.inputValue()).toBe(await sel.locator('option').nth(1).getAttribute('value'));
+});
+
+test('choosing a font for a text box that is being typed in keeps the box, even while it is empty', async ({ page }) => {
+  await wsWith(page, await makePdf('face', 1));
+  await page.click('[data-ws-tool="text"]'); await page.locator('#wsStage .ws-page').click({ position: { x: 200, y: 300 } });
+  await expect(page.locator('.ws-text .ws-txt')).toBeFocused();
+  await page.locator('select[data-ws-k="font"]').click(); await page.locator('.sh-opt', { hasText: 'Courier New' }).click();
+  await page.keyboard.type('Typed after'); await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => WS.items.map(i => [i.text, i.spec.font]))).toEqual([['Typed after', 'Courier New']]);
+});
+
+test('the font list of the floating bar in Add text changes the selected box', async ({ page }) => {
+  await page.goto('/'); await page.evaluate(() => showEditor('text'));
+  await page.setInputFiles('#textFileInput', await makePdf('bar', 1)); await expect(page.locator('#toast')).toContainText('Loaded');
+  await page.evaluate(() => { if (!TB.active) tbEnter(); tbSelect(tbCreate(80, 120).id); });
+  await page.locator('#tbFloatFont').click(); await page.locator('.sh-opt', { hasText: 'Georgia' }).click();
+  expect(await page.evaluate(() => TB.boxes[0].contentEl.style.fontFamily)).toContain('Georgia');
+});
+
+test.describe('menus on a phone', () => {
+  test.use({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true });
+  const pull = async (page, id, by, step, moves = 6) => {
+    const g = await page.locator(`${id} .sh-grab`).boundingBox(), x = g.x + g.width / 2, y = g.y + 12;
+    await page.mouse.move(x, y); await page.mouse.down();
+    for (let i = 1; i <= moves; i++) { await page.mouse.move(x, y + by * i / moves); if (step) await page.waitForTimeout(step); }
+    await page.mouse.up(); await page.waitForTimeout(350);
+  };
+  test('a dropdown opens a sheet from the bottom, a scroll that starts on one does not, and the dropdown is never focused', async ({ page }) => {
+    await wsWith(page, await makePdf('phone', 2));
+    await page.tap('[data-ws-tool="watermark"]'); await page.tap('[data-whole-add]');
+    expect(await page.evaluate(() => document.activeElement.tagName)).not.toBe('SELECT');             // focus alone opens the iPhone's grey menu
+    const sel = page.locator('select[data-whole="font"]');
+    await sel.tap(); await expect(page.locator('#shList')).toBeVisible(); await page.waitForTimeout(350);
+    const card = await page.locator('#shList .ws-modal').boundingBox(); expect(Math.round(card.y + card.height)).toBe(667); expect(Math.round(card.width)).toBe(375);
+    for (const h of await page.locator('.sh-opt').evaluateAll(a => a.map(b => b.offsetHeight))) expect(h).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY)).toBe('hidden');
+    await page.locator('.sh-opt', { hasText: 'Courier New' }).tap();
+    expect(await page.evaluate(() => wsWhole('watermark').font)).toBe('Courier New');
+    expect(await page.evaluate(() => document.activeElement.tagName)).not.toBe('SELECT');
+    const cdp = await page.context().newCDPSession(page), b = await sel.boundingBox(), x = b.x + 60, y = b.y + 20;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i < 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - i * 12 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(200); await expect(page.locator('#shList')).toBeHidden();
+  });
+  test('the handle works: a small pull springs back, a long pull and a flick close, and closing means no', async ({ page }) => {
+    await wsWith(page, await makePdf('pull', 1));
+    await page.evaluate(() => { wsAdd({ kind: 'redact', page: 0, x: .1, y: .1, w: .3, h: .05, label: 'Box' }); });
+    const ask = page.locator('#shAsk'), open = async () => { await page.tap('#wsChange'); await expect(ask).toBeVisible(); await page.waitForTimeout(350); };
+    await open(); await pull(page, '#shAsk', 30, 60); await expect(ask).toBeVisible();
+    expect(await ask.locator('.ws-modal').evaluate(e => e.style.transform)).toBe('');
+    await pull(page, '#shAsk', 220, 30); await expect(ask).toBeHidden();
+    await open(); await pull(page, '#shAsk', 75, 0, 2); await expect(ask).toBeHidden();
+    await open(); await page.touchscreen.tap(180, 20); await expect(ask).toBeHidden();
+    expect(await page.evaluate(() => WS.items.length)).toBe(1);
+    await page.tap('#wsDownload'); await expect(page.locator('#wsDialog')).toBeVisible(); await page.waitForTimeout(350);      // the older dialogs are sheets too
+    await expect(page.locator('#wsSteps li')).toHaveCount(1);
+    await pull(page, '#wsDialog', 300, 20); await expect(page.locator('#wsDialog')).toBeHidden();
   });
 });

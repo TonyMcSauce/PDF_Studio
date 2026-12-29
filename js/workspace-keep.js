@@ -243,11 +243,15 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-keep]'); if (!b) return;
   const what = b.dataset.keep;
   if (what === 'start') wsKeepStart();
+  else if (what === 'forget' && WSK.meta && b.closest('[data-keep-card]')) {      // from the card it is the only copy of the changes. In the panel the PDF is still open
+    const m = WSK.meta;
+    shAsk({ title: `Forget ${m.name}?`, text: `${m.changes ? `The ${plural(m.changes, 'change')} you kept will be gone` : 'The copy kept in this browser will be gone'}, and this cannot be undone. The original file on your device is not touched.`,
+      main: 'Forget this file', onMain: wsKeepForget, no: 'Keep it for later' });
+  }
   else if (what === 'forget') wsKeepForget();
-  else if (isUnsaved('edit') && !b.dataset.armed) { 
-    b.dataset.armed = '1'; b.textContent = `Close ${WS.name} without saving?`;
-    setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Carry on'; }, 5000);
-  }       // other work is open: ask first
+  else if (isUnsaved('edit'))                                                     // other work is open: ask first
+    shAsk({ title: `${WS.name} is still open`, text: `Its changes are not downloaded yet. Opening ${WSK.meta ? WSK.meta.name : 'the PDF you kept'} closes it, and those changes are lost.`,
+      main: `Go back to ${WS.name}`, onMain: () => { if ($('workspaceScreen').classList.contains('hidden')) wsOpen(); }, other: 'Close it and carry on', onOther: wsKeepOpen, no: 'Not now' });
   else wsKeepOpen();
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') wsKeepSave(); });

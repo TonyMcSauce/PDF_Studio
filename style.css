@@ -120,6 +120,10 @@ body::after {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .38 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 button, input, select, textarea { font: inherit; color: inherit }
+/* No grey flash under a finger and no grey bubble on a long press. A pressed button dims instead. */
+html { -webkit-tap-highlight-color: transparent }
+:where(button, summary) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none }
+@media (hover: none) { :where(button:not(:disabled), select, summary, [role="button"]):active { opacity: .65 } }
 button { cursor: pointer }
 a { color: inherit }
 ::selection { background: var(--accent); color: var(--accent-ink) }
@@ -529,13 +533,27 @@ html[data-opening] #homeScreen { display: none }
 .input:hover { border-color: var(--muted) }
 .input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft) }
 textarea.input { height: auto; padding-block: 10px; line-height: 1.45; resize: vertical }
-select.input { appearance: none; padding-right: 32px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px; background-size: 5px 5px; background-repeat: no-repeat }
+select.input, .ws-ctl select { appearance: none; padding-right: 32px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px; background-size: 5px 5px; background-repeat: no-repeat }
 .input-sm { width: 70px !important; height: 34px !important; padding: 0 8px !important; font-size: .82rem !important }
 .color-input { padding: 3px; width: 100%; cursor: pointer }
 .color-input.small { width: 42px; height: 32px }
 .file-input { padding: 8px; height: auto; font-size: .8rem }
 .file-input::file-selector-button { margin-right: 10px; padding: 5px 10px; border: 1px solid var(--rule-strong); border-radius: var(--r); background: var(--surface-3); color: var(--ink); font-weight: 600; cursor: pointer }
-.range-input { accent-color: var(--accent); cursor: pointer }
+.range-input { cursor: pointer }
+/* sliders, ticks and dots drawn by us: the phone's own are grey */
+input[type=range] { appearance: none; -webkit-appearance: none; background: transparent; height: 28px }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--rule-strong) }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: var(--rule-strong) }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -9px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--accent) }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--accent) }
+input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-items: center; border: 1.5px solid var(--rule-strong); border-radius: 4px; background: var(--surface); cursor: pointer }
+input[type=checkbox]::before { content: ''; width: 58%; height: 30%; margin-top: -18%; border: solid var(--accent-ink); border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); opacity: 0 }
+input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent) }
+input[type=checkbox]:checked::before { opacity: 1 }
+input[type=radio] { appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; border: 1.5px solid var(--rule-strong); border-radius: 50%; background: var(--surface); cursor: pointer }
+input[type=radio]:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 45%, transparent 50%) }
+input[type=color]::-webkit-color-swatch-wrapper { padding: 0 }
+input[type=color]::-webkit-color-swatch { border: 0; border-radius: 3px }
 .range-input.full { width: 100%; height: 40px }
 .input-eye { display: flex; gap: 6px; align-items: center }
 code { font-family: var(--mono); font-size: .85em; background: var(--surface-3); padding: 1px 5px; border-radius: 3px }
@@ -1048,7 +1066,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 
 /* ── Add Image: extra controls ── */
 .check-row { display: flex; align-items: center; gap: .55rem; font-size: .86rem; color: var(--text); cursor: pointer; margin: .2rem 0 .8rem }
-.check-row input { accent-color: var(--accent); width: 1rem; height: 1rem }
+.check-row input { width: 1.35rem; height: 1.35rem }
 .subhead { font-family: var(--mono, 'IBM Plex Mono', monospace); font-size: .68rem; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 1.2rem 0 .5rem }
 .rdbox-list:empty::before { content: attr(data-empty); display: block; font-size: .82rem; color: var(--dim); padding: .2rem 0 .6rem }
 .img-box-x { position: absolute; top: -11px; right: -11px; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--surface, #fff); color: var(--accent); font-size: .8rem; line-height: 1; cursor: pointer; display: grid; place-items: center; z-index: 5; box-shadow: var(--shadow-sm) }
@@ -1298,7 +1316,8 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-ctl { display: grid; gap: 12px; margin: 12px 0 }
 .ws-crow { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px; align-items: center }
 .ws-lab { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim) }
-.ws-ctl select { width: 100%; min-width: 0; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink); border-radius: 6px; font: inherit; padding: 6px 8px }
+.ws-ctl select { width: 100%; min-width: 0; border: 1px solid var(--rule-strong); color: var(--ink); border-radius: 6px; font: inherit; padding: 6px 32px 6px 8px;
+  background-color: var(--bg); background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%; cursor: pointer }
 .ws-step { display: inline-flex; border: 1px solid var(--rule-strong); background: var(--bg); border-radius: 6px; overflow: hidden }
 .ws-step button { border: 0; background: transparent; width: 32px; font-size: 16px; color: var(--ink); cursor: pointer }
 .ws-step button:hover { background: var(--rule) }
@@ -1318,10 +1337,52 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-stage[data-tool="text"] .ws-page { cursor: text }
 .ws-stage[data-tool="redact"] .ws-page, .ws-stage[data-tool="sign"] .ws-page, .ws-stage[data-tool="image"] .ws-page { cursor: crosshair }
 .ws-th { display: block; max-width: 56px; max-height: 36px; border: 1px solid var(--rule); border-radius: 3px; margin-bottom: 4px; background: #fff }
-.ws-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 16px; z-index: 60 }
+.ws-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 16px; z-index: 9980 }
 .ws-modal { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--rl); padding: 20px; max-width: 520px; width: 100%; box-shadow: var(--shadow-lg) }
 .ws-modal h2 { margin: 0 0 4px; font: 400 28px var(--display) }
 .ws-modal-row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px }
+/* Our own menus and questions (js/sheet.js) */
+.sh { z-index: 9999 }
+.sh .ws-modal { max-width: 420px; overscroll-behavior: contain }
+.sh-grab { display: none }
+.sh-head { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.sh-list { display: grid; margin-top: 8px }
+.sh-opt { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px; border: 0; border-top: 1px solid var(--rule); background: none; color: var(--ink); font-size: 1rem; line-height: 1.3; text-align: left; cursor: pointer }
+.sh-opt:first-child { border-top: 0 }
+.sh-opt span { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.sh-opt[aria-selected="true"] { background: var(--accent-soft); font-weight: 600 }
+.sh-opt[aria-selected="true"]::after { content: ''; flex: none; width: 14px; height: 7px; margin: -5px 4px 0 0; border: solid var(--accent); border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg) }
+.sh-opt:focus-visible { outline-offset: -2px }
+@media (hover: hover) { .sh-opt:hover { background: var(--surface-3) } }
+.sh-page { position: relative; flex: none; width: 24px; height: 32px; background: var(--paper); border: 1.5px solid var(--rule-strong); border-radius: 2px }
+.sh-page::after { content: ''; position: absolute; left: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent) }
+.sh-top::after { top: 3px } .sh-bottom::after { bottom: 3px }
+.sh-center::after { left: 8px } .sh-right::after { left: auto; right: 3px }
+#shAskTitle { overflow-wrap: anywhere; line-height: 1.12 } #shAskTitle:focus { outline: none }
+#shAskText { margin-top: 8px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere }
+.sh-do { display: grid; gap: 10px; margin-top: 18px }
+.sh-do .ws-btn { min-height: 46px; justify-content: center; white-space: normal; overflow-wrap: anywhere }
+.sh-do .ws-link { min-height: 44px; margin: 0; font-size: .95rem; justify-self: center }
+/* with a mouse the list opens right at its dropdown */
+.sh-near { background: none }
+.sh-near .ws-modal { position: fixed; padding: 5px; border: 1.5px solid var(--ink); border-radius: var(--r) }
+.sh-near .sh-head { display: none }
+.sh-near .sh-list { margin: 0 }
+.sh-near .sh-opt { min-height: 36px; padding: 5px 8px; font-size: .9rem; border: 0; border-radius: 3px }
+/* on a phone every dialog rises from the bottom */
+@media (max-width: 560px) {
+  html:has(.ws-scrim:not(.hidden)) { overflow: hidden; overscroll-behavior: none }
+  .ws-scrim { padding: 40px 0 0; place-items: end stretch }
+  .ws-scrim .ws-modal { max-width: none; max-height: 100%; border-width: 1.5px 0 0; border-color: var(--ink); border-radius: 18px 18px 0 0; padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; animation: shRise .26s cubic-bezier(.2, .8, .2, 1) }
+  .ws-scrim { animation: shDim .2s ease-out }
+  .sh-grab { display: grid; place-items: center; height: 28px; margin: 0 -20px; position: sticky; top: 0; z-index: 2; background: var(--surface); touch-action: none; cursor: grab }
+  .sh-grab::before { content: ''; width: 40px; height: 5px; border-radius: 5px; background: var(--rule-strong) }
+  .ws-modal h2, .sh-head { touch-action: none; -webkit-user-select: none; user-select: none }
+  .ws-modal-row .ws-btn { flex: 1 1 auto; min-height: 46px; justify-content: center }
+}
+@keyframes shRise { from { transform: translateY(60px); opacity: 0 } }
+@keyframes shDim { from { background-color: transparent } }
+@media (prefers-reduced-motion: reduce) { .ws-scrim, .ws-scrim .ws-modal { animation: none } }
 #wsSignPad { width: 100%; aspect-ratio: 8 / 3; background: #fff; border: 1.5px dashed var(--rule-strong); border-radius: 6px; margin-top: 10px; touch-action: none; cursor: crosshair; display: block }
 .ws-steps { margin: 12px 0; padding: 0; list-style: none; display: grid; gap: 10px }
 .ws-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start }
@@ -1338,7 +1399,7 @@ body:has(#editorScreen:not(.hidden)) .toast { bottom: 92px }
 .ws-watermark text:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .ws-words { width: 100%; min-width: 0; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink); border-radius: 6px; font: inherit; padding: 6px 8px }
 .ws-range { display: flex; align-items: center; gap: 10px }
-.ws-range input { flex: 1; min-width: 0; accent-color: var(--accent) }
+.ws-range input { flex: 1; min-width: 0 }
 .ws-range output { font: 500 12px var(--mono); min-width: 4ch; text-align: right }
 
 /* Keep for later: the card that offers the way back in */

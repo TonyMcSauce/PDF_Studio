@@ -9,6 +9,9 @@
 const NEWS_KEY = 'pdfstudio-seen';
 const NEWS_MOST = 4;                                  // things shown at once, however long someone was away
 const NEWS = [
+  { v: 35, title: 'Menus that feel at home', art: 'menu', go: 'edit', button: 'Open Edit PDF',
+    line: 'Lists now open in the app’s own style, with every font shown in its own letters.',
+    more: ['On your phone, menus and questions rise from the bottom. Pull one down to close it.', 'Before any work is lost, the app asks you clearly and offers to download it first.'] },
   { v: 34, title: 'Everything within thumb reach', art: 'dock', go: 'edit', button: 'Open Edit PDF',
     line: 'On your phone, Edit PDF now has a bar at the bottom. Tap it or pull it up, and your page stays in view.',
     more: ['Pages is new there, so you can move through a long PDF on your phone.', 'Sign with a photo, and the shadow of your hand or phone is cleared away too.'] },
@@ -37,6 +40,11 @@ const NEWS = [
 
 // Drawn with the app's own paper, ink and proof red. The colours come from .news-art in style.css.
 const NEWS_ART = {
+  menu: { box: '20 8 112 92', draw: `<rect class="n-back" x="42" y="14" width="66" height="78" rx="8" transform="rotate(5 75 53)"/>
+    <rect class="n-paper" x="40" y="12" width="66" height="84" rx="9"/>
+    <path class="n-ink" d="M50 26h34M50 40h40M50 82h30"/>
+    <rect class="n-red" x="40" y="52" width="66" height="19"/>
+    <path class="n-ink" d="M88 61l4 4 7-8"/>` },
   dock: { box: '20 8 112 92', draw: `<rect class="n-back" x="42" y="16" width="66" height="78" rx="8" transform="rotate(6 75 55)"/>
     <rect class="n-paper" x="40" y="12" width="66" height="84" rx="9"/>
     <path class="n-ink" d="M50 26h34M50 36h44M50 46h28"/>

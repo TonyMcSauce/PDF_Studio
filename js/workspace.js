@@ -89,7 +89,6 @@ async function wsUseSource(src, bytes) {
   wsKeepLeave();                                                      // the PDF that was open stays kept, if it was
   wsCloseDialog(false); wsCloseSign(); wsCloseNotice(false, false);
   WS.tool = 'select'; WS.pendingImage = null; WS.signPoint = null; WS.hold = false; WS.renderSeq++;
-  wsDisarmChange();
   WS.pages = sourcePages(src);
   WS.cur = 0; WS.zoom = 1; WS.items = []; WS.undo = []; WS.redo = []; WS.selId = null; WS.name = src.name; WS.textCache = {};
   WS.bytes = bytes; WS.lineCache = {}; WS.cell = null; WS.serverOk = false; WS.findQuery = ''; WS.findNote = '';
@@ -522,7 +521,7 @@ function wsMakeTextSpan(it) {
   t.addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); });
   t.addEventListener('blur', e => {
     const to = e.relatedTarget;
-    if (to && to.closest && to.closest('#wsInspector')) {              // moving to the style controls: keep the box, even if empty
+    if (to && to.closest && to.closest('#wsInspector, #shList')) {              // moving to the style controls: keep the box, even if empty
       if (t.textContent.trim()) { WS.hold = true; wsCommitText(it, t); WS.hold = false; }   // save what was typed without redrawing the panel mid-click
       return;
     }
@@ -684,7 +683,7 @@ function wsMakeEditSpan(it) {
   });
   t.addEventListener('paste', e => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s+/g, ' ')); });
   t.addEventListener('blur', e => {
-    const toPanel = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('#wsInspector');
+    const toPanel = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('#wsInspector, #shList');
     if (toPanel) { WS.hold = true; wsCommitEdit(it, t); WS.hold = false; } else wsCommitEdit(it, t);
   });
   return t;
@@ -955,7 +954,7 @@ $('wsSignUse').addEventListener('click', () => {
 document.addEventListener('keydown', e => {
   if (e.key !== 'Tab') return;
   const m = document.querySelector('.ws-scrim:not(.hidden) .ws-modal'); if (!m) return;
-  const f = [...m.querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter(x => !x.disabled && x.offsetParent !== null);
+  const f = [...m.querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent !== null);
   if (!f.length) return;
   const i = f.indexOf(document.activeElement);
   if (!m.contains(document.activeElement)) { e.preventDefault(); f[0].focus(); }
@@ -964,6 +963,7 @@ document.addEventListener('keydown', e => {
 });
 // Closes whichever dialog is open, as its Cancel would. True if there was one. Escape and the Back button both use it.
 function wsCloseTop() {
+  if (shClose()) return true;
   if (wsChoice) wsEndChoice('cancel');
   else if (!$('wsNotice').classList.contains('hidden')) wsCloseNotice(false);
   else if (!$('wsSignDialog').classList.contains('hidden')) wsCloseSign();
@@ -1190,17 +1190,17 @@ function wsEditJobs() {
 function wsOpenDialog() {
   if (WS.busy) return;                                       // a Download is already running
   const count = st => WS.items.filter(i => wsStage(i.kind) === st).length;
-  const steps = [
+  const steps = [                                            // only what this download will really do
     [1, 'Text edits', 'Changed words are replaced on our server, and the old words are removed from the file.', true],
     [2, 'Redactions', 'Content under each black box is removed for real on our server. Pages stay selectable.', true],
     [3, 'Added items', 'Text boxes, images, signatures, highlights, watermarks and page numbers go on top, as real text where possible.', false],
-  ];
+  ].filter(([st]) => count(st));
   const pages = WS.pages.filter((_, i) => wsItemsOf(i).length).length, n = WS.items.length, usesServer = count(1) + count(2) > 0;
-  $('wsDialogSub').textContent = `${n} change${n === 1 ? '' : 's'} across ${pages} page${pages === 1 ? '' : 's'}, applied in this order:`;
-  $('wsSteps').innerHTML = steps.map(([st, name, desc, server]) =>
-    `<li class="${count(st) ? '' : 'off'}"><span class="ws-num">${st}</span><span><strong>${name} (${count(st)})</strong> ${server ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>'}<br><span class="ws-hint">${desc}</span></span></li>`).join('');
+  $('wsDialogSub').textContent = `${n} change${n === 1 ? '' : 's'} across ${pages} page${pages === 1 ? '' : 's'}${steps.length > 1 ? ', applied in this order:' : '.'}`;
+  $('wsSteps').innerHTML = steps.map(([st, name, desc, server], i) =>
+    `<li><span class="ws-num">${i + 1}</span><span><strong>${name} (${count(st)})</strong> ${server ? '<span class="ws-badge ws-srv">Server</span>' : '<span class="ws-badge">On this device</span>'}<br><span class="ws-hint">${desc}</span></span></li>`).join('');
   $('wsDialogNote').textContent = usesServer
-    ? 'Steps 1 and 2 send your PDF to our server over HTTPS. It is deleted as soon as the answer is back. Step 3 happens on this device.'
+    ? `${count(1) && count(2) ? 'Text edits and redactions' : count(1) ? 'Text edits' : 'Redactions'} send your PDF to our server over HTTPS. It is deleted as soon as the answer is back.${count(3) ? ' The rest happens on this device.' : ''}`
     : 'Everything happens on this device. Nothing is uploaded.';
   WS.opener = document.activeElement; show($('wsDialog')); $('wsDialogGo').focus();
 }
@@ -1286,14 +1286,12 @@ $('wsDialog').addEventListener('click', e => { if (e.target.id === 'wsDialog') w
 
 /* ── Wiring ── */
 $('openWorkspace').addEventListener('click', wsOpen);
-let wsChangeTimer = 0;
-function wsDisarmChange() { clearTimeout(wsChangeTimer); const b = $('wsChange'); b.innerHTML = 'Change<span class="ws-pdf"> PDF</span>'; b.dataset.armed = ''; }
 $('wsChange').addEventListener('click', () => {
-  if (WS.items.length && !wsKeepSafe() && !$('wsChange').dataset.armed) {               // unsaved changes: ask first, in two clicks
-    $('wsChange').textContent = 'Discard changes and open another?'; $('wsChange').dataset.armed = '1';
-    wsChangeTimer = setTimeout(wsDisarmChange, 4000); return;
-  }
-  wsDisarmChange(); $('wsFileInput').click();
+  const pick = () => $('wsFileInput').click();
+  if (!WS.items.length || wsKeepSafe()) { pick(); return; }
+  const n = WS.items.length;                                                           // unsaved changes: ask first
+  shAsk({ title: 'Keep your changes?', text: `They are not downloaded yet. Opening another PDF closes ${WS.name}, and the ${plural(n, 'change')} you made ${n === 1 ? 'goes' : 'go'} with it.`,
+    main: 'Download it first', onMain: wsOpenDialog, other: 'Open another PDF', onOther: pick, no: 'Keep editing' });
 });
 $('wsFileInput').addEventListener('change', e => { wsLoad(e.target.files[0]); e.target.value = ''; });
 const wsDropEl = $('wsDrop');
