@@ -342,7 +342,7 @@ $('textBoxLayer').addEventListener('click', e => {
 document.addEventListener('pointerdown', e => {
   if (!TB.active) return;
   if (e.target.closest('.inline-textbox')) return;
-  if (e.target.closest('#tbFloatBar'))     return;
+  if (e.target.closest('#tbFloatBar, .ws-scrim')) return;      // the bar's font list opens in a sheet
   tbDeselect();
 });
 

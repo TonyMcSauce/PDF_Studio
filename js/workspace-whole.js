@@ -146,7 +146,7 @@ function wsWholePanel(kind) {
   box.addEventListener('focusin', e => { if (e.target.dataset.whole === 'text' && e.target.value.trim()) words = e.target.value; });
   box.addEventListener('change', e => {
     const k = kind() && e.target.dataset.whole; if (!k || WS.drawing) return;
-    if (e.target.tagName === 'SELECT') { wsSetWhole(kind(), { [k]: e.target.value }); box.querySelector(`[data-whole="${k}"]`)?.focus(); return; }
+    if (e.target.tagName === 'SELECT') { wsSetWhole(kind(), { [k]: e.target.value }); shFocus(box.querySelector(`[data-whole="${k}"]`)); return; }
     if (k === 'text') {
       if (e.target.value.trim() || !wsWhole('watermark')) return;
       e.target.value = words; wsSetWhole('watermark', { text: words }, k); toast('A watermark needs some words. To take it away, choose Remove watermark.', 'info'); return;
@@ -157,7 +157,7 @@ function wsWholePanel(kind) {
   box.addEventListener('click', e => {
     if (!kind()) return;
     let b;
-    const again = sel => box.querySelector(sel)?.focus({ preventScroll: true });              // the panel was drawn again: the keyboard goes back where it was
+    const again = sel => shFocus(box.querySelector(sel));              // the panel was drawn again: the keyboard goes back where it was
     if (e.target.closest('[data-whole-add]')) { wsAddWhole(kind()); again(matchMedia('(pointer: coarse)').matches ? 'select' : '[data-whole]'); }      // on a phone a text field would bring up the keyboard
     else if (e.target.closest('[data-whole-remove]')) { const it = wsWhole(kind()); if (it) wsRemove(it.id); again('[data-whole-add]'); }
     else if ((b = e.target.closest('[data-whole-color]'))) { wsSetWhole(kind(), { color: b.dataset.wholeColor }); again(`[data-whole-color="${b.dataset.wholeColor}"]`); }

@@ -1655,9 +1655,13 @@ test('the Change button opens another PDF and cleans up the old one', async ({ p
 test('the Change button asks before throwing away changes', async ({ page }) => {
   await wsWith(page, await makePdf('first', 1));
   await wsAddRedact(page);
-  await page.click('#wsChange');                                                 // first click only arms it
-  await expect(page.locator('#wsChange')).toContainText('Discard');
-  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#wsChange')]);
+  await page.click('#wsChange');
+  await expect(page.locator('#shAsk')).toContainText('first.pdf, and the 1 change you made goes with it');
+  await page.click('#shAskNo'); expect(await page.evaluate(() => WS.items.length)).toBe(1);
+  await page.click('#wsChange'); await page.click('#shAskMain');
+  await expect(page.locator('#wsDialog')).toBeVisible(); await page.keyboard.press('Escape');
+  await page.click('#wsChange');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#shAskOther')]);
   await fc.setFiles(await makePdf('second', 1));
   await expect(page.locator('#wsFileName')).toContainText('second.pdf');
   expect(await page.evaluate(() => WS.items.length)).toBe(0);
@@ -2519,7 +2523,7 @@ test('redact needs no notice but the download dialog says it uses the server', a
   await page.click('#wsDownload');
   await expect(page.locator('#wsDialog')).toContainText('send your PDF to our server');
   await expect(page.locator('#wsSteps li', { hasText: 'Redactions (1)' })).toContainText('Server');
-  await expect(page.locator('#wsSteps li', { hasText: 'Added items' })).toContainText('On this device');
+  await expect(page.locator('#wsSteps li')).toHaveCount(1);                       // nothing else was changed, so no other step is listed
 });
 
 test('help text for Redact no longer says pages become pictures', async ({ page }) => {
@@ -4190,16 +4194,18 @@ test('Change asks before throwing away work that is not downloaded', async ({ pa
   await flowWatermark(page);
   const change = page.locator('#watermarkFileInfo .fi-change');
   await change.click();
-  await expect(change).toHaveText('Discard changes?');
-  await expect(page.locator('#previewCanvas')).toBeVisible();
-  await expect(change).toHaveText('Change', { timeout: 6000 });      // left alone, it goes back
-  await download(page, '#downloadBtn');
+  await expect(page.locator('#shAsk')).toContainText('worked.pdf'); await expect(page.locator('#shAskTitle')).toBeFocused();
+  await page.keyboard.press('Enter'); await expect(page.locator('#shAsk')).toBeVisible();      // a stray Enter answers nothing
+  await page.keyboard.press('Escape'); await expect(page.locator('#shAsk')).toBeHidden();      // any other way out means no
+  await expect(page.locator('#previewCanvas')).toBeVisible(); await expect(change).toBeFocused();
+  await change.click();
+  await download(page, '#shAskMain');                                // the main answer saves the work
   await change.click();                                              // saved, so there is nothing to ask
   await expect(page.locator('#watermarkUploadZone')).toBeVisible();
   await page.setInputFiles('#watermarkFileInput', await makePdf('again', 1));
   await expect(page.locator('#toast')).toContainText('Loaded "again.pdf"');
   await flowWatermark(page);
-  await change.click(); await change.click();
+  await change.click(); await page.click('#shAskOther');
   await expect(page.locator('#watermarkUploadZone')).toBeVisible();
 });
 

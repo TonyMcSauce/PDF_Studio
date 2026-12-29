@@ -434,13 +434,16 @@ function wirePdfUpload({ toolName, inputId, zoneId, infoId, controlsId }) {
 }
 
 window.resetToolUpload = (toolName, inputId, zoneId, infoId, controlsId) => {
-  // Taking the file away throws away what was done to it, so ask first, on the button itself, as Edit PDF does
-  const change = $(infoId).querySelector('.fi-change');
-  if (change && !change.dataset.armed && isUnsaved(toolName)) {
-    change.textContent = 'Discard changes?'; change.dataset.armed = '1';
-    setTimeout(() => { change.textContent = 'Change'; change.dataset.armed = ''; }, 4000);
+  // Taking the file away throws away what was done to it, so ask first, as Edit PDF does
+  if (isUnsaved(toolName)) {
+    const ready = !toolPending(toolName) && !$('downloadBtn').disabled, away = () => putAway(toolName, inputId, zoneId, infoId, controlsId);
+    shAsk({ title: 'Keep your changes?', text: `They are not downloaded yet. Choosing another PDF removes what you did to ${S.toolFileNames[toolName]} here. The file on your device stays as it was.`,
+      ...(ready ? { main: 'Download it first', onMain: () => $('downloadBtn').click(), other: 'Remove my changes', onOther: away } : { main: 'Remove my changes', onMain: away }), no: 'Keep working on it' });
     return;
   }
+  putAway(toolName, inputId, zoneId, infoId, controlsId);
+};
+function putAway(toolName, inputId, zoneId, infoId, controlsId) {
   dropSource(toolName);
   S.toolPages[toolName] = [];
   $(inputId).value = '';
@@ -458,7 +461,7 @@ window.resetToolUpload = (toolName, inputId, zoneId, infoId, controlsId) => {
     updateDownloadBtn();
     leaveTools();
   }
-};
+}
 
 // Wire every tool that needs a single PDF
 wirePdfUpload({ toolName:'split',      inputId:'splitFileInput',      zoneId:'splitUploadZone',      infoId:'splitFileInfo',      controlsId:null });
